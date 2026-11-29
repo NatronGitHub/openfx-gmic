@@ -1523,14 +1523,47 @@ static int maxResultsOf(const SequenceData* sequenceDataP, const GlobalData* glo
 	return outputIsFrame(sequenceDataP, globalDataP) ? kMaxFrameResults : kMaxLayers;
 }
 
+// The bound of a pos(x,y) coordinate (imagePosOf, below)
+static constexpr long kMaxPos = 1000000;
+
 // _openfx_gmic_frame_select frame,max_results,max_bytes: if there are more than max_results
-// results, or they take more than max_bytes, keeps only result [frame mod N], named
-// openfx_gmic_frame_selected (Output Layer "Frame": the results are then not kept, see
-// pluginProcess)
-static const char* const kFrameSelectCommand =
+// results, or they take more than max_bytes, keeps only result [frame mod N], renamed
+// kFrameSelectedName + "layout(L),pos(x,y)" (Output Layer "Frame": the results are then not kept,
+// see pluginProcess), where L is 1 if the results were a layout (runIsLayout) and x,y is its own
+// pos: so that it is placed as if all the results had been kept (issues #253, #267). The run's
+// status is then x,y (from _openfx_gmic_frame_pos), not the filter's own: nothing reads the status
+// of a Frame run (only Merged sets kMergeFailedStatus).
+// _openfx_gmic_frame_pos k: the status is the pos(x,y) of image [k]'s name, read as imagePosOf
+// reads the names the plug-in gets (their first MAX_IMAGE_NAME_LENGTH characters, see
+// gmic_plugin_call), 0,0 if it has none: its first "pos(", then two of strtol's base-10 integers
+// with any one character between them, the second followed by ')', each at most kMaxPos in
+// magnitude. (user_filters_test.py's POS_NAMES check that both read the same pos.)
+static constexpr std::string_view kFrameSelectedName = "openfx_gmic_frame_selected,";
+static constexpr std::string_view kFrameSelectedLayout = "layout(1)"; // after kFrameSelectedName
+static constexpr std::string_view kFrameSelectCommand =
+	"\n_openfx_gmic_frame_pos :\n"
+	"  u {nam=name(#$1,256);nam[255]=0;xy=[0,0];ok=0;at=find(nam,[112,111,115,40]);"
+	"if(at>=0,at+=4;ok=1;for(ii=0,ii<2&&ok,++ii,"
+	"while(nam[at]==32||(nam[at]>=9&&nam[at]<=13),++at);"
+	"sgn=1;if(nam[at]==45,sgn=-1;++at,if(nam[at]==43,++at));"
+	"beg=at;val=0;while(nam[at]>=48&&nam[at]<=57,val=10*val+nam[at]-48;++at);"
+	"xy[ii]=sgn*val;ok=at>beg&&(ii?nam[at]==41:nam[at]!=0&&nam[at]!=41);++at);"
+	"ok=ok&&abs(xy[0])<=1000000&&abs(xy[1])<=1000000);ok?xy:[0,0]}\n"
 	"\n_openfx_gmic_frame_select :\n"
 	"  b=0 repeat $! { b={$b+w#$>*h#$>*d#$>*s#$>*4} }\n"
-	"  if $!>$2||$b>$3 k[{(($1%$!)+$!)%$!}] nm openfx_gmic_frame_selected fi\n";
+	"  if $!>$2||$b>$3\n"
+	"    l=0 repeat $! { _openfx_gmic_frame_pos $> px,py=${} if $px||$py l=1 break fi }\n"
+	"    k={(($1%$!)+$!)%$!} _openfx_gmic_frame_pos $k px,py=${}\n"
+	"    k[$k] nm \"openfx_gmic_frame_selected,layout(\"$l\"),pos(\"$px\",\"$py\")\"\n"
+	"  fi\n";
+// (the G'MIC text above against the constants it repeats)
+static_assert(kMaxPos == 1000000 && kFrameSelectCommand.find("abs(xy[0])<=1000000&&abs(xy[1])<=1000000") != std::string_view::npos,
+	"kFrameSelectCommand bounds the pos as imagePosOf, by kMaxPos");
+static_assert(MAX_IMAGE_NAME_LENGTH == 255 && kFrameSelectCommand.find("nam=name(#$1,256);nam[255]=0;") != std::string_view::npos,
+	"kFrameSelectCommand reads the first MAX_IMAGE_NAME_LENGTH characters of a name, as gmic_plugin_call keeps them");
+static_assert(kFrameSelectCommand.find("nm \"openfx_gmic_frame_selected,layout(\"$l\")") != std::string_view::npos &&
+	kFrameSelectedName == "openfx_gmic_frame_selected," && kFrameSelectedLayout == "layout(1)",
+	"kFrameSelectCommand names the result kFrameSelectedName, then layout(1) for a layout");
 
 // Log Verbosity: Off, Level 1, Level 2, Level 3 (0 to 3), from the parameter's value
 static int verbosityLevel(float value)
@@ -2313,6 +2346,12 @@ static std::string frameCacheNotKept(const std::string& key, const std::string& 
 	return warning;
 }
 
+// Are images[0..n-1] the one result that kFrameSelectCommand kept (Output Layer "Frame")?
+static bool isFrameSelected(const gmic_interface_image* images, unsigned int n)
+{
+	return n == 1 && std::string_view(images[0].name).substr(0, kFrameSelectedName.size()) == kFrameSelectedName;
+}
+
 // keeps the results images[0..nofImages-1] under key, for the instance, with the run's warning
 // (FrameCacheEntry::warning): their buffers now belong to the cache, and their data pointers are
 // set to NULL. Results that are not usable or don't fit
@@ -2458,8 +2497,8 @@ static unsigned int resultIndexOf(const SequenceData* sequenceDataP, const Globa
 }
 
 // The pos(x,y) of a G'MIC image name, read as G'MIC-Qt's GIMP host does (get_output_layer_props
-// in host_gimp.cpp: integers, any one character between them); 0,0 if it has none
-static const long kMaxPos = 1000000;
+// in host_gimp.cpp: integers, any one character between them); 0,0 if it has none. (G'MIC reads it
+// the same way in kFrameSelectCommand: keep them alike, see POS_NAMES in user_filters_test.py.)
 struct ImagePos
 {
 	int x = 0;
@@ -2492,6 +2531,10 @@ static ImagePos imagePosOf(const char* name)
 // (no pos, G'MIC's default pos(0,0) of gui_set_layer_name..., an input's name or a "+" copy of it).
 static bool runIsLayout(const gmic_interface_image* images, unsigned int n)
 {
+	// the one result that kFrameSelectCommand kept: the layout flag of all the results, in its name
+	if (isFrameSelected(images, n)) {
+		return std::string_view(images[0].name).substr(kFrameSelectedName.size(), kFrameSelectedLayout.size()) == kFrameSelectedLayout;
+	}
 	for (unsigned int i = 0; i < n; i++) {
 		const ImagePos pos = imagePosOf(images[i].name);
 		if (pos.x != 0 || pos.y != 0) return true;
@@ -2901,7 +2944,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 			}
 			return result;
 		}
-		result.selected = outputIsFrame(sequenceDataP, globalDataP) && n == 1 && strcmp(images[0].name, "openfx_gmic_frame_selected") == 0;
+		result.selected = outputIsFrame(sequenceDataP, globalDataP) && isFrameSelected(images, n);
 		const bool layout = runIsLayout(images, n);
 		for (unsigned int i = 0; i < n; i++) {
 			result.results.push_back(images[i].data ? resultGeometryOf(images[i], layout) : ResultGeometry());
@@ -3698,7 +3741,12 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		const gmic_interface_image* res = NULL;
 		if (cachedFrame) res = &cachedFrame->image;
 		// the result selected by G'MIC: too many or too large to keep
-		const bool selected = frameMode && nofImages == 1 && strcmp(images[0].name, "openfx_gmic_frame_selected") == 0;
+		const bool selected = frameMode && isFrameSelected(images, nofImages);
+		if (selected && verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]) > 0) {
+			// (user_filters_test.py's FRAME_SELECTED_NOTE: keep them the same)
+			gmicLog("G'MIC: %s: frame %lld: too many or too large results, G'MIC kept only this frame's result\n",
+			        effectData.name.c_str(), frame);
+		}
 		if (!res && nofImages > 0) {
 			res = &images[resultIndexOf(sequenceDataP, globalDataP, nofImages, frame, selected)];
 		}
