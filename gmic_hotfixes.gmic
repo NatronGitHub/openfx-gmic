@@ -66,7 +66,8 @@
 # From src/gmic_stdlib.gmic of G'MIC 4.0.7, unchanged. It calls warp_perspective, which G'MIC
 # 4.0.8 only defines in include/prawnsushi.gmic: a callee without a checksum, which only has to
 # exist. COMMERCIAL builds leave prawnsushi.gmic out, so they leave this block out too (their
-# "Perspective - Param A" shape of these filters fails until upstream fixes it).
+# "Perspective - Param A" shape of these filters fails). Fixed in gmic-community master (4dd0ebc,
+# prawnsushi.gmic): remove this block at the next bump.
 fx_warp_perspective :
   if !$8 to_a fi
   shift $6%,$7%,0,0,2 warp_perspective $1,$2,$3,$4,$5,$8
@@ -476,59 +477,6 @@ max[0,1]
 fi
 fi
 time=$|
-
-#@hotfix fx_customize_clut_preview 1f22af540c3a76e1 d4c079452f738dd3,4edb0ced838f661c
-# Customize CLUT's "3D CLUT (Precise)" preview uses the Fast resolution in G'MIC develop, whose
-# 535cb97 renumbered Preview Type but not the resolution test.
-# https://github.com/NatronGitHub/openfx-gmic/issues/241. From the develop standard library;
-# fix: '_N:=$11>=3?64:32'. G'MIC 4.0.8's definition, right with its own numbering, is left alone
-# (the second checksum).
-# Upstream: https://github.com/GreycLab/gmic/issues/229.
-fx_customize_clut_preview :
-if !$11 fx_customize_clut ${1-9},0,0,${12--1}
-elif $11==1
-rm fx_customize_clut ${1-9},1,0,${12--1}
-elif $11>=2
-_N:=$11>=3?64:32
-k[0] to_rgb w,h={w},{h}
-+fx_customize_clut ${1-9},1,0,${12--1} mv. 1
-r. $_N,$_N,$_N,3,-1 pointcloud3d. o3d. $12
-l[] {
-if $2
-uniform_distribution {(1+$2)^3},3
-repeat w { circle3d {0,round($_N*I[$>])},0.75 col3d. {0,255*I[$>]} } rm[0]
-fi
-$=arg
-repeat 24 {
-mode=${arg{13+7*$<}}
-if $mode
-sr=${arg{14+7*$<}} sg=${arg{15+7*$<}} sb=${arg{16+7*$<}}
-tr=${arg{17+7*$<}} tg=${arg{18+7*$<}} tb=${arg{19+7*$<}}
-xy:=round(($_N/255)*[$sr,$sg])
-z:=round(($_N/255)*$sb)-0.1
-circle3d $xy,$z,0.75 col3d. {$mode==2?[$tr,$tg,$tb]:[$sr,$sg,$sb]}
-fi
-}
-colorcube3d *3d. {$_N/255} o3d. 0.5 col3d. 0 p3d. 1
-}
-+3d[2--1]
-pose3d. 5.10656,2.04904,2.723,-316.115,-0.0815767,4.97762,-3.59262,-41.7094,-3.40685,2.95212,4.16756,-118.811,0,0,203,1
-if $w>$h
-rs[0,1] {0,round(w/2)}
-to[0] "Before",2,0,13,1,0.75
-to[1] "After",2,0,13,1,0.75
-a[0,1] y r[0] 100%,$h,1,3,0
-else
-rs[0,1] ,{0,round(h/2)}
-to[0] "Before",2,0,13,1,0.75
-to[1] "After",2,0,13,1,0.75
-a[0,1] x r[0] $w,100%,1,3,0
-fi
-snapshot3d. {0,round(1.1*min(w,h))},1.2,64,64,64
-autocrop. -. 64 r. {0,max(w,$w-w)},{0,max(h,$h-h)},1,3,0,0,0.5,0.5 +. 64
-to. "RGB CLUT",2,0,13,1,0.75
-a {`$w>$h?_'x':_'y'`}
-fi
 
 #@hotfix fx_mix_pca 9c06daa05f25b1f7 70abdb1cdaa75325,8a328cca39b6d205,c2460922d2ef8afb,ad1ca4824b9a2aaa
 # Mixer [PCA]'s status has '${13}' instead of '{$13}': one value without braces, so the plug-in

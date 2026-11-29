@@ -4,10 +4,10 @@
 # with a G'MIC command-line interpreter built from the sources of the build (the patched CImg.h
 # and gmic.cpp, and the build's standard library: fft_smoke.sh builds one).
 # Usage: gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h>
-# Each check runs a repro of an openfx-gmic issue and compares its output with the expected one;
-# each group names the upstream issue and the local fix that covers it, and goes away with the fix
-# once an upstream release has it. The checks load the hot fixes that the plug-in applies to that
-# standard library (hotfix_blocks.py). Fails if any check fails.
+# Each check runs a repro of an openfx-gmic issue (or pull request) and compares its output with
+# the expected one; each group names the upstream issue and the local fix that covers it, and goes
+# away with the fix once an upstream release has it. The checks load the hot fixes that the
+# plug-in applies to that standard library (hotfix_blocks.py). Fails if any check fails.
 set -uo pipefail
 # (absolute: the checks run in the work directory)
 abspath() { case $1 in /*) printf '%s\n' "$1";; *) printf '%s\n' "$PWD/$1";; esac; }
@@ -18,6 +18,7 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 python3 "$HERE/hotfix_blocks.py" "$STDLIB" "$HERE/../../gmic_hotfixes.gmic" "$WORK/hotfixes.gmic" || exit 1
 load=(m "$WORK/hotfixes.gmic")
+mkdir "$WORK/home"
 status=0
 
 # check <issue> <description> <expected output> <gmic arguments>...: gmic must succeed, and the
@@ -26,7 +27,12 @@ status=0
 check() {
   local issue=$1 what=$2 expected=$3 out rc=0 ok=0
   shift 3
-  out=$(cd "$WORK" && timeout 300 "$GMIC" -v -1 "${load[@]}" "$@" 2>&1) || rc=$?
+  # (HOME is $WORK/home, which has no G'MIC folder ($WORK/home/.config/gmic, or $WORK/home/gmic
+  # without .config) and no user file ($WORK/home/.gmic): the interpreter would also load the
+  # user's update<version>.gmic and ~/.gmic, whose newer filter definitions may hide a bug that a
+  # hot fix covers)
+  out=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" \
+    timeout 300 "$GMIC" -v -1 "${load[@]}" "$@" 2>&1) || rc=$?
   out=$(printf '%s\n' "$out" | tail -n 1)
   if [ $rc = 0 ]; then
     case $expected in
@@ -116,4 +122,20 @@ check 242 "Mixer [PCA]'s status" '!~\}[-0-9.]+\{' \
 # gcd_boxfilter_local_hp
 check 247 "gcd_boxfilter_local_hp with a 1-channel reference" "0" 64,64,1,3,x 64,64,1,1,5 gcd_boxfilter_local_hp.. . rm. e '{isnan(is)}'
 check 247 "gcd_boxfilter_local with a 1-channel reference" "0" 64,64,1,3,x 64,64,1,1,5 gcd_boxfilter_local.. . rm. e '{isinf(is)||isnan(is)}'
+# G'MIC 4.0.8 removed fx_warp_perspective, which the "Perspective - Param A" shape of three
+# filters of sylvie_alexandre.gmic still calls, as here ("Unknown command" without the fix): the
+# image must keep its size and be warped.
+# https://github.com/GreycLab/gmic-community/issues/312: the hot fix fx_warp_perspective
+check 98 "Perspective - Param A shape of three samj filters (fx_warp_perspective)" "64,64,3,1" \
+  64,64,1,3,"x*4" +fx_warp_perspective 1.73,0,1,50,50,50,0,2 e '{w#1},{h#1},{s#1},{is#1!=is#0}'
+# Heart Tone and Star Tone on an image smaller than one tile: a two-level halftone of the image's
+# size, every pixel 0 or 255 ("Unknown command or filename '[-1]x0'" without the fixes).
+# https://github.com/GreycLab/gmic-community/issues/305 (closed: upstream only disabled Halftone
+# Shapes): the hot fixes iain_hearttone and star_tone
+# (the last value: the number of pixels that are neither 0 nor 255)
+two_levels='{w},{h},{s},{im},{iM},{n=0;for(k=0,k<wh,++k,n+=(i[k]!=0&&i[k]!=255));n}'
+check 77 "Heart Tone on a 64x64 image (iain_hearttone)" "64,64,1,0,255,0" \
+  64,64,1,3,"x*4" iain_hearttone 100,0 e "$two_levels"
+check 77 "Star Tone on a 64x64 image (star_tone)" "64,64,1,0,255,0" \
+  64,64,1,3,"x*4" star_tone 100 e "$two_levels"
 exit $status
