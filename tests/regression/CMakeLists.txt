@@ -10,7 +10,7 @@
 # on the module built with the unpatched header, which must report its thread-local variables: so
 # the check can fail on both platforms. Not on Windows, where GMIC.ofx's pocketfft is
 # single-threaded.
-if(GMIC_FFT STREQUAL "pocketfft" AND NOT WIN32)
+if(GMIC_FFT STREQUAL "pocketfft" AND _pocketfft_threads) # (../../CMakeLists.txt)
   find_package(Threads REQUIRED)
   # the plug-in's C++ standard (OFX_CXX_STANDARD, set by openfx's OpenFX.cmake)
   if(OFX_CXX_STANDARD)

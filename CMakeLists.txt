@@ -405,6 +405,12 @@ endif()
 # (next to CImg.h, which includes it), and its licence (BSD-3-Clause, which asks for its notice in
 # binary distributions), from the header's first comment, into GMIC_GENERATED_DIR.
 set(GMIC_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+# pocketfft's thread pool: everywhere but on Windows (POCKETFFT_NO_MULTITHREADING, see below)
+if(WIN32)
+  set(_pocketfft_threads OFF)
+else()
+  set(_pocketfft_threads ON)
+endif()
 if(GMIC_FFT STREQUAL "pocketfft")
   gmic_sources_var(POCKETFFTCOMMIT _pocketfft_commit)
   gmic_sources_var(POCKETFFT_SHA256 _pocketfft_sha256)
@@ -461,6 +467,17 @@ if(GMIC_FFT STREQUAL "pocketfft")
   configure_file("${_pocketfft_patch_dir}/pocketfft_hdronly.h" "${_pocketfft}" COPYONLY)
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
   file(READ "${_pocketfft}" _text)
+  # The thread pool's thread-local variables would keep macOS from ever unloading GMIC.ofx
+  # (patches/pocketfft-no-thread-local.sh removes them): fail now rather than after a full build
+  # (tests/regression's pocketfft_unload), e.g. if POCKETFFT_PATCHES was emptied by mistake.
+  if(_pocketfft_threads)
+    string(FIND "${_text}" "thread_local" _tl)
+    if(NOT _tl EQUAL -1)
+      message(FATAL_ERROR "${_pocketfft} still has thread_local after POCKETFFT_PATCHES: macOS could never "
+        "unload GMIC.ofx (https://github.com/NatronGitHub/openfx-gmic/issues/265). Check POCKETFFT_PATCHES in "
+        "${GMIC_SOURCES_FILE} (patches/pocketfft-no-thread-local.sh).")
+    endif()
+  endif()
   string(FIND "${_text}" "\n*/\n" _end)
   string(SUBSTRING "${_text}" 0 3 _begin)
   if(NOT _begin STREQUAL "/*\n" OR _end LESS 0)
@@ -747,7 +764,7 @@ else()
   # Windows: single-threaded pocketfft. Its static thread pool is destroyed when the host unloads
   # the plug-in (FreeLibrary): the destructor joins the worker threads under the loader lock,
   # which the exiting threads wait for (deadlock). G'MIC itself is still multithreaded (OpenMP).
-  if(WIN32)
+  if(NOT _pocketfft_threads)
     target_compile_definitions(GMIC PRIVATE POCKETFFT_NO_MULTITHREADING)
   endif()
   set(_fft_module "")
