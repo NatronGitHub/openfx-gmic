@@ -36,7 +36,8 @@ The G'MIC sources (version GMICVER in gmic_sources.txt, 4.0.8) are downloaded at
 not in git: the release tarball gmic_<version>.tar.gz, from the GitHub release of GreycLab/gmic,
 gmic.eu or the MacPorts distfiles mirror, checked against GMICSRC_SHA256_<version>. They are then
 patched by the scripts that gmic_sources.txt lists and documents (CIMG_PATCHES, GMIC_PATCHES; and
-POCKETFFT_PATCHES for pocketfft's header), and
+POCKETFFT_PATCHES for pocketfft's header; a list may be empty, "GMIC_PATCHES =", but its line must
+be there), and
 gmic_hotfixes.gmic replaces the definitions of broken filters (each fix is skipped once G'MIC has
 it). Checkouts built with the former Makefile may still have its files at the top: CImg.h,
 gmic.cpp, gmic.h, gmic_libc.h and gmic_stdlib_community.h (which the CMake build refuses), and
