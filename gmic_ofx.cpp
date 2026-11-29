@@ -2197,7 +2197,7 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 #ifdef OFX_GMIC_COMMERCIAL
 			p->setDefaultCoordinateSystem(OFX::eCoordinatesNormalised);
 #else
-			// also records whether the host ignores it (see pointsDenormaliseDefaults)
+			// also records whether the host ignores it (see pointDenormaliseDefault)
 			OFX::ofxsSetDefaultCoordinateSystemNormalised(*p);
 #endif
 			// DaVinci Resolve clamps a Double2D parameter without a range and a display range to

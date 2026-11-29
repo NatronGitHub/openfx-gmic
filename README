@@ -219,6 +219,10 @@ that wait for keys in a window), never by name: as in G'MIC-Qt, the others are s
 files on every render: e.g. Intarsia writes an HTML page and PNG images into its Output Directory,
 which is empty by default, i.e. the home folder, as in G'MIC-Qt (an empty folder parameter is the
 home folder), so set it first.
+The parser also leaves out, before these rules, the interactive filters ("[interactive]" in their
+definition: they open a display window, which a host's render can't have) and the filters of the
+Sequences folders (an animation as layers, until the plug-in renders them as sequence generators,
+issue #255).
 
 As in G'MIC-Qt, each page of G'MIC's About folder is a plug-in of its own, in the G'MIC/About
 menu group. A page with no command (About G'MIC, Privacy Notice, Release Notes, Tribute to
