@@ -212,8 +212,13 @@ jobs:
         run: ctest --test-dir build --output-on-failure --no-tests=error
       # the tests run on the installed bundle, the one that is shipped (see "Upload bundle");
       # gmic_develop_tests.sh (the gmic-develop job) runs the same tests: keep them in sync
+      # (OFX_GMIC_TEST_LOG_HOTFIXES=1: the plug-in also logs the hot fixes that it applies, for the
+      # next step)
       - name: Describe all plug-ins
-        run: DESCRIBE_USER_LIST=1 DESCRIBE_UPDATE_FILE=1 PLUGIN_LIST=plugins.txt .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT
+        run: OFX_GMIC_TEST_LOG_HOTFIXES=1 DESCRIBE_LOG="$RUNNER_TEMP/describe.log" DESCRIBE_USER_LIST=1 DESCRIBE_UPDATE_FILE=1 PLUGIN_LIST=plugins.txt .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT
+      # the plug-in and hotfix_blocks.py (gmic_fix_tests.sh's selection) apply the same hot fixes
+      - name: Hot fixes of the plug-in and of the fix tests
+        run: .github/workflows/hotfix_compare.sh "$RUNNER_TEMP/describe.log" build/gmic/gmic_stdlib_community.h
       # the default FFT (pocketfft) on a non-power-of-two image, with an interpreter built from the
       # same sources
       - name: Render FFT filters (720x576)
