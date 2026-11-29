@@ -9,7 +9,8 @@
 # (https://github.com/NatronGitHub/openfx-misc, .github/tools/check-cimg-patches.sh: CIMG_PATCHES,
 # POCKETFFTCOMMIT, POCKETFFT_SHA256, GMICVER). Format, for all of them: "NAME = value", each
 # assigned once, on one line (no continuation), no variables; lists are separated by spaces;
-# "#" starts a comment line. CMakeLists.txt fails on anything else.
+# "#" starts a comment line. CMakeLists.txt fails on anything else. A patch list may be empty
+# ("GMIC_PATCHES =", e.g. after a bump that makes all its patches unnecessary), but not missing.
 
 GMICVER = 4.0.8
 # The checksums of the release tarballs (gmic_<version>.tar.gz), mandatory: CMakeLists.txt uses

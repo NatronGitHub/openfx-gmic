@@ -131,10 +131,8 @@ for list in CIMG_PATCHES:CImg.h GMIC_PATCHES:gmic.cpp; do
         echo "| \`$p\` | $file | ${outcome//|/\\|} |" >> "$REPORT"
     done
     kept=${kept# }
-    # CMakeLists.txt needs a non-empty list: a patch that does nothing when none applies
+    # (an empty list is allowed: CMakeLists.txt then applies none)
     if [ -z "$kept" ]; then
-        kept=patches/develop-none-$file.sh
-        printf '#!/bin/sh\n# (gmic_develop_sources.sh: no patch of this list applies)\nexit 0\n' > "$TREE/$kept"
         echo "| (none of the $var applies) | $file | |" >> "$REPORT"
     fi
     case $var in CIMG_PATCHES) cimg_kept=$kept;; GMIC_PATCHES) gmic_kept=$kept;; esac
