@@ -161,6 +161,14 @@ static void setError(gmic_interface_options* options, const std::string& message
 	}
 }
 
+// a G'MIC string (a status or one of its values) with G'MIC's codes replaced back; empty if null
+static std::string decodedStatus(const char* status)
+{
+	std::string s = status ? std::string(status) : std::string();
+	gmic::strreplace_fw(s.data()); // (in place: the same length, up to s's terminating null)
+	return s;
+}
+
 // G'MIC-Qt's FilterThread::status2StringList(): the values of a status "{a}{b}_1{c}..." (with
 // G'MIC's codes for the braces), each with G'MIC's other codes replaced back; empty if the status
 // is not such a list
@@ -193,7 +201,7 @@ static std::vector<std::string> statusValues(const gmic_image<char>& status)
 	}
 	values.push_back(value);
 	for (std::string& v : values) {
-		gmic::strreplace_fw(v.data()); // (in place: the same length, up to v's terminating null)
+		v = decodedStatus(v.c_str());
 	}
 	return values;
 }
@@ -309,10 +317,7 @@ int gmic_plugin_call(const GmicCall& call)
 		}
 		interpreter.run(call.cmd, list, names);
 		if (call.statusOut) {
-			std::string s = interpreter.status._data ? std::string(interpreter.status._data) : std::string();
-			gmic::strreplace_fw(s.data()); // (in place: the same length, up to s's terminating null)
-			s.resize(std::strlen(s.c_str())); // (up to the terminating null)
-			*call.statusOut = std::move(s);
+			*call.statusOut = decodedStatus(interpreter.status._data);
 		}
 		if (call.stateOut) {
 			state.status = statusValues(interpreter.status);
