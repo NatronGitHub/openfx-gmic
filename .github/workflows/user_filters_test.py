@@ -50,6 +50,12 @@ margin; Larger, Smaller and Shifted must be exact, with no margin; and User File
 (percent of max(w,h)), User File Area Size (sqrt(W*H)) and User File Product (W*H/1024) must be
 confirmed at full size, exactly, all without a warning; User File Probe Generator (2 s on every
 probe) must be measured at full size after two small probes, within the 10 s budget (#228).
+User File Frames and User File Pos Names, layouts, rendered with Output Layer "Frame", must be
+placed the same, with no warning, when G'MIC keeps only the frame's result (over the plug-in's
+limit, which the plug-in logs: OFX_GMIC_FRAME_CACHE_MB=0, and 1 MB on a 1920x1080 Source, where
+only the render at full size is over it) as when it keeps them all (#253, #267). Pos Names'
+results have names with odd pos() (blanks, signs, separators, bounds, a missing ')', past 255
+characters): G'MIC, which reads them over the limit, must read them as the plug-in does.
 User File Slow is slower than the plug-in's 10 s prediction budget: rendered at frames 0 and 1,
 its prediction must time out once, the second query must not try again, and both outputs have Source's size (about 35 s).
 User File Probe Fails fails on the plug-in's probes, User File Probe Slow is slow (11 s) only on
@@ -147,8 +153,50 @@ SPLIT = 'split'
 # (each case: plug-in id, hostDemo arguments, the output's size and pos as above, its color, whether
 # the render warns, how the size is found: EXACT, with no note (exact fractions; the test's small
 # Source is probed at its own size), CONFIRMED by a probe at full size after a failed fit, or
-# NO_PROBE (Fixed, Downsample), and the frame)
+# NO_PROBE (Fixed, Downsample), the frame, and optionally the render's environment variables and a
+# text that its log must have)
+GeometryCase = collections.namedtuple('GeometryCase', ['pid', 'args', 'geometry', 'color', 'warns', 'path',
+                                                       'frame', 'env', 'note'], defaults=(None, None))
 EXACT, CONFIRMED, NO_PROBE = 'exact', 'confirmed', 'no probe'
+# a Source made by hostDemo, 1920x1080 canonical, 1800x1080 pixels (hostDemo's pixel aspect ratio is
+# 16/15); the tests take the pixels from the report
+LARGE_SOURCE = (1920, 1080)
+LARGE_SOURCE_ARGS = ['-i', 'Source=rod:0,0,%d,%d' % LARGE_SOURCE]
+# Output Layer "Frame", at Log Verbosity Level 1, for FRAME_SELECTED_NOTE
+FRAME_ARGS = ['-s', 'Output Layer=11']
+FRAME_VERBOSE_ARGS = FRAME_ARGS + ['-s', 'Log Verbosity=1']
+# (#253, #267) over the plug-in's limit, G'MIC keeps only the frame's result, which the plug-in logs
+# at Log Verbosity Level 1. OVER_LIMIT: no cache, the probes and the render are over it;
+# OVER_AT_FULL_SIZE, on the large Source: the probes (at most 256 pixels wide) are under 1 MB, the
+# render at full size is over it. The result must land where it does with all the results kept.
+OVER_LIMIT = {'OFX_GMIC_FRAME_CACHE_MB': '0'}
+OVER_AT_FULL_SIZE = {'OFX_GMIC_FRAME_CACHE_MB': '1'}
+FRAME_SELECTED_NOTE = "G'MIC kept only this frame's result"
+FRAMES_PLUGIN = 'eu.gmic.UserFileFrames'
+MAGENTA = (1.0, 0.0, 1.0, 1.0)
+# User File Pos Names: the pos that the plug-in reads (imagePosOf) in each result's name, in the
+# filter's order (user_filters.gmic), as in GEOMETRY_CASES; the results are a layout, so a name
+# without a valid pos is at Source's top-left corner (0, 0)
+POS_NAMES_PLUGIN = 'eu.gmic.UserFilePosNames'
+POS_NAMES = [
+    (-3, 4),  # 'pos( -3;+4)': strtol skips the blank, takes a sign, any one character between
+    (3, 4),  # 'pos(3, 4)'
+    (0, 0),  # 'pos(3,4': no ')'
+    (0, 0),  # 'pos(1000001,1)': out of bounds
+    (1000000, -1000000),  # the bounds
+    (0, 0),  # 'pos(+,1)': no digits
+    (1, 2),  # 'x pos(1,2) pos(7,8)': the first one
+    (0, -7),  # 'pos(-0,-7)'
+    (0, 0),  # 'pos(5)'
+    (0, 0),  # 'pos(5,)'
+    (0, 0),  # 'pos(5,6 )': a blank before ')'
+    (2, 3),  # 'pos(<tab>2x3)'
+    (9, 9),  # 240 characters, then 'pos(9,9)'
+    (0, 0),  # 250 characters, then 'pos(9,9)': past the 255 characters that the plug-in gets
+    (6, 7),  # 'x,{pos(6,7)}'
+    (0, 0),  # 'pos(6,{7)'
+    (0, 0),  # 'pos(0,0)'
+]
 GEOMETRY_CASES = [
     ('eu.gmic.UserFileLarger', [], (2.0, 1.5, AT_SOURCE_BOTTOM), (1.0, 0.0, 0.0, 1.0), False, EXACT, '0'),
     ('eu.gmic.UserFileSmaller', [], (0.5, 0.25, AT_SOURCE_BOTTOM), (0.0, 1.0, 0.0, 1.0), False, EXACT, '0'),
@@ -175,11 +223,26 @@ GEOMETRY_CASES = [
     ('eu.gmic.UserFileContentSize', [], (0.25, 0.5, AT_SOURCE_BOTTOM), (1.0, 1.0, 0.0, 1.0), True, EXACT, '0'),
     # not affine, sqrt(W*H) = 139 wide: a small Source, probed at its own size
     ('eu.gmic.UserFileAreaSize', [], (139 / 160.0, 1.0, AT_SOURCE_BOTTOM), (0.0, 1.0, 1.0, 1.0), False, EXACT, '0'),
-    # Output Layer "Frame", a layout: result [0] at frame 0 (pos(5,6)), [1] (Source's size, no pos) at
-    # frame 1, at Source's top-left corner
-    ('eu.gmic.UserFileFrames', ['-s', 'Output Layer=11'], (0.5, 0.5, (5, 6)), (1.0, 0.0, 1.0, 1.0), False, EXACT, '0'),
-    ('eu.gmic.UserFileFrames', ['-s', 'Output Layer=11'], (1.0, 1.0, (0, 0)), (1.0, 0.0, 1.0, 1.0), False, EXACT, '1'),
+    # Output Layer "Frame", a layout: result [0] at frame 0 (pos(5,6)), [1] (Source's width, half its
+    # height, no pos) at frame 1, at Source's top-left corner; the same over the limit (#253, #267)
+    (FRAMES_PLUGIN, FRAME_ARGS, (0.5, 0.5, (5, 6)), MAGENTA, False, EXACT, '0'),
+    (FRAMES_PLUGIN, FRAME_ARGS, (1.0, 0.5, (0, 0)), MAGENTA, False, EXACT, '1'),
+    (FRAMES_PLUGIN, FRAME_VERBOSE_ARGS, (0.5, 0.5, (5, 6)), MAGENTA, False, EXACT, '0', OVER_LIMIT, FRAME_SELECTED_NOTE),
+    (FRAMES_PLUGIN, FRAME_VERBOSE_ARGS, (1.0, 0.5, (0, 0)), MAGENTA, False, EXACT, '1', OVER_LIMIT, FRAME_SELECTED_NOTE),
+    (FRAMES_PLUGIN, LARGE_SOURCE_ARGS + FRAME_ARGS, (0.5, 0.5, (5, 6)), MAGENTA, False, EXACT, '0'),
+    (FRAMES_PLUGIN, LARGE_SOURCE_ARGS + FRAME_ARGS, (1.0, 0.5, (0, 0)), MAGENTA, False, EXACT, '1'),
+    (FRAMES_PLUGIN, LARGE_SOURCE_ARGS + FRAME_VERBOSE_ARGS, (0.5, 0.5, (5, 6)), MAGENTA, False, EXACT, '0',
+     OVER_AT_FULL_SIZE, FRAME_SELECTED_NOTE),
+    (FRAMES_PLUGIN, LARGE_SOURCE_ARGS + FRAME_VERBOSE_ARGS, (1.0, 0.5, (0, 0)), MAGENTA, False, EXACT, '1',
+     OVER_AT_FULL_SIZE, FRAME_SELECTED_NOTE),
+] + [
+    # each name's pos, read by the plug-in with all the results kept, and by G'MIC over the limit
+    case for k, pos in enumerate(POS_NAMES)
+    for case in ((POS_NAMES_PLUGIN, FRAME_ARGS, (0.5, 0.5, pos), MAGENTA, False, EXACT, str(k)),
+                 (POS_NAMES_PLUGIN, FRAME_VERBOSE_ARGS, (0.5, 0.5, pos), MAGENTA, False, EXACT, str(k),
+                  OVER_LIMIT, FRAME_SELECTED_NOTE))
 ]
+GEOMETRY_CASES = [GeometryCase(*case) for case in GEOMETRY_CASES]
 GEOMETRY_WARNING = "doesn't match the output"
 # the plug-in's override of the host's multi-resolution support: as on a host without it (see
 # check_no_multires; render_plugins.render()'s extra_env)
@@ -201,9 +264,6 @@ NO_MULTIRES_HOSTS = [
 # full size (see resultGeometry)
 REFINED_NOTE = 'refined with thin probes'
 CONFIRMED_NOTE = 'confirmed at full size'
-# rendered on a large Source made by hostDemo: 1920x1080 canonical, 1800x1080 pixels (hostDemo's
-# pixel aspect ratio is 16/15); the tests take the pixels from the report
-LARGE_SOURCE = (1920, 1080)
 ROTATE_PLUGIN = 'eu.gmic.UserFileRotate'
 # refined with a 1-pixel margin: exact or 1 pixel off (45 in the plug-in's model), never a warning
 ROTATE_ANGLES = (10.0, 20.0, 30.0, 45.0, 60.0, 70.0, 89.5)
@@ -584,9 +644,7 @@ def large_source_render(host, plugins, work, pid, args):
         (problem, log, first render of the report, Source's RoD, Source's size in pixels, PAR);
         problem is None if it rendered.
     """
-    sw, sh = LARGE_SOURCE
-    result = render_plugins.render(host, ['-i', 'Source=rod:0,0,%d,%d' % (sw, sh)] + args, plugins, work,
-                                   TIMEOUT, (pid, CONTEXT, []))
+    result = render_plugins.render(host, LARGE_SOURCE_ARGS + args, plugins, work, TIMEOUT, (pid, CONTEXT, []))
     problem, errors, log = result.problem, result.errors, result.log
     if problem:
         return '%s %s' % (problem, ' '.join(errors)), log, {}, [], (0, 0), 1.0
@@ -996,14 +1054,19 @@ def check_geometry(host, plugins, work):
         A list of problems, empty if every output has the expected size, position and color.
     """
     problems = []
-    for pid, args, geometry, color, warns, path, frame in GEOMETRY_CASES:
-        name = '%s %s frame %s' % (pid, ' '.join(args), frame)
-        clips = [] if args is OFFSET_SOURCE else ['Source']
-        result = render_plugins.render(host, args, plugins, work, TIMEOUT, (pid, CONTEXT, clips), frame=frame)
+    for pid, args, geometry, color, warns, path, frame, env, note in GEOMETRY_CASES:
+        name = '%s %s frame %s%s' % (pid, ' '.join(args), frame,
+                                     ''.join(' %s=%s' % kv for kv in sorted((env or {}).items())))
+        large = LARGE_SOURCE_ARGS[1] in args
+        clips = [] if large or args is OFFSET_SOURCE else ['Source']
+        result = render_plugins.render(host, args, plugins, work, TIMEOUT, (pid, CONTEXT, clips), frame=frame,
+                                       extra_env=env)
         problem, errors, log = result.problem, result.errors, result.log
         if problem:
             problems.append('%s: %s %s' % (name, problem, ' '.join(errors)))
             continue
+        if note and note not in log:
+            problems.append('%s: no "%s" in the log' % (name, note))
         if REFINED_NOTE in log:
             problems.append('%s: refined with thin probes (expected %s)' % (name, path))
         if (CONFIRMED_NOTE in log) != (path == CONFIRMED):
@@ -1027,10 +1090,15 @@ def check_geometry(host, plugins, work):
         if len(src) != 4:
             problems.append('%s: no region of definition of Source' % name)
             continue
-        # Source's pixels: the file's (render scale 1), so the pixel aspect ratio is its RoD width
-        # over its pixel width
-        src_w, src_h = render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT
-        par = (src[2] - src[0]) / src_w
+        if large:
+            # (made by hostDemo: its pixel aspect ratio from the report)
+            par = source_par(report)
+            src_w, src_h = round((src[2] - src[0]) / par), round(src[3] - src[1])
+        else:
+            # Source's pixels: the file's (render scale 1), so the pixel aspect ratio is its RoD
+            # width over its pixel width
+            src_w, src_h = render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT
+            par = (src[2] - src[0]) / src_w
         sx, sy, pos = geometry
         width, height = round(src_w * sx), round(src_h * sy)
         expected = expected_rod(src, par, width, height, pos)
@@ -1127,7 +1195,7 @@ def check_buttons(host, plugins, work):
         button = case.button.split('@')[0]
         if case.large:
             name += ' on the large Source'
-            source_args, clips = ['-i', 'Source=rod:0,0,%d,%d' % LARGE_SOURCE], []
+            source_args, clips = LARGE_SOURCE_ARGS, []
         else:
             source_args, clips = [], ['Source']
         found, report, _ = render_report(host, plugins, work, case.pid,
