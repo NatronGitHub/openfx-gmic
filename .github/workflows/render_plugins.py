@@ -276,7 +276,7 @@ def _progress_problem(report):
 
 
 class RenderResult(typing.NamedTuple):
-    """The result of render(), in this order (callers may also index it).
+    """The result of render().
 
     Attributes:
         pid: the plug-in id.

@@ -84,7 +84,6 @@ usage: user_filters_test.py --host <hostDemo, or the CMake build directory> [--c
 """
 import argparse
 import collections
-import json
 import math
 import os
 import re
@@ -436,6 +435,22 @@ def first_render(report):
     return renders[0] if renders else {}
 
 
+def source_rod(render):
+    """Source's region of definition ([x1, y1, x2, y2]) in a render of a report, [] if none."""
+    return ((render.get('inputs') or {}).get('Source') or {}).get('regionOfDefinition') or []
+
+
+def output_rod(render):
+    """The output's region of definition ([x1, y1, x2, y2]) in a render of a report, [] if none."""
+    return (render.get('regionOfDefinition') or {}).get('rod') or []
+
+
+def source_par(report):
+    """Source's pixel aspect ratio in a parsed report.json, 1 if none."""
+    return (((report.get('clipPreferences') or {}).get('clips') or {}).get('Source') or {}).get(
+        'pixelAspectRatio') or 1.0
+
+
 def expected_rod(src, par, width, height, pos):
     """The canonical region of definition of a result of width x height pixels.
 
@@ -556,12 +571,10 @@ def large_source_render(host, plugins, work, pid, args):
     problem, errors, log = result.problem, result.errors, result.log
     if problem:
         return '%s %s' % (problem, ' '.join(errors)), log, {}, [], (0, 0), 1.0
-    with open(os.path.join(work, pid[len('eu.gmic.'):], 'report.json'), encoding='utf-8') as f:
-        report = json.load(f)
-    first = (report.get('renders') or [{}])[0]
-    src = ((first.get('inputs') or {}).get('Source') or {}).get('regionOfDefinition') or []
-    par = ((((report.get('clipPreferences') or {}).get('clips') or {}).get('Source') or {})
-           .get('pixelAspectRatio') or 1.0)
+    report = result.report
+    first = first_render(report)
+    src = source_rod(first)
+    par = source_par(report)
     if len(src) != 4:
         return 'no region of definition of Source', log, first, [], (0, 0), par
     return None, log, first, src, (round((src[2] - src[0]) / par), round(src[3] - src[1])), par
@@ -626,7 +639,7 @@ def check_large_sources(host, plugins, work):
         if not (rw - 1 <= w <= rw + 2 and rh - 1 <= h <= rh + 2):
             problems.append('%s: the output is %sx%s, expected %dx%d plus at most 2 pixels'
                             % (name, w, h, rw, rh))
-        rod = (first.get('regionOfDefinition') or {}).get('rod') or []
+        rod = output_rod(first)
         # (no position of its own: at Source's bottom-left corner, the margin at the top, #238)
         if len(rod) != 4 or abs(rod[0] - src[0]) > ROD_TOLERANCE or abs(rod[1] - src[1]) > ROD_TOLERANCE:
             problems.append("%s: the region of definition %s doesn't start at Source's bottom-left corner %s"
@@ -646,7 +659,7 @@ def check_large_sources(host, plugins, work):
         w, h = output.get('w') or 0, output.get('h') or 0
         if not (math.floor(pw) <= w <= math.ceil(pw) + 2 and math.floor(ph) <= h <= math.ceil(ph) + 2):
             problems.append('%s: the output is %sx%s, expected %gx%g plus at most 2 pixels' % (name, w, h, pw, ph))
-        rod = (first.get('regionOfDefinition') or {}).get('rod') or []
+        rod = output_rod(first)
         if len(rod) != 4 or abs(rod[0] - src[0]) > ROD_TOLERANCE or abs(rod[1] - src[1]) > ROD_TOLERANCE:
             problems.append("%s: the region of definition %s doesn't start at Source's bottom-left corner %s"
                             % (name, rod, src))
@@ -660,7 +673,7 @@ def check_large_sources(host, plugins, work):
         if (output.get('w'), output.get('h')) != (ew, eh):
             problems.append('%s on the large Source: the output is %sx%s, expected %dx%d exactly (no margin)'
                             % (pid, output.get('w'), output.get('h'), ew, eh))
-        rod = (first.get('regionOfDefinition') or {}).get('rod') or []
+        rod = output_rod(first)
         expected = expected_rod(src, par, ew, eh, pos)
         if len(rod) != 4 or any(abs(r - e) > ROD_TOLERANCE for r, e in zip(rod, expected)):
             problems.append('%s on the large Source: the region of definition is %s, expected %s' % (pid, rod, expected))
@@ -730,9 +743,7 @@ def check_timeout(host, plugins, work):
         problems.append('the prediction did not time out')
     if RECENT_TIMEOUT_NOTE not in log:
         problems.append('the timeout was not remembered for the next query')
-    with open(os.path.join(work, SLOW_PLUGIN[len('eu.gmic.'):], 'report.json'), encoding='utf-8') as f:
-        report = json.load(f)
-    for r in report.get('renders') or []:
+    for r in result.report.get('renders') or []:
         output = r.get('output') or {}
         if (output.get('w'), output.get('h')) != (render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT):
             problems.append('at time %s, the output is %sx%s, not Source\'s size' % (r.get('time'), output.get('w'), output.get('h')))
@@ -786,8 +797,8 @@ def check_unpredicted(host, plugins, work):
             if (output.get('w'), output.get('h')) != (width, height):
                 found.append('%s: the output is %sx%s, expected %dx%d'
                              % (name, output.get('w'), output.get('h'), width, height))
-            rod = (r.get('regionOfDefinition') or {}).get('rod') or []
-            src = ((r.get('inputs') or {}).get('Source') or {}).get('regionOfDefinition') or []
+            rod = output_rod(r)
+            src = source_rod(r)
             if len(src) != 4:
                 found.append('%s: no region of definition of Source' % name)
                 continue
@@ -859,16 +870,17 @@ def check_no_multires(host, plugins, work):
         if problem:
             problems.append('%s: %s %s' % (name, problem, ' '.join(errors)))
             continue
-        with open(os.path.join(work, pid[len('eu.gmic.'):], 'report.json'), encoding='utf-8') as f:
-            report = json.load(f)
+        report = result.report
         problems += ['%s: %s' % (name, p) for p in check_output(report, color)]
-        first = (report.get('renders') or [{}])[0]
+        first = first_render(report)
         output = first.get('output') or {}
         if (output.get('w'), output.get('h')) != (render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT):
             problems.append('%s: the output is %sx%s, not Source\'s size' % (name, output.get('w'), output.get('h')))
-        rod = (first.get('regionOfDefinition') or {}).get('rod')
-        src = ((first.get('inputs') or {}).get('Source') or {}).get('regionOfDefinition')
-        if rod != src:
+        rod = output_rod(first)
+        src = source_rod(first)
+        if len(src) != 4:
+            problems.append('%s: no region of definition of Source' % name)
+        elif rod != src:
             problems.append("%s: the region of definition is %s, not Source's %s" % (name, rod, src))
         if GEOMETRY_WARNING in log or REFINED_NOTE in log or CONFIRMED_NOTE in log:
             problems.append('%s: a warning, or a note of a refined or confirmed prediction' % name)
@@ -905,8 +917,7 @@ def check_scaled_geometry(host, plugins, work):
                 continue
             if GEOMETRY_WARNING in log:
                 problems.append('%s: the result does not match the output' % name)
-            with open(os.path.join(work, pid[len('eu.gmic.'):], 'report.json'), encoding='utf-8') as f:
-                renders[scale] = (json.load(f).get('renders') or [{}])[0]
+            renders[scale] = first_render(result.report)
         if len(renders) != 2:
             continue
         full, scaled = renders[1], renders[RENDER_SCALE]
@@ -915,9 +926,9 @@ def check_scaled_geometry(host, plugins, work):
         if (out2.get('w'), out2.get('h')) != expected:
             problems.append('%s at scale %s: the output is %sx%s, expected %dx%d'
                             % (pid, RENDER_SCALE, out2.get('w'), out2.get('h'), expected[0], expected[1]))
-        rod1 = (full.get('regionOfDefinition') or {}).get('rod') or []
-        rod2 = (scaled.get('regionOfDefinition') or {}).get('rod') or []
-        src = ((full.get('inputs') or {}).get('Source') or {}).get('regionOfDefinition') or []
+        rod1 = output_rod(full)
+        rod2 = output_rod(scaled)
+        src = source_rod(full)
         if len(rod1) != 4 or len(rod2) != 4 or len(src) != 4:
             problems.append('%s: no region of definition' % pid)
             continue
@@ -965,21 +976,18 @@ def check_geometry(host, plugins, work):
         if (GEOMETRY_WARNING in log) != warns:
             problems.append('%s: %s' % (name, 'no warning that the result does not match the output'
                                         if warns else 'the result does not match the output'))
-        report_path = os.path.join(work, pid[len('eu.gmic.'):], 'report.json')
-        with open(report_path, encoding='utf-8') as f:
-            report = json.load(f)
+        report = result.report
         if isinstance(color, Padded):
             problems += ['%s: %s' % (name, p) for p in check_padded(report, color.color)]
         elif color == SPLIT:
-            problems += ['%s: %s' % (name, p) for p in check_split(report, os.path.dirname(report_path))]
+            problems += ['%s: %s' % (name, p) for p in check_split(report, render_plugins.work_dir(work, pid))]
         else:
             problems += ['%s: %s' % (name, p) for p in check_output(report, color)]
-        renders = report.get('renders') or []
-        first = renders[0] if renders else {}
+        first = first_render(report)
         output = first.get('output') or {}
         # ([x1, y1, x2, y2] in canonical coordinates)
-        rod = (first.get('regionOfDefinition') or {}).get('rod') or []
-        src = ((first.get('inputs') or {}).get('Source') or {}).get('regionOfDefinition') or []
+        rod = output_rod(first)
+        src = source_rod(first)
         if len(src) != 4:
             problems.append('%s: no region of definition of Source' % name)
             continue
@@ -1060,12 +1068,10 @@ def render_report(host, plugins, work, pid, host_args, output, extra_env=None, e
     result = render_plugins.render(host, host_args, plugins, work, TIMEOUT,
                                    (pid, CONTEXT, list(clips)), extra_env=extra_env,
                                    expected_log=expected_log)
-    problem, errors, log = result[2], result[5], result[6]
+    problem, errors, log = result.problem, result.errors, result.log
     if problem:
         return ['%s %s' % (problem, ' '.join(errors))], None, log
-    with open(os.path.join(work, pid[len('eu.gmic.'):], 'report.json'), encoding='utf-8') as f:
-        report = json.load(f)
-    return check_output(report, output), report, log
+    return check_output(result.report, output), result.report, log
 
 
 def check_buttons(host, plugins, work):
@@ -1098,8 +1104,7 @@ def check_buttons(host, plugins, work):
         if (params.get(button) or {}).get('type') != PUSH_BUTTON:
             problems.append('%s: %s is not a push button (%s)'
                             % (name, button, params.get(button)))
-        par = (((report.get('clipPreferences') or {}).get('clips') or {}).get('Source') or {}).get(
-            'pixelAspectRatio') or 1.0
+        par = source_par(report)
         for param, expected in case.values.items():
             if expected == SPOT:
                 expected = [0.6 * 160 * par, (1 - 0.4) * 120]
@@ -1294,9 +1299,9 @@ def check_render_scale(host, plugins, work):
             problems.append('at scale %s: the output is %sx%s, expected %dx%d (%sx%s at scale 1)'
                             % (RENDER_SCALE, out2.get('w'), out2.get('h'), width, height,
                                out1.get('w'), out1.get('h')))
-        rod1 = (full.get('regionOfDefinition') or {}).get('rod')
-        rod2 = (scaled.get('regionOfDefinition') or {}).get('rod')
-        if rod1 is None or rod2 != rod1:
+        rod1 = output_rod(full)
+        rod2 = output_rod(scaled)
+        if not rod1 or rod2 != rod1:
             problems.append('at scale %s: the region of definition is %s, %s at scale 1'
                             % (RENDER_SCALE, rod2, rod1))
     return ['%s: %s' % (SCALE_PLUGIN, p) for p in problems]
