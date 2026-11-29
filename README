@@ -531,6 +531,9 @@ dispatched with only=natron) runs tests/natron.
 - .github/workflows/gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h> runs the repros of the
   local fixes of upstream bugs (patches/, gmic_hotfixes.gmic) with a G'MIC command-line
   interpreter built from the build's sources (fft_smoke.sh builds one, GMIC_CLI_OUT=<path>).
+- .github/workflows/hotfix_compare.sh <describe log> <gmic_stdlib_community.h> checks that the
+  plug-in and hotfix_blocks.py (gmic_fix_tests.sh's selection) apply the same hot fixes; the log is
+  that of describe_plugins.sh with OFX_GMIC_TEST_LOG_HOTFIXES=1 and DESCRIBE_LOG=<file>.
 - .github/workflows/user_filters_test.py renders the filters of a user file (and G'MIC's update
   file, --update-file, or ~/.gmic, --user-source) with hostDemo; see the script's help.
 - tests/natron/run_tests.sh runs the tests that need Natron (see tests/natron/README.md).

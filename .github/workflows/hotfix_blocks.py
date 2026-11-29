@@ -3,11 +3,11 @@
 
 For the CI's gmic command-line tests of the hot fixes (gmic_fix_tests.sh): the interpreter gets
 the same fixes as the plug-in. The selection mirrors gmicGetHotfixes() in gmic_plugin.cpp (keep
-them in sync), for the built-in library alone (no user file): a block is applied if the built-in
-definition of its command is its <original> checksum ('-': no definition) and its callees exist
-with their checksums; it is skipped if the definition is its <fixed> checksum or one of the
-<other> ones; anything else is left out with a warning, as the plug-in does (where the describe
-test fails on it).
+them in sync: hotfix_compare.sh checks it), for the built-in library alone (no user file): a
+block is applied if the built-in definition of its command is its <original> checksum ('-': no
+definition) and its callees exist with their checksums; it is skipped if the definition is its
+<fixed> checksum or one of the <other> ones; anything else is left out with a warning, as the
+plug-in does (where the describe test fails on it).
 The definitions and checksums are those of gmicGetDefinitions() and gmicChecksum().
 
 usage: hotfix_blocks.py <gmic_stdlib_community.h> <gmic_hotfixes.gmic> <output .gmic>
