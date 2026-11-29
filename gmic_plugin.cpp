@@ -471,20 +471,23 @@ static string gmicGetHotfixes(const string& stdlib, const string& userCommands, 
 			        command.c_str(), ownChecksum.c_str(), block.fixedChecksum.c_str());
 			continue;
 		}
-		if (!defs[command].empty() && gmicChecksum(defs[command]) == ownChecksum) {
-			// already fixed in G'MIC (then the callees do not matter)
-			if (logOutcomes) {
-				gmicLog("openfx-gmic: hot fix for the G'MIC command '%s' not needed: G'MIC has the fixed definition\n", command.c_str());
+		const string& current = defs[command];
+		if (!current.empty()) {
+			const string currentChecksum = gmicChecksum(current);
+			if (currentChecksum == ownChecksum) {
+				// already fixed in G'MIC (then the callees do not matter)
+				if (logOutcomes) {
+					gmicLog("openfx-gmic: hot fix for the G'MIC command '%s' not needed: G'MIC has the fixed definition\n", command.c_str());
+				}
+				continue;
 			}
-			continue;
-		}
-		if (!defs[command].empty() &&
-		    std::find(block.otherChecksums.begin(), block.otherChecksums.end(), gmicChecksum(defs[command])) != block.otherChecksums.end()) {
-			// a definition that this block leaves alone (another G'MIC version)
-			if (logOutcomes) {
-				gmicLog("openfx-gmic: hot fix for the G'MIC command '%s' not needed: a definition that this fix leaves alone\n", command.c_str());
+			if (std::find(block.otherChecksums.begin(), block.otherChecksums.end(), currentChecksum) != block.otherChecksums.end()) {
+				// a definition that this block leaves alone (another G'MIC version)
+				if (logOutcomes) {
+					gmicLog("openfx-gmic: hot fix for the G'MIC command '%s' not needed: a definition that this fix leaves alone\n", command.c_str());
+				}
+				continue;
 			}
-			continue;
 		}
 		bool ok = true;
 		for (size_t k = 0; k < block.checks.size(); ++k) {
