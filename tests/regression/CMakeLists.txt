@@ -1,8 +1,9 @@
 # Regression tests (ctest), built with GMIC_BUILD_TESTS. Each reproduces one past bug and names
 # its issue, or the upstream issue and the local patch that works around it.
 
-# pocketfft_unload (patches/pocketfft-no-thread-local.sh, https://github.com/NatronGitHub/openfx/issues/385,
-# https://github.com/mreineck/pocketfft/pull/3): a module that includes the build's patched
+# pocketfft_unload (patches/pocketfft-no-thread-local.sh, https://github.com/NatronGitHub/openfx/issues/385;
+# upstream: https://github.com/NatronGitHub/openfx-gmic/issues/265, since
+# https://github.com/mreineck/pocketfft/pull/3 was closed unmerged): a module that includes the build's patched
 # pocketfft_hdronly.h (GMIC_SRC_DIR) and runs its thread pool, built as GMIC.ofx is (MODULE, hidden
 # visibility), gives the same FFTs with 1 and 8 threads, has no thread-local variables (macOS and
 # Linux) and is unloaded by dlclose(). Its control, pocketfft_unload_unpatched, runs the same test
