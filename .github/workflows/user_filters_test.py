@@ -59,6 +59,12 @@ predicted, and the others must get twice Source's size, which the first render f
 warning (about 15 s). With its Size Prediction Limit at 20 s, User File Probe Slow must be
 predicted: twice Source's size from the first render, without a timeout or a warning (about 12 s).
 
+User File Larger and User File Smaller are also rendered on hostDemo --ofx11 (#259), a host that
+has no multi-resolution itself: it pads Source to its project frame and forces the output's
+size and region of definition to it. The plug-in's part is a uniform output (its result resized
+to the frame) and no note of a refined or confirmed prediction. Its warnings can't be seen there:
+that profile refuses persistent messages, and the plug-in's render warning has no other way out.
+
 With --stdlib, the same filters are then rendered with a copy of the whole built-in standard
 library before them in the file, as in a user's copied gmic_stdlib.gmic: the outputs must be the
 same, without another hot-fix note or a warning (a copy of the built-in commands still gets the
@@ -178,6 +184,19 @@ GEOMETRY_WARNING = "doesn't match the output"
 # the plug-in's override of the host's multi-resolution support: as on a host without it (see
 # check_no_multires; render_plugins.render()'s extra_env)
 MULTIRES_OFF = {'OFX_GMIC_MULTIRES': '0'}
+# a host without multi-resolution of check_no_multires: its name, hostDemo's arguments, the
+# render's environment, the host's profile in the report, and the output's frame: its size in
+# pixels and region of definition (None: Source's)
+NoMultiresHost = collections.namedtuple('NoMultiresHost', ['name', 'args', 'env', 'profile', 'frame'])
+NO_MULTIRES_HOSTS = [
+    # hostDemo, which supports multi-resolution, and the plug-in's test aid: the plug-in's side
+    NoMultiresHost('OFX_GMIC_MULTIRES=0', [], MULTIRES_OFF, 'default', None),
+    # an OFX 1.1 host (#259): no multi-resolution in hostDemo itself, which pads or crops every
+    # input to its project frame (PAL SD: 720x576 pixels, 768x576 canonical) and forces the output's
+    # size and region of definition to it (https://github.com/NatronGitHub/openfx/pull/359). It
+    # refuses persistent messages: the plug-in's render warnings can't be seen there
+    NoMultiresHost('hostDemo --ofx11', ['--ofx11'], {}, 'ofx11', ((720, 576), [0, 0, 768, 576])),
+]
 # the plug-in's notes when it refines a prediction with thin probes, or confirms it with a probe at
 # full size (see resultGeometry)
 REFINED_NOTE = 'refined with thin probes'
@@ -846,11 +865,15 @@ def check_prediction_limit(host, plugins, work):
 
 
 def check_no_multires(host, plugins, work):
-    """Renders results of another size with OFX_GMIC_MULTIRES=0, without multi-resolution.
+    """Renders results of another size without multi-resolution, on each of NO_MULTIRES_HOSTS.
 
     User File Larger (Resize Mode Dynamic) and User File Smaller (Fixed) must then be resized to
-    Source's size, as before #175: Source's size and region of definition, a uniform output, and
-    no warning or note of a refined or confirmed prediction.
+    the image that the plug-in gets, as before #175: with OFX_GMIC_MULTIRES=0, Source's size and
+    region of definition; on hostDemo --ofx11, those of its project frame, to which it pads
+    Source. Each output must be uniform, with no warning or note of a refined or confirmed
+    prediction. On --ofx11, the size and region of definition are the host's own (they check that
+    it is still such a host, not the plug-in), and the warning can't be seen (see
+    NO_MULTIRES_HOSTS): the uniform output and the absence of notes test the plug-in.
 
     Args:
         host: the path of hostDemo.
@@ -861,29 +884,42 @@ def check_no_multires(host, plugins, work):
         A list of problems.
     """
     problems = []
-    for pid, args, color in (('eu.gmic.UserFileLarger', [], (1.0, 0.0, 0.0, 1.0)),
-                             ('eu.gmic.UserFileSmaller', ['-s', 'Resize Mode=0'], (0.0, 1.0, 0.0, 1.0))):
-        name = '%s %s without multi-resolution' % (pid, ' '.join(args))
-        result = render_plugins.render(host, args, plugins, work, TIMEOUT, (pid, CONTEXT, ['Source']),
-                                       extra_env=MULTIRES_OFF)
-        problem, errors, log = result.problem, result.errors, result.log
-        if problem:
-            problems.append('%s: %s %s' % (name, problem, ' '.join(errors)))
-            continue
-        report = result.report
-        problems += ['%s: %s' % (name, p) for p in check_output(report, color)]
-        first = first_render(report)
-        output = first.get('output') or {}
-        if (output.get('w'), output.get('h')) != (render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT):
-            problems.append('%s: the output is %sx%s, not Source\'s size' % (name, output.get('w'), output.get('h')))
-        rod = output_rod(first)
-        src = source_rod(first)
-        if len(src) != 4:
-            problems.append('%s: no region of definition of Source' % name)
-        elif rod != src:
-            problems.append("%s: the region of definition is %s, not Source's %s" % (name, rod, src))
-        if GEOMETRY_WARNING in log or REFINED_NOTE in log or CONFIRMED_NOTE in log:
-            problems.append('%s: a warning, or a note of a refined or confirmed prediction' % name)
+    for nm_host in NO_MULTIRES_HOSTS:
+        for pid, args, color in (('eu.gmic.UserFileLarger', [], (1.0, 0.0, 0.0, 1.0)),
+                                 ('eu.gmic.UserFileSmaller', ['-s', 'Resize Mode=0'], (0.0, 1.0, 0.0, 1.0))):
+            name = '%s %s without multi-resolution (%s)' % (pid, ' '.join(args), nm_host.name)
+            result = render_plugins.render(host, nm_host.args + args, plugins, work, TIMEOUT,
+                                           (pid, CONTEXT, ['Source']), extra_env=nm_host.env)
+            problem, errors, log = result.problem, result.errors, result.log
+            if problem:
+                problems.append('%s: %s %s' % (name, problem, ' '.join(errors)))
+                continue
+            report = result.report
+            profile = (report.get('host') or {}).get('profile')
+            if profile != nm_host.profile:
+                problems.append("%s: the host's profile is %s, not %s" % (name, profile, nm_host.profile))
+            problems += ['%s: %s' % (name, p) for p in check_output(report, color)]
+            first = first_render(report)
+            output = first.get('output') or {}
+            rod = output_rod(first)
+            # the expected size and region of definition: Source's, or the host's frame
+            if nm_host.frame is None:
+                what = "Source's"
+                size = (render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT)
+                expected_rod = source_rod(first)
+            else:
+                what = "the project frame's"
+                size, expected_rod = nm_host.frame
+            if (output.get('w'), output.get('h')) != size:
+                problems.append('%s: the output is %sx%s, not %s size %dx%d'
+                                % (name, output.get('w'), output.get('h'), what, size[0], size[1]))
+            if len(expected_rod) != 4:
+                problems.append('%s: no region of definition of Source' % name)
+            elif rod != expected_rod:
+                problems.append('%s: the region of definition is %s, not %s %s'
+                                % (name, rod, what, expected_rod))
+            if GEOMETRY_WARNING in log or REFINED_NOTE in log or CONFIRMED_NOTE in log:
+                problems.append('%s: a warning, or a note of a refined or confirmed prediction' % name)
     return problems
 
 
