@@ -12,7 +12,9 @@ and on NaN pixels in an output, except for the plug-ins of KNOWN_NAN. A few plug
 plug-in of KNOWN_NAN renders without NaN (with --subset all; a warning otherwise), or when fewer
 than --min-rendered plug-ins rendered (default: 100 with --subset pr, 700 with --subset all). It
 warns when a listed plug-in, or a filter that uses the FFT, is not in the list of plug-ins, except
-for COMMERCIAL builds (--stdlib is their standard library), which leave many out.
+for COMMERCIAL builds (--stdlib is their standard library), which leave many out. A plug-in whose
+result's size was not predicted (#228) is listed, with a warning unless it is in KNOWN_UNPREDICTED,
+and one in KNOWN_UNPREDICTED that was predicted gets a warning too: warnings, not failures.
 
 usage: render_plugins.py --host <hostDemo, or the CMake build directory> [--config <config>]
                          --plugins <dir with GMIC.ofx.bundle>

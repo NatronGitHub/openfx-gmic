@@ -5,7 +5,9 @@
   pocketfft's thread pool had two thread-local variables (threading::thread_id() and
   num_threads()), and macOS (dyld) never unloads an image that has any (MH_HAS_TLV_DESCRIPTORS):
   GMIC.ofx, which uses the pool through CImg's FFT, could not be unloaded. The patch passes each
-  task's share of the work as parameters instead, as upstream's pull request #3 did.
+  task's share of the work as parameters instead, as upstream's pull request #3 did. That pull
+  request was closed unmerged: the patch, and this test, go away only when a pocketfft commit
+  that fixes this upstream is pinned (https://github.com/NatronGitHub/openfx-gmic/issues/265).
 
   MODULE (pocketfft_fft_module.cpp) includes the build's patched pocketfft_hdronly.h, and is
   built and exported as GMIC.ofx is (hidden visibility, one exported function). This
