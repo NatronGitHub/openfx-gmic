@@ -46,9 +46,9 @@ constexpr int kOutputLayerMerged = 0;
 // the last option of the Output Layer parameter, "Frame" (issue #65): see pluginProcess
 constexpr int kOutputLayerFrame = 11;
 // Resize Mode (issue #175): Fixed (Inplace) gives Source's rectangle (a result of another size is
-// placed as with Dynamic, then cropped or padded, #238), Dynamic (the default) the result's own size and position, which the region
-// of definition declares (see pluginResultGeometry); Downsample 1/N (2 to 5) processes a
-// downsampled input and resizes the result to Source's size
+// placed as with Dynamic, then cropped or padded, #238), Dynamic (the default) the result's own
+// size and position, which the region of definition declares (see pluginResultGeometry); Downsample
+// 1/N (2 to 5) processes a downsampled input and resizes the result to Source's size
 constexpr const char* kResizeModeParam = "Resize Mode";
 // the time limit of the prediction of the result's size (Resize Mode Dynamic, issue #228), in
 // seconds: 0 is automatic (see pluginResultGeometry)
@@ -200,21 +200,21 @@ bool pluginKeepsResultSize();
 
 // Resize Mode Dynamic (issue #175): the geometry of the result that a render with sequenceData's
 // values and input sizes gives, for the region of definition, which OFX needs before the render.
-// Runs the filter as the render does (pluginProcess), on a worker thread, on small, thin and
-// check probes, opaque gradient images (their data is ignored: the region of definition action
-// has no images), and predicts the size and position at the real size from affine fits (fitAxis,
-// fitPlane in gmic_plugin.cpp); a fit that fails, a size that isn't affine, a probe that fails or
-// a slow first probe gets one probe at the real size, exact. A Source no larger than the probes would be (by area,
-// see kSmallProbesPixels) is probed at its own size. The probes and predictions are kept for
-// their command lines and input sizes (for Output Layer "Frame", per frame), so that they run
+// Runs the filter as the render does (pluginProcess), on a worker thread, on small, thin and check
+// probes, opaque gradient images (their data is ignored: the region of definition action has no
+// images), and predicts the size and position at the real size from affine fits (fitAxis, fitPlane
+// in gmic_plugin.cpp); a fit that fails, a size that isn't affine, a probe that fails or a slow
+// first probe gets one probe at the real size, exact. A Source no larger than the probes would be
+// (by area, see kSmallProbesPixels) is probed at its own size. The probes and predictions are kept
+// for their command lines and input sizes (for Output Layer "Frame", per frame), so that they run
 // again only when these change; a lookup of a probe that is running waits for it. All within the
-// node's Size Prediction Limit (automatic: 10 s, 30 min in a host that renders in the
-// background, kOfxImageEffectHostPropIsBackground). Empty if the host has no multi-resolution (pluginKeepsResultSize, which
-// the test aid OFX_GMIC_MULTIRES can override), if even
-// the probe at the real size failed, ran out of memory or past the time limit (logged; a timeout
-// is remembered for a while, see timedOutRecently), or if it gave no or an empty result: the
-// output then keeps Source's region of definition. After a prediction that failed or timed out
-// (not one that left the cache), the render that finds a result of another size keeps its
+// node's Size Prediction Limit (automatic: 10 s, 30 min in a host that renders in the background,
+// kOfxImageEffectHostPropIsBackground; in a background host, a set value only raises it). Empty if
+// the host has no multi-resolution (pluginKeepsResultSize, which the test aid OFX_GMIC_MULTIRES can
+// override), if even the probe at the real size failed, ran out of memory or past the time limit
+// (logged; a timeout is remembered for a while, see timedOutRecently), or if it gave no or an empty
+// result: the output then keeps Source's region of definition. After a prediction that failed or
+// timed out (not one that left the cache), the render that finds a result of another size keeps its
 // geometry as the prediction, for the next queries (issue #228).
 std::optional<ResultGeometry> pluginResultGeometry(const gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData);
 
