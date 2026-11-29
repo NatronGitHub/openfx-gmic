@@ -45,13 +45,17 @@ POCKETFFT_PATCHES = patches/pocketfft-no-thread-local.sh
 # - cimg-abs-peephole.sh: the same for the abs(maxabs()) -> absmaxabs() optimization, e.g.
 #   'm=maxabs(a,b,c);abs(a)' gave abs(maxabs(a,b,c)) (https://github.com/GreycLab/CImg/issues/502)
 # - cimg-fusion-guards.sh: the math parser's fusions of '+', '-', '*' and '/' only rewrite a
-#   temporary, e.g. 'z=1+(y=x*2);y' gave nan (https://github.com/GreycLab/CImg/issues/502, #232)
+#   temporary, e.g. 'z=1+(y=x*2);y' gave nan (https://github.com/GreycLab/CImg/issues/502,
+#   https://github.com/GreycLab/CImg/issues/508, #232)
 # - cimg-vector-assign.sh: the same for the vector assignments 'V = expr' and '(V) = expr', e.g.
-#   'A=[3,1,2];B=sort(A);(A)=B;size(B)' gave 0 (https://github.com/GreycLab/CImg/issues/505, #245)
+#   'A=[3,1,2];B=sort(A);(A)=B;size(B)' gave 0 (https://github.com/GreycLab/CImg/issues/505 for
+#   'V = expr', https://github.com/GreycLab/CImg/issues/511 for '(V) = expr', #245)
 # - cimg-same-reuse.sh: same() no longer writes its result into a live temporary, e.g.
-#   'a=1;sin(a)+same(vector36(a),vector36(a))' gave 2 (#246)
+#   'a=1;sin(a)+same(vector36(a),vector36(a))' gave 2 (https://github.com/GreycLab/CImg/issues/512,
+#   #246)
 # - cimg-hypot-layout.sh: hypot() of 1 or 2 values doesn't overflow or underflow with CImg
-#   develop's opcode layout (does nothing with CImg 4.0.8) (#244)
+#   develop's opcode layout (does nothing with CImg 4.0.8) (https://github.com/GreycLab/CImg/issues/510,
+#   #244)
 # - cimg-fftw-no-cleanup-at-unload.sh (FFT=fftw3): no fftw_cleanup_threads() in the destructor of
 #   CImg's static FFTW3_static, run by the host's dlclose(): FFTW's worker threads were still
 #   exiting when the plug-in was unmapped (crash after the render, e.g. ABN Filigrees on Linux)
