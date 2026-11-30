@@ -351,20 +351,23 @@ STACK_PLUGIN = 'eu.gmic.UserFileLayerStack'
 STACK_LAYERS = 15
 
 
-def stack_inputs(unconnected=None):
-    """hostDemo's inputs of STACK_PLUGIN: Source black, Layer -k red k/16, Layer -unconnected none."""
+def stack_inputs(unconnected=()):
+    """hostDemo's inputs of STACK_PLUGIN: Source black, Layer -k red k/16, or none if k is in unconnected."""
     args = ['-i', 'Source=solid:0,0,0,1']
     for k in range(1, STACK_LAYERS + 1):
-        spec = 'none' if k == unconnected else 'solid:%g,0,0,1' % (k / 16.0)
+        spec = 'none' if k in unconnected else 'solid:%g,0,0,1' % (k / 16.0)
         args += ['-i', 'Layer -%d=%s' % (k, spec)]
     return args
 
 
 STACK_CASES = [
     ('all %d layer inputs' % STACK_LAYERS, stack_inputs(), (1.0, 1.0, 0.0)),
-    ('Layer -9 unconnected', stack_inputs(unconnected=9), (9 / 16.0, 1.0, 0.0)),
-    # Layer Times: every layer from Source (black), at the previous frames: 16 images, not in order
-    ('Layers from Source 15', stack_inputs() + ['-s', 'Layers from Source=15'], (1.0, 0.0, 0.0)),
+    ('Layer -9 unconnected', stack_inputs(unconnected=(9,)), (9 / 16.0, 1.0, 0.0)),
+    # Layer Times: no layer input connected, every layer from Source (black): 16 images only if all
+    # 15 come from Source (5 if it stopped at 4), not in order (whatever their time offsets: -1 to
+    # -15 if hostDemo's -s is a user edit, else 0; Source is the same at every frame)
+    ('Layers from Source 15', stack_inputs(unconnected=range(1, STACK_LAYERS + 1)) +
+     ['-s', 'Layers from Source=15'], (1.0, 0.0, 0.0)),
 ]
 # (#260) results that G'MIC can't merge: Merged gives Layer 0 (green), with this warning on the node
 MERGE_FAILS_PLUGIN = 'eu.gmic.UserFileMergeFails'
