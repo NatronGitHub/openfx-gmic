@@ -1688,7 +1688,38 @@ struct GuiFilter
 	vector<string> plainPath;
 	string plainName;
 	bool hidden = false; // by a hide() line
+	// G'MIC-Qt's name, command and preview command (see EffectData::guiName)
+	string guiName;
+	string guiCommand;
+	string guiPreviewCommand;
 };
+
+// G'MIC-Qt's command and preview command of a filter (FiltersModelReader.cpp), from the text after
+// the ':' of its #@gui line: an input mode (a ':' then, after blanks, one of "xX.*+vViI-":
+// containsInputMode) and what follows are no part of them; the main command is the text before
+// the first ',' (all of it without one), trimmed, and the preview command the text between it
+// and the next ',' (the main command without one), trimmed, before its first '(' (the preview
+// factor), trimmed
+static void guiCommands(string text, GuiFilter& filter)
+{
+	static const char* const kBlanks = " \t\r\n";
+	const string::size_type colon = text.find(':');
+	if (colon != string::npos) {
+		const string::size_type mode = text.find_first_not_of(kBlanks, colon + 1);
+		if (mode != string::npos && string("xX.*+vViI-").find(text[mode]) != string::npos) text.erase(colon);
+	}
+	const string::size_type comma = text.find(',');
+	filter.guiCommand = strTrim(text.substr(0, comma), kBlanks);
+	string preview = filter.guiCommand;
+	if (comma != string::npos) {
+		const string::size_type next = text.find(',', comma + 1);
+		preview = text.substr(comma + 1, next == string::npos ? string::npos : next - comma - 1);
+		preview = strTrim(preview, kBlanks);
+	}
+	const string::size_type factor = preview.find('(');
+	if (factor != string::npos) preview.erase(factor);
+	filter.guiPreviewCommand = strTrim(preview, kBlanks);
+}
 
 // Does hide(path) hide the filter (G'MIC-Qt's FiltersModel::Filter::matchFullPath)? Yes if the
 // path's names are the first folders of the filter, or all its folders followed by its name.
@@ -1769,6 +1800,8 @@ vector<Filter> gmic_parse_multi(const string& content)
 						filter.plainPath.push_back(plainText(folders[f]));
 					}
 					filter.plainName = plainText(line.substr(spc + 1, col - spc - 1));
+					filter.guiName = strTrim(line.substr(spc + 1, col - spc - 1), " \t");
+					guiCommands(line.substr(col + 1), filter);
 					command = line;
 				}
 			}
@@ -1813,6 +1846,9 @@ vector<Filter> gmic_parse_multi(const string& content)
 		// left out until the plug-in renders them as sequence generators (issue #255).
 		const bool leftOut = strLowercase(line2).find("[interactive]") != string::npos || folder == "Sequences";
 		if (!leftOut && !cd.name.empty()) {
+			cd.guiName = it->guiName;
+			cd.guiCommand = it->guiCommand;
+			cd.guiPreviewCommand = it->guiPreviewCommand;
 			result.push_back(Filter{cd, line2});
 			hiddenResults.push_back(it->hidden);
 		}

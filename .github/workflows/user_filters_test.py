@@ -90,6 +90,19 @@ kOfxParamPropDefaultCoordinateSystem that gives the normalised default as is, as
 those of a host that converts it (hostDemo by default); also after the user sets the raw default
 again (hostDemo's -s Spot=0.5,0.5, as a Reset on that host).
 
+With the user file only (it is in G'MIC's folder), G'MIC-Qt's faves (#185). A faves file
+(gmic_qt_faves.json, FAVES) gives User File Faves, User File Faves Twin (the same commands) and
+User File Own Command (a fave of an older name) their faves, written with a byte-order mark:
+hostDemo's description must list them in the Fave parameter, one per name and commands (the last
+one), sorted by name, at the top of the panel, hidden for a filter without faves (User File
+Override); picking one (-s Fave=<name>) must set the parameters (a point within Source, an empty
+text) and the output, and the choice goes back to "-". A fave that doesn't have one value per
+argument, and one whose commands are those of two filters, neither of its name, must be left out,
+with a log line.
+Then GMIC_PATH moves G'MIC's folder (#206): the filters of $GMIC_PATH/gmic_ofx.gmic and of the user
+source $GMIC_PATH/.gmic must render, with a command that ~/.gmic, read after it, replaces, and the
+user file in ~/.config/gmic must not be read.
+
 usage: user_filters_test.py --host <hostDemo, or the CMake build directory> [--config <config>]
                             --plugins <dir with GMIC.ofx.bundle>
                             [--stdlib <gmic_stdlib_community.h>] [--runs N] [--work <dir>]
@@ -97,6 +110,7 @@ usage: user_filters_test.py --host <hostDemo, or the CMake build directory> [--c
 """
 import argparse
 import collections
+import json
 import math
 import os
 import re
@@ -135,6 +149,9 @@ EXPECTED = {
     'eu.gmic.UserFilePressSize': (0.0, 0.0, 1.0),
     # Output Layer Merged, the default (#207): the red layer at 50% over the blue one
     'eu.gmic.UserFileLayers': (0.5, 0.0, 0.5),
+    # without a fave picked: the defaults (#185)
+    'eu.gmic.UserFileFaves': (0.1, 0.0, 0.1),
+    'eu.gmic.UserFileFavesTwin': (0.1, 0.0, 0.1),
 }
 TOLERANCE = 1e-4
 DEFINED_BY = ' is defined by '  # the note of a kept definition of a hot-fixed command
@@ -406,6 +423,80 @@ BUTTON_CASES = (
                {'Width': 512, 'Height': 307}, {}, {}, True),
 )
 USER_FILE = 'gmic_ofx.gmic'  # (install_user_file): the user filter file
+# G'MIC-Qt's faves (#185, check_faves): the faves file, in G'MIC's folder, and its faves. Warm and
+# Twin Warm go to the filter of their original name, of the two with their commands; Renamed goes
+# to User File Own Command, the only filter with its commands, whose name changed; Broken (not one
+# value per argument) and Ambiguous (the commands of two filters, neither of its name) are
+# ignored, with a log line; Lost (the commands of no filter) is ignored.
+FAVES_FILE = 'gmic_qt_faves.json'
+FAVES_PLUGIN = 'eu.gmic.UserFileFaves'
+FAVES_TWIN = 'eu.gmic.UserFileFavesTwin'
+FAVES_RENAMED = 'eu.gmic.UserFileOwnCommand'
+FAVES_NONE = 'eu.gmic.UserFileOverride'  # a filter without faves
+FAVE_PARAM = 'Fave'
+FAVE_NONE = '-'  # its first option
+
+
+def fave(name, original, command, values, visibilities=()):
+    """A fave of the faves file, as G'MIC-Qt writes it (FavesModelWriter::faveToJsonObject)."""
+    return {'Name': name, 'originalName': original, 'command': command,
+            'preview': command + '_preview' if command == 'fx_userfile_faves' else command,
+            'defaultParameters': list(values), 'defaultVisibilities': list(visibilities)}
+
+
+FAVES = [
+    # an earlier Warm, which the later one replaces (G'MIC-Qt keeps one fave per name and commands)
+    fave('Warm', 'User File Faves', 'fx_userfile_faves',
+         ['0.25', '1', '0', '0', '0,0,0', '50,50', 'replaced']),
+    fave('Warm', 'User File Faves', 'fx_userfile_faves',
+         ['0.75', '7', '2', '1', '40,50,60', '25,75', 'after "quoted"'], [-1] * 7),
+    # after Warm in the file, before it in the menu (sorted by name, ignoring case)
+    fave('cool', 'User File Faves', 'fx_userfile_faves',
+         ['0', '0', '0', '0', '0,0,0', '50,50', 'cool']),
+    # an empty value empties a text (G'MIC-Qt's setValue)
+    fave('Twin Warm', 'User File Faves Twin', 'fx_userfile_faves',
+         ['0.5', '5', '1', '0', '1,2,3', '50,50', '']),
+    fave('Broken', 'User File Faves', 'fx_userfile_faves', ['0.5', '5']),
+    fave('Ambiguous', 'User File Faves Old', 'fx_userfile_faves', ['0.5'] * 7),
+    fave('Renamed', 'User File Own Old Name', 'fx_userfile_own', ['0.5']),
+    fave('Lost', 'No Such Filter', 'fx_no_such_filter', ['1']),
+]
+# the cases of check_faves(): plug-in id, the expected options of the Fave parameter, the fave to
+# pick (None: none), the output after it, and the expected parameter values
+FaveCase = collections.namedtuple('FaveCase', 'pid options pick output values')
+FAVE_CASES = (
+    FaveCase(FAVES_PLUGIN, [FAVE_NONE, 'cool', 'Warm'], 'Warm', (0.75, 1.0, 0.7),
+             {'Red': 0.75, 'Steps': 7, 'Pick': 2, 'Flag': True,
+              'Tint': [40 / 255.0, 50 / 255.0, 60 / 255.0], 'Spot': SPOT, 'Label': 'after "quoted"',
+              FAVE_PARAM: 0}),
+    FaveCase(FAVES_TWIN, [FAVE_NONE, 'Twin Warm'], 'Twin Warm', (0.5, 0.5, 0.5),
+             {'Red': 0.5, 'Label': '', FAVE_PARAM: 0}),
+    FaveCase(FAVES_RENAMED, [FAVE_NONE, 'Renamed'], 'Renamed', (0.5, 0.5, 0.5), {'Value': 0.5}),
+    FaveCase(FAVES_NONE, [FAVE_NONE], None, (128 / 255.0,) * 3, {FAVE_PARAM: 0}),
+)
+FAVE_LOGS = ('the fave "Broken" of G\'MIC User File Faves has 2 values, for 7 parameters: ignored',
+             'the fave "Ambiguous" has the commands of 2 filters, none named "User File Faves Old": '
+             'ignored')
+# (check_gmic_path) the files in $GMIC_PATH (#206): a filter file and a user source, whose
+# command the user source in the home folder (read after it) replaces, so that User Gmic Path
+# Source is green, not red; the home folder's .config/gmic, which holds the user file, is not read
+GMIC_PATH_FILTERS = '''#@gui User Gmic Path File : fx_gmic_path_file, fx_gmic_path_file
+fx_gmic_path_file :
+  fill_color 0,0,255
+'''
+GMIC_PATH_SOURCE = '''#@gui User Gmic Path Source : fx_gmic_path_source, fx_gmic_path_source
+fx_gmic_path_source :
+  _fx_gmic_path_color
+_fx_gmic_path_color :
+  fill_color 255,0,0
+'''
+HOME_SOURCE = '''_fx_gmic_path_color :
+  fill_color 0,255,0
+'''
+GMIC_PATH_EXPECTED = {
+    'eu.gmic.UserGmicPathFile': (0.0, 0.0, 1.0),
+    'eu.gmic.UserGmicPathSource': (0.0, 1.0, 0.0),
+}
 
 STATUS_EDIT = 'eu.gmic.UserFileStatusEdit'
 STATUS_DOWN = 'eu.gmic.UserFileStatusDown'
@@ -1470,6 +1561,171 @@ def check_normalised_defaults(host, plugins, work):
     return problems
 
 
+def describe(host, plugins, work, pid, extra_env=None):
+    """Describes a plug-in with hostDemo --describe, in the environment of render_plugins.render().
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+        pid: the plug-in id.
+        extra_env: environment variables to set, if any.
+
+    Returns:
+        (problem, params, log): None and the parameters of the filter context (name: parsed
+        descriptor), or a problem and None; and hostDemo's output.
+    """
+    d = render_plugins.work_dir(work, pid + '.describe')
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    home = os.path.join(work, 'home')
+    env = dict(os.environ, OFX_PLUGIN_PATH=plugins, HOME=home, USERPROFILE=home)
+    for var in ('GMIC_PATH', 'XDG_CONFIG_HOME'):
+        env.pop(var, None)
+    env.update(extra_env or {})
+    cmd = [host, '--no-std-paths', '--no-cache', '--quiet', '-p', pid, '--describe', 'describe.json']
+    try:
+        p = subprocess.run(cmd, cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return 'describe: timeout', None, ''
+    log = p.stdout.decode('utf-8', 'replace')
+    if p.returncode != 0:
+        return 'describe: exit status %d' % p.returncode, None, log
+    try:
+        with open(os.path.join(d, 'describe.json'), encoding='utf-8') as f:
+            desc = json.load(f)
+    except (OSError, ValueError) as e:
+        return 'describe: no description: %s' % e, None, log
+    params = ((desc.get('contexts') or {}).get(CONTEXT) or {}).get('params') or []
+    return None, collections.OrderedDict((q.get('name'), q) for q in params), log
+
+
+def check_faves(host, plugins, work):
+    """Checks the Fave parameter (#185) with the faves file FAVES, for each of FAVE_CASES.
+
+    Its options must be the faves of the filter, hidden if it has none, at the top of the panel
+    (before the filter's own parameters), not animated, with no render on a change; picking a fave
+    must set the parameters to its values (the point within Source), then the choice goes back to
+    its first option; the faves that can't be the filter's are ignored, with FAVE_LOGS.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the faves gave the expected parameters and outputs.
+    """
+    path = os.path.join(work, 'home', '.config', 'gmic', FAVES_FILE)
+    # (with a byte-order mark, which G'MIC-Qt's reader skips)
+    with open(path, 'w', encoding='utf-8-sig') as f:
+        json.dump(FAVES, f, indent=4)
+    try:
+        problems, logs = [], ''
+        for case in FAVE_CASES:
+            found, log = check_fave_case(host, plugins, work, case)
+            problems += found
+            logs += log
+        problems += ['no log line with %r' % e for e in FAVE_LOGS if e not in logs]
+    finally:
+        os.remove(path)
+    if not problems:
+        print('faves (#185): %d cases checked' % len(FAVE_CASES))
+    return problems
+
+
+def check_fave_case(host, plugins, work, case):
+    """Checks a case of FAVE_CASES (see check_faves()): the Fave parameter, then a pick.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file and the faves file installed.
+        case: the FaveCase.
+
+    Returns:
+        (problems, log): a list of problems, empty if the case passed, and hostDemo's describe log.
+    """
+    problems = []
+    problem, params, log = describe(host, plugins, work, case.pid)
+    if problem:
+        return ['%s: %s' % (case.pid, problem)], log
+    names = list(params)
+    fave_param = params.get(FAVE_PARAM) or {}
+    if fave_param.get('choiceOptions') != case.options:
+        problems.append('%s: the options of %s are %r, expected %r'
+                        % (case.pid, FAVE_PARAM, fave_param.get('choiceOptions'), case.options))
+    if fave_param.get('secret') is not (len(case.options) == 1):
+        problems.append('%s: %s has secret %r' % (case.pid, FAVE_PARAM, fave_param.get('secret')))
+    if fave_param.get('animates') is not False or fave_param.get('evaluateOnChange') is not False:
+        problems.append('%s: %s animates (%r) or renders on a change (%r)'
+                        % (case.pid, FAVE_PARAM, fave_param.get('animates'),
+                           fave_param.get('evaluateOnChange')))
+    first = [n for n in names if not (params[n].get('secret') or n == FAVE_PARAM)][:1]
+    if FAVE_PARAM in names and first and names.index(FAVE_PARAM) > names.index(first[0]):
+        problems.append('%s: %s comes after %s' % (case.pid, FAVE_PARAM, first[0]))
+    args = ['-s', '%s=%s' % (FAVE_PARAM, case.pick)] if case.pick else []
+    found, report, _ = render_report(host, plugins, work, case.pid, args, case.output)
+    name = '%s, fave %s' % (case.pid, case.pick)
+    problems += ['%s: %s' % (name, f) for f in found]
+    if report is None:
+        return problems, log
+    values = report.get('params') or {}
+    par = source_par(report)
+    for param, expected in case.values.items():
+        if expected == SPOT:
+            expected = [0.25 * 160 * par, (1 - 0.75) * 120]
+        value = (values.get(param) or {}).get('value')
+        if not same_value(value, expected):
+            problems.append('%s: %s is %r, expected %r' % (name, param, value, expected))
+    return problems, log
+
+
+def check_gmic_path(host, plugins, work):
+    """Renders the filters of GMIC_PATH_EXPECTED with GMIC_PATH set (#206), and a user file filter.
+
+    G'MIC's folder is then $GMIC_PATH: its gmic_ofx.gmic gives the filters, and its user source
+    ($GMIC_PATH/.gmic) is read before the home folder's; the home folder's .config/gmic, which
+    holds the user file, is not read: its filters are no plug-ins.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the renders gave the expected outputs.
+    """
+    gmic_path = os.path.join(work, 'gmic-path')
+    shutil.rmtree(gmic_path, ignore_errors=True)
+    os.makedirs(gmic_path)
+    source = 'user.gmic' if os.name == 'nt' else '.gmic'
+    home_source = os.path.join(work, 'home', source)
+    for path, text in ((os.path.join(gmic_path, USER_FILE), GMIC_PATH_FILTERS),
+                       (os.path.join(gmic_path, source), GMIC_PATH_SOURCE), (home_source, HOME_SOURCE)):
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(text)
+    env = {'GMIC_PATH': gmic_path}
+    problems = []
+    try:
+        for pid, expected in sorted(GMIC_PATH_EXPECTED.items()):
+            found, _, _ = render_report(host, plugins, work, pid, [], expected, extra_env=env)
+            problems += ['%s with GMIC_PATH: %s' % (pid, p) for p in found]
+        pid = sorted(EXPECTED)[0]
+        result = render_plugins.render(host, [], plugins, work, TIMEOUT, (pid, CONTEXT, ['Source']),
+                                       extra_env=env)
+        if not result.problem:
+            problems.append('%s with GMIC_PATH: rendered, but the user file in the home folder '
+                            'should not be read' % pid)
+    finally:
+        os.remove(home_source)
+    if not problems:
+        print('GMIC_PATH (#206): G\'MIC\'s folder and its user source, %d filters rendered'
+              % len(GMIC_PATH_EXPECTED))
+    return problems
+
+
 def run_test(host, plugins, stdlib, runs, work, name):
     """Runs both renders of the test (see the module docstring).
 
@@ -1508,6 +1764,9 @@ def run_test(host, plugins, stdlib, runs, work, name):
         problems += check_timeout(host, plugins, work)
         problems += check_unpredicted(host, plugins, work)
         problems += check_prediction_limit(host, plugins, work)
+        # (G'MIC's folder: only with the user file, which is in it)
+        problems += check_faves(host, plugins, work)
+        problems += check_gmic_path(host, plugins, work)
     for p in problems:
         print('FAIL (user file): ' + p)
     passed = not problems

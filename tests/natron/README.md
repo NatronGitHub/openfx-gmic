@@ -8,6 +8,10 @@ Tests of the plug-in in Natron, for what openfx's hostDemo can't test (#233):
 - `headless_gmic_status_visibility.py`: the parameter visibilities and values that a preview command's
   status sets after an edit (#173, #224), run with `NatronRenderer -t`, on the filter of
   `headless_gmic_status_visibility.gmic` (given to the test as its user filter file).
+- `headless_gmic_faves.py`: G'MIC-Qt's faves in the Fave choice (#185): the options that each new
+  node reads again (Natron's dynamic choices), a pick's values and its reset, the visibilities of the
+  status run after it; with `headless_gmic_faves.gmic` as its user filter file and
+  `headless_gmic_faves.json` as its faves file (`gmic_qt_faves.json`).
 
 `gmictest.py` has the helpers of the GUI tests. They also use Natron's `Tests/gui/natrontest.py` and
 `natronheadless.py` (see Natron's `Documentation/source/devel/guitesting.rst`), which `run_tests.sh`

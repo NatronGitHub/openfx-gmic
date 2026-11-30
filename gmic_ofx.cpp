@@ -63,6 +63,7 @@
 #include "gmic_string.h"
 
 using gmic_ofx::DisplayStatus;
+using gmic_ofx::Fave;
 using gmic_ofx::GlobalData;
 using gmic_ofx::kLayersFromSourceParam;
 using gmic_ofx::kMaxLayers;
@@ -599,6 +600,8 @@ private:
 	void runStatus(double time, std::optional<int> button);
 	void statusDisplayFromHost();
 	void applyStatusVisibility(const std::vector<std::pair<int, DisplayStatus>>& visibility);
+	void favesUpdateOptions();
+	void applyFave(double time);
 	void setParamValue(int i, const SequenceData& sd, const GmicInputs& in, const OfxPointD& renderScale, double time,
 		std::optional<double> exact = std::nullopt);
 
@@ -612,6 +615,9 @@ private:
 	OFX::BooleanParam* _draftMode;
 	OFX::ChoiceParam* _resizeMode;
 	OFX::DoubleParam* _predictionLimit;
+	OFX::ChoiceParam* _fave;
+	// the filter's faves: the options of _fave after the first one (see favesUpdateOptions)
+	std::vector<Fave> _faves;
 	// layer times (see layerTimesAt), NULL for plug-ins without them
 	OFX::IntParam* _layersFromSource = nullptr;
 	int _lastLayersFromSource = 0; // its value at the previous change (see changedParam)
@@ -643,6 +649,8 @@ GMICEffect::GMICEffect(OfxImageEffectHandle handle, const GlobalData& globalData
 	, _draftMode(fetchBooleanParam(kDraftModeParam))
 	, _resizeMode(fetchChoiceParam(kResizeModeParam))
 	, _predictionLimit(fetchDoubleParam(kPredictionLimitParam))
+	, _fave(fetchChoiceParam(kFaveParam))
+	, _faves(globalData.faves)
 	, _pointFromSource((size_t)globalData.nofParams)
 	, _statusDisplay((size_t)globalData.nofParams)
 {
@@ -700,6 +708,7 @@ GMICEffect::GMICEffect(OfxImageEffectHandle handle, const GlobalData& globalData
 	pointsUpdateEnabled(-1);
 	draftModeUpdateEnabled();
 	predictionLimitUpdateEnabled();
+	favesUpdateOptions();
 	// (last: it may set values, and the host may call changedParam)
 	for (int i = 0; i < _gd.nofParams; i++) {
 		if (OFX::Double2DParam* point = pointParamAt(i)) pointDenormaliseDefault(*point);
@@ -1131,6 +1140,14 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 	// Resize Mode changed in any way: Size Prediction Limit only matters with Dynamic
 	if (paramName == kResizeModeParam) {
 		predictionLimitUpdateEnabled();
+	}
+
+	// a fave picked by the user (or a script): its values (issue #185). Not on the plug-in's own
+	// reset of the choice (a plug-in edit). The pick itself is no undo step (kOfxParamPropCanUndo
+	// off): the fave's values are one.
+	if (paramName == kFaveParam) {
+		if (args.reason == OFX::eChangeUserEdit) applyFave(args.time);
+		return;
 	}
 
 	// Output Layer changed in any way: no longer Frame, the results kept for it can go
@@ -1611,6 +1628,81 @@ void GMICEffect::applyStatusVisibility(const std::vector<std::pair<int, DisplayS
 	}
 }
 
+// The options of the Fave parameter (issue #185): on a host that can change them (Natron's dynamic
+// choices), the filter's faves in G'MIC-Qt's faves file now, read when the instance is created, so
+// that faves added in G'MIC-Qt since the plug-in was loaded appear without a restart; elsewhere
+// the faves when the plug-in was loaded (declared in describeInContext). Hidden when there is
+// none.
+void GMICEffect::favesUpdateOptions()
+{
+	if (!OFX::getImageEffectHostDescription()->supportsDynamicChoices) return;
+	std::vector<Fave> faves = pluginReadFaves(_gd);
+	std::vector<std::string> options{ kFaveNone };
+	for (const Fave& fave : faves) {
+		options.push_back(fave.name);
+	}
+	// (the options stay the declared ones, and _faves with them, if the host refuses them)
+	if (!hostTry([this, &options] { _fave->resetOptions(options); })) return;
+	_faves = std::move(faves);
+	const bool secret = _faves.empty();
+	hostTry([this, secret] { _fave->setIsSecret(secret); });
+}
+
+// The fave picked in the Fave parameter, if any (issue #185): as G'MIC-Qt, the parameters get its
+// values (pluginApplyFave), at time if they are animated, the points within Source (the project's
+// frame without a Source), and, on Natron, its visibilities; then the choice goes back to its
+// first option. The values that change are one undo step (an edit block named after the fave);
+// the reset of the choice is none. A statusOnEdit filter then runs its status (see endChanged), as
+// G'MIC-Qt's preview after a fave is picked. From the instance changed action only.
+void GMICEffect::applyFave(double time)
+{
+	const std::optional<int> picked = hostQuery([this] { return _fave->getValue(); });
+	if (!picked || *picked <= 0) return;
+	hostTry([this] { _fave->setValue(0); }); // (a plug-in edit: see changedParam)
+	if (static_cast<size_t>(*picked) > _faves.size()) return;
+	const Fave& fave = _faves[static_cast<size_t>(*picked) - 1];
+	// the option that the user saw: nothing if the host's options are not those of _faves
+	std::string label;
+	if (!hostTry([this, &picked, &label] { _fave->getOption(*picked, label); }) || label != fave.name) {
+		gmicLog("openfx-gmic: %s: the Fave option \"%s\" is not the fave \"%s\": nothing done\n", _gd.pluginInfo.name.c_str(),
+		        label.c_str(), fave.name.c_str());
+		return;
+	}
+	// the rectangle that points are relative to, as in a render (fetchInputs): Source's at
+	// render scale 1, else the project's frame
+	GmicInputs frame;
+	OfxRectD rect{};
+	if (const std::optional<OfxRectD> rod = sourceRoD(time)) {
+		rect = *rod;
+		frame.firstPAR = hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.);
+	} else {
+		const OfxPointD offset = getProjectOffset(), size = getProjectSize();
+		rect = { offset.x, offset.y, offset.x + size.x, offset.y + size.y };
+		frame.firstPAR = getProjectPixelAspectRatio();
+	}
+	if (!(frame.firstPAR > 0.)) frame.firstPAR = 1.;
+	const OfxPointD renderScale = { 1., 1. };
+	frame.firstRect = toPixelEnclosing(rect, renderScale, frame.firstPAR);
+	SequenceData sd;
+	fetchParamValues(sd, frame.firstRect, frame.firstPAR, time, renderScale);
+	const GmicStatusRun run = pluginApplyFave(fave, _gd, sd);
+	// one undo step, begun at the first change only; best-effort: without an undo block if the host
+	// refuses it
+	EditBlock editBlock(*this, "Fave " + fave.name, EditBlock::eBeginOnChange, EditBlock::eHostErrorsIgnore);
+	for (const int i : run.changed) {
+		editBlock.open();
+		// a value that the host refuses doesn't keep the others from being set
+		const auto exact = run.exact.find(i);
+		const std::optional<double> exactValue = (exact != run.exact.end()) ? std::optional<double>(exact->second) : std::nullopt;
+		hostTry([&] { setParamValue(i, sd, frame, renderScale, time, exactValue); });
+	}
+	applyStatusVisibility(run.visibility);
+	if (_gd.statusOnEdit) {
+		_statusPending = true;
+		_statusTime = time;
+	}
+}
+
 // the value of a parameter that may be animated: at time if it has keys, else its only value
 template <class P, class... V>
 void setValueOrKey(P* param, double time, const V&... value)
@@ -2087,6 +2179,25 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 		OFX::CustomParamDescriptor* sequenceData = desc.defineCustomParam("SequenceData");
 		sequenceData->setIsSecret(true);
 		previous = sequenceData;
+	}
+	// the filter's G'MIC-Qt faves (issue #185, see GMICEffect::applyFave), at the top of the panel
+	{
+		OFX::ChoiceParamDescriptor* fave = desc.defineChoiceParam(kFaveParam);
+		fave->setLabel("Fave");
+		fave->setHint("The faves of this filter in G'MIC-Qt (gmic_qt_faves.json in G'MIC's folder): picking one sets the "
+			"filter's parameters to its values. The choice itself is not saved.");
+		fave->appendOption(kFaveNone);
+		for (const Fave& f : gd.faves) {
+			fave->appendOption(f.name);
+		}
+		fave->setDefault(0);
+		fave->setAnimates(false);
+		fave->setIsPersistent(false);
+		fave->setEvaluateOnChange(false);
+		// (the values that a pick sets are the undo step, see GMICEffect::applyFave)
+		fave->setCanUndo(false);
+		fave->setIsSecret(gd.faves.empty());
+		previous = fave;
 	}
 	if (hasPoints(gd)) {
 		OFX::StringParamDescriptor* points = desc.defineStringParam(kPointsFromSourceParam);

@@ -53,6 +53,11 @@ constexpr const char* kResizeModeParam = "Resize Mode";
 // the time limit of the prediction of the result's size (Resize Mode Dynamic, issue #228), in
 // seconds: 0 is automatic (see pluginResultGeometry)
 constexpr const char* kPredictionLimitParam = "Size Prediction Limit (s)";
+// the choice of the filter's G'MIC-Qt faves (issue #185), at the top of the panel: picking one
+// sets the parameters to its values (see pluginApplyFave), then the choice goes back to its first
+// option, kFaveNone. Not saved, not animated, no render; hidden for a filter without faves.
+constexpr const char* kFaveParam = "Fave";
+constexpr const char* kFaveNone = "-";
 constexpr int kResizeModeFixed = 0;
 constexpr int kResizeModeDynamic = 1;
 
@@ -155,6 +160,22 @@ struct GmicStatusRun
 // if there is no Source image, if the run is cancelled, if the status is empty or has another
 // number of values than the parameters (logged), or if G'MIC fails.
 GmicStatusRun pluginRunStatus(gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData, OFX::ImageEffect& effect);
+
+// The faves of the plug-in's filter in G'MIC-Qt's faves file now (gmic_qt_faves.json in G'MIC's
+// folder, read again; see GlobalData::faves), for a host that can change the options of a choice
+// (Natron's dynamic choices). The file is read and matched as when the plug-in was loaded (see
+// pluginSetup), without the messages on what is left out, which the load logged once.
+std::vector<gmic_ofx::Fave> pluginReadFaves(const gmic_ofx::GlobalData& globalData);
+
+// Sets in sequenceData the values that a fave of the filter gives, as a status gives them (see
+// pluginRunStatus), but for an empty value, which empties a text parameter (G'MIC-Qt's setValue()).
+// G'MIC-Qt's FilterParametersWidget::build() sets them over the defaults, this over sequenceData's
+// values: they differ only for a value that a parameter can't read, which keeps sequenceData's.
+// The result has the parameters whose G'MIC argument changed (changed), the floats' exact values
+// (exact), and the fave's visibilities (visibility; its initial state for an unspecified one, or
+// for every parameter if the fave has none, or not one per value, logged); nothing changes if the
+// fave doesn't have one value per G'MIC argument (pluginSetup leaves such faves out).
+GmicStatusRun pluginApplyFave(const gmic_ofx::Fave& fave, const gmic_ofx::GlobalData& globalData, gmic_ofx::SequenceData& sequenceData);
 
 // kOfxActionPurgeCaches: drop the results kept for Output Layer "Frame", of every instance
 void pluginPurgeCaches();
