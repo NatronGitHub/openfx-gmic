@@ -343,16 +343,28 @@ LAYER_CASES = [
     ('Layer 0', ['-s', 'Output Layer=1'], (1.0, 0.0, 0.0)),
     ('Layer -1', ['-s', 'Output Layer=2'], (0.0, 0.0, 1.0)),
 ]
-# (#187) the filter that counts its layers, with Source and Layer -1 to Layer -15 (all of them)
-# connected, Layer -k to a solid red k/16: (case, the inputs, the RGB value of its output): red, the
-# number of images over 16; green, 1 if they came in order. An unconnected input ends the stack.
+# (#187) the filter that counts its layers (its .gmic definition has the same 16), with Source and
+# Layer -1 to Layer -15 connected, Layer -k to a solid red k/16: (case, the inputs, the RGB value of
+# its output): red, the number of images over 16; green, 1 if they came in order. An unconnected
+# input ends the stack; with Layers from Source, every layer is Source.
 STACK_PLUGIN = 'eu.gmic.UserFileLayerStack'
 STACK_LAYERS = 15
-STACK_INPUTS = (['-i', 'Source=solid:0,0,0,1'] +
-                [a for k in range(1, STACK_LAYERS + 1) for a in ('-i', 'Layer -%d=solid:%g,0,0,1' % (k, k / 16.0))])
+
+
+def stack_inputs(unconnected=None):
+    """hostDemo's inputs of STACK_PLUGIN: Source black, Layer -k red k/16, Layer -unconnected none."""
+    args = ['-i', 'Source=solid:0,0,0,1']
+    for k in range(1, STACK_LAYERS + 1):
+        spec = 'none' if k == unconnected else 'solid:%g,0,0,1' % (k / 16.0)
+        args += ['-i', 'Layer -%d=%s' % (k, spec)]
+    return args
+
+
 STACK_CASES = [
-    ('all %d layer inputs' % STACK_LAYERS, STACK_INPUTS, (1.0, 1.0, 0.0)),
-    ('Layer -9 unconnected', STACK_INPUTS + ['-i', 'Layer -9=none'], (9 / 16.0, 1.0, 0.0)),
+    ('all %d layer inputs' % STACK_LAYERS, stack_inputs(), (1.0, 1.0, 0.0)),
+    ('Layer -9 unconnected', stack_inputs(unconnected=9), (9 / 16.0, 1.0, 0.0)),
+    # Layer Times: every layer from Source (black), at the previous frames: 16 images, not in order
+    ('Layers from Source 15', stack_inputs() + ['-s', 'Layers from Source=15'], (1.0, 0.0, 0.0)),
 ]
 # (#260) results that G'MIC can't merge: Merged gives Layer 0 (green), with this warning on the node
 MERGE_FAILS_PLUGIN = 'eu.gmic.UserFileMergeFails'

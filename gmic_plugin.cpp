@@ -223,10 +223,11 @@ string homeFolder()
 }
 
 // The layer inputs of the filters with layer inputs, after Source: "Layer -1" to "Layer -15", 16
-// inputs in all, as openfx-misc's Switch and ContactSheet on a host that doesn't fold its inputs
-// (Natron folds only the inputs named after the first one, here Source). 4 before issue #187: the
-// others come after them, so that saved projects keep their connections.
+// inputs in all, as openfx-misc's Switch and ContactSheet have on hosts that don't fold inputs.
+// Natron doesn't fold these: it folds only the inputs named after the first one, here Source. 4
+// before issue #187: the others come after them, so that saved projects keep their connections.
 static constexpr int kNofLayerInputs = 15;
+static constexpr int kNofLayerInputsBefore187 = 4; // (also counted for every filter, below)
 static_assert(1 + kNofLayerInputs <= kMaxLayers, "Source and the layer inputs fit in SequenceData::inWorld");
 
 // parameters added by pluginSetup besides the filter's own: Source, 4 layer inputs (counted for
@@ -234,8 +235,8 @@ static_assert(1 + kNofLayerInputs <= kMaxLayers, "Source and the layer inputs fi
 // "Advanced Options" group (start and end) and its 8 parameters; for the filters with layer inputs,
 // also the other layer inputs, the "Layer Times" group (start and end), Layers from Source and the
 // time offset of each layer input
-static const int kNofExtraParams = 1 + 4 + 1 + 2 + 8;
-static const int kNofMultiLayerParams = (kNofLayerInputs - 4) + 2 + 1 + kNofLayerInputs;
+static constexpr int kNofExtraParams = 1 + kNofLayerInputsBefore187 + 1 + 2 + 8;
+static constexpr int kNofMultiLayerParams = (kNofLayerInputs - kNofLayerInputsBefore187) + 2 + 1 + kNofLayerInputs;
 
 // the name of layer input k (1 to kNofLayerInputs), as G'MIC-Qt counts the layers below the active
 // one (Source, Layer 0)
