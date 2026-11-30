@@ -6,8 +6,13 @@
 # from Source's region of definition ((960, 540): it grows upwards from the bottom edge, #238, #250).
 # Shift is then dragged back exactly onto (480, 270) and must stay there. The phases' times are
 # printed: the renders are 1920x1080.
-# To drop exactly on (480, 270), the last drag is made at zoom 1 around it, from a widget pixel that
-# maps to it (pen events have integer widget coordinates; the plug-in rounds the value to the pixel).
+# To drop exactly on (480, 270), the last drag is made at zoom 1 around it. A dragged handle keeps
+# the offset from where it was grabbed (#275): the value is Shift's value at the press plus the
+# pen's motion, rounded to the pixel. The press is on the widget pixel nearest Shift (pen events
+# have integer widget coordinates), and the release is that pixel moved by the default minus
+# Shift rounded to the pixel, so the dropped value rounds exactly to the default, whatever
+# Shift's fraction after the first drag.
+import math
 import time
 
 from gmictest import *
@@ -72,11 +77,18 @@ for ox, oy in ((0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)):
 phase("zoom 1 around the default")
 print("zoom %r; drop at canvas %r (%g from the default)" % (zoom(app), best[1], best[0]))
 check(best[0] < 1e-6, "no widget pixel maps to the default %r: the nearest is at %r" % (d, best[1]))
-drag_point(near[0], near[1], best[1][0], best[1][1], steps=5)
+# the press: the widget pixel nearest Shift, where the viewer puts the press (Qt rounds the pen)
+w = v.canvasToWidget(near[0], near[1])
+p0 = v.widgetToCanvas(math.floor(w[0] + 0.5), math.floor(w[1] + 0.5))
+# Shift rounded to the pixel at zoom 1 (as the plug-in rounds it); near + (drop - p0) rounds to d
+r = (math.floor(near[0] + 0.5), math.floor(near[1] + 0.5))
+drop = (p0[0] + d[0] - r[0], p0[1] + d[1] - r[1])
+print("press at canvas %r, release at %r" % (p0, drop))
+drag_point(p0[0], p0[1], drop[0], drop[1], steps=5)
 wait_idle(120.0)
 end = point(node, "Shift")
 phase("drop on the default")
 print("after the drop on the default: %r" % (end,))
 save_viewer("gmic_point_drop_on_default")
 check(end != start, "Shift went back to Source's default %r after a drop on its default" % (start,))
-check(end == d, "Shift dropped on %r is at %r (expected exactly the default %r)" % (best[1], end, d))
+check(end == d, "Shift dragged from %r to %r is at %r (expected exactly the default %r)" % (p0, drop, end, d))
