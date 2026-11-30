@@ -196,6 +196,9 @@ struct SequenceData
 	bool inputConnected[kMaxLayers] = {};
 	// set by pluginProcess: whether the image copied to outWorld had an alpha channel
 	bool resultHasAlpha = true;
+	// set by the OFX glue: what the host couldn't give this render (issue #292: no temporal clip
+	// access), shown on the node with the render's own warnings (see pluginProcess); empty if none
+	std::string hostWarning;
 };
 
 // a plug-in: its G'MIC filter's parameters and the ones the plug-in adds (see pluginSetup)

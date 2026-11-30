@@ -272,22 +272,31 @@ static constexpr const char* kSequenceGroup = "Sequence"; // (the group of Input
 // has it. Another value is ignored, with a note.
 static bool hostSupportsMultiResolution()
 {
-	static const bool forcedOff = [] {
-		const char* const env = std::getenv("OFX_GMIC_MULTIRES");
-		if (!env) return false;
-		if (strcmp(env, "0") == 0) return true;
-		gmicLog("openfx-gmic: OFX_GMIC_MULTIRES=\"%s\" is not 0: ignored\n", env);
-		return false;
-	}();
+	static const HostPropertyTestAid testAid("OFX_GMIC_MULTIRES", "multi-resolution support");
 	const OFX::ImageEffectHostDescription* const host = OFX::getImageEffectHostDescription();
-	const bool hostProperty = host && host->supportsMultiResolution;
-	if (forcedOff && hostProperty) {
-		static std::once_flag noted;
-		std::call_once(noted, [] {
-			gmicLog("openfx-gmic: OFX_GMIC_MULTIRES=0: the plug-in acts as on a host without multi-resolution support (a test aid)\n");
+	return testAid(host && host->supportsMultiResolution);
+}
+
+HostPropertyTestAid::HostPropertyTestAid(const char* var, const char* property)
+	: _var(var), _property(property)
+{
+	const char* const env = std::getenv(var);
+	if (!env) return;
+	if (strcmp(env, "0") == 0) {
+		_forcedOff = true;
+	} else {
+		gmicLog("openfx-gmic: %s=\"%s\" is not 0: ignored\n", var, env);
+	}
+}
+
+bool HostPropertyTestAid::operator()(bool hostProperty) const
+{
+	if (_forcedOff && hostProperty) {
+		std::call_once(_noted, [this] {
+			gmicLog("openfx-gmic: %s=0: the plug-in acts as on a host without %s (a test aid)\n", _var, _property);
 		});
 	}
-	return hostProperty && !forcedOff;
+	return hostProperty && !_forcedOff;
 }
 
 // Ignore Alpha (see fullCommand): _openfx_gmic_alpha_split stores the alpha channel of every image
@@ -3856,6 +3865,19 @@ static void clearOutput(SequenceData& sequenceData)
 	sequenceData.resultHasAlpha = true;
 }
 
+// After a render that succeeded: its warning, after the host's (SequenceData::hostWarning), on the
+// node (showRenderWarning), or no message
+static void showWarnings(OFX::ImageEffect& effect, const SequenceData& sequenceData, const string& filterName, const string& warning)
+{
+	const string& host = sequenceData.hostWarning;
+	const string all = host.empty() ? warning : (warning.empty() ? host : host + "\n" + warning);
+	if (all.empty()) {
+		effect.clearPersistentMessage();
+	} else {
+		showRenderWarning(effect, filterName, sequenceData.frameTime, all);
+	}
+}
+
 bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, GmicInstanceData& instanceData, OFX::ImageEffect& effect)
 {
 	// (the names used by the PARAM_* macros)
@@ -3867,6 +3889,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 
 	instanceDataP->options().no_inplace_processing = true; // the input buffers are not overwritten
 
+	const EffectData& effectData = effectDataOf(globalDataP);
 	const bool frameMode = outputIsFrame(sequenceDataP, globalDataP);
 	// a sequence generator's sequence (issue #255): its frames are its results [frame], from the
 	// first frame of the sequence; before it, transparent black without running the filter (after
@@ -3885,11 +3908,10 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	if (nofImages == 0) {
 		// no input image (main input not connected): output transparent black, not uninitialized memory
 		clearOutput(sequenceData);
-		effect.clearPersistentMessage();
+		showWarnings(effect, sequenceData, effectData.name, string());
 		return ok;
 	}
 
-	const EffectData& effectData = effectDataOf(globalDataP);
 	// a filter with no command never gets here: render() copies Source (pluginPassesSourceThrough)
 	assert(!effectData.command.empty());
 	const bool preview = (effectData.previewOnly || sequenceDataP->floatValue[PARAM_PREVIEW][0] > 0);
@@ -4180,11 +4202,8 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		showRenderError(effect, errmsg, "G'MIC Error");
 		ok = false;
 	}
-	else if (!aborted && !warning.empty()) {
-		showRenderWarning(effect, effectData.name, sequenceDataP->frameTime, warning);
-	}
 	else if (!aborted) {
-		effect.clearPersistentMessage();
+		showWarnings(effect, sequenceData, effectData.name, warning);
 	}
 
 	for (unsigned int i = 0; i < nofImages; i++) {

@@ -112,6 +112,31 @@ bool hostTry(F f)
 	return hostQuery([&f] { f(); return true; }).has_value();
 }
 
+// Does the host support random temporal access to images (kOfxImageEffectPropTemporalClipAccess,
+// in every OFX version)? Without it, "it is an error for a plugin to attempt random temporal image
+// access" (the OFX programming reference, Image Effect Clips): the plug-in then fetches no input
+// at another frame (issue #292): a sequence generator's render fails, with an error, and the layer
+// time offsets are ignored, with a warning (see GMICEffect::render, runTime, layerTimesAt and the
+// messages below). OFX_GMIC_TEMPORAL_ACCESS=0, read once, makes the plug-in act as on a host
+// without it: a test aid (the CI tests use it on openfx's hostDemo, which has it), with a note,
+// once, if the host has it. Another value is ignored, with a note.
+bool hostHasTemporalClipAccess()
+{
+	static const HostPropertyTestAid testAid("OFX_GMIC_TEMPORAL_ACCESS", "temporal clip access");
+	const OFX::ImageEffectHostDescription* const host = OFX::getImageEffectHostDescription();
+	return testAid(host && host->temporalClipAccess);
+}
+
+// On a host without temporal clip access (see hostHasTemporalClipAccess): the error of a sequence
+// generator's render, which needs Source at its Input Frame, and the warning of a render whose
+// layer time offsets were ignored
+constexpr const char* kNoTemporalAccessSequenceError =
+	"This host can't give the inputs at other frames (no OpenFX temporal clip access): a sequence generator, "
+	"which runs on Source at Input Frame, can't render on this host.";
+constexpr const char* kNoTemporalAccessLayersWarning =
+	"This host can't give the inputs at other frames (no OpenFX temporal clip access): the layer time "
+	"offsets are ignored, every layer is at the frame rendered.";
+
 bool hostIsNatron()
 {
 #ifdef OFX_EXTENSIONS_NATRON
@@ -485,6 +510,9 @@ struct LayerTimes
 	int nofInputs = 0;
 	std::array<bool, kMaxLayers> fromSource{}; // per input: taken from Source (input 0)
 	std::array<int, kMaxLayers> offset{}; // per input, 0 for Source
+	// per input: its offset, not 0, is ignored (0 in offset) on a host without temporal clip
+	// access (issue #292, see hostHasTemporalClipAccess)
+	std::array<bool, kMaxLayers> offsetIgnored{};
 	// the input whose clip input i is fetched from (the time: see inputTime)
 	int clipIndex(int i) const { return fromSource[i] ? 0 : i; }
 };
@@ -869,10 +897,15 @@ LayerTimes GMICEffect::layerTimesAt(double t) const
 		_layersFromSource->getValueAtTime(t, fromSource);
 	}
 	int k = 0; // rank of the layer input with a time offset
+	const bool temporalAccess = hostHasTemporalClipAccess();
 	for (int i = 1; i < lt.nofInputs; i++) {
 		if (_timeOffset[i]) {
 			_timeOffset[i]->getValueAtTime(t, lt.offset[i]);
 			lt.fromSource[i] = (++k <= fromSource);
+			if (!temporalAccess && lt.offset[i] != 0) {
+				lt.offset[i] = 0;
+				lt.offsetIgnored[i] = true;
+			}
 		}
 	}
 	return lt;
@@ -896,10 +929,11 @@ double GMICEffect::inputTime(const LayerTimes& lt, int i, double t) const
 
 // The time that the filter runs at for a render at time t (issue #255): a sequence generator's
 // Input Frame (not animated), whatever t: its inputs (also with layer times, from that time) and
-// its parameters' values; t for the other plug-ins
+// its parameters' values; t for the other plug-ins, and on a host without temporal clip access
+// (issue #292: no input at another frame; a sequence generator's render fails, see render)
 double GMICEffect::runTime(double t) const
 {
-	return _inputFrame ? (double)_inputFrame->getValue() : t;
+	return (_inputFrame && hostHasTemporalClipAccess()) ? (double)_inputFrame->getValue() : t;
 }
 
 // The times of sd for a render at time t (see SequenceData::time): Output Layer "Frame" counts
@@ -1091,8 +1125,8 @@ void GMICEffect::getRegionsOfInterest(const OFX::RegionsOfInterestArguments& arg
 // layer input from its own clip or from Source
 void GMICEffect::getFramesNeeded(const OFX::FramesNeededArguments& args, OFX::FramesNeededSetter& frames)
 {
-	if (!_layersFromSource && !_inputFrame) {
-		return; // the host's default
+	if ((!_layersFromSource && !_inputFrame) || !hostHasTemporalClipAccess()) {
+		return; // the host's default (without temporal clip access: every input at the render time)
 	}
 	const double runT = runTime(args.time);
 	const LayerTimes lt = layerTimesAt(runT);
@@ -1945,6 +1979,13 @@ InputsResult GMICEffect::fetchInputs(double time, SequenceData& sd, GmicInputs& 
 		}
 	}
 	if (!(in.firstPAR > 0.)) in.firstPAR = 1.;
+	// (issue #292) a layer at the render time instead of another frame: say so on the node
+	for (int i = 0; i < nofInputs && sd.inputConnected[i]; i++) {
+		if (layerTimes.offsetIgnored[i]) {
+			sd.hostWarning = kNoTemporalAccessLayersWarning;
+			break;
+		}
+	}
 	return {};
 }
 
@@ -1972,6 +2013,16 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 		copyImage(*sourceImg, *outputImg);
 		clearPersistentMessage();
 		return;
+	}
+	// a sequence generator on a host without temporal clip access (issue #292): it can't get Source
+	// at its Input Frame, the render fails, with an error on the node (on a host without persistent
+	// messages, in the log, since a modal message would interrupt every render, as showRenderWarning)
+	if (_inputFrame && !hostHasTemporalClipAccess()) {
+		if (setPersistentMessage(OFX::Message::eMessageError, "", kNoTemporalAccessSequenceError) == OFX::Message::eMessageReplyFailed) {
+			gmicLog("openfx-gmic: %s: at frame %g: error (the host shows no persistent message): %s\n",
+				_gd.pluginInfo.name.c_str(), time, kNoTemporalAccessSequenceError);
+		}
+		OFX::throwSuiteStatusException(kOfxStatFailed);
 	}
 	const OfxRectI dstRect = outputImg->getBounds();
 	const float scale = kGmicValueScale;

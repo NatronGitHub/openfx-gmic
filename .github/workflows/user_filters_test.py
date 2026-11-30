@@ -66,6 +66,13 @@ Frame + Output Offset, for its Frames results), every render must need Source at
 only, and output frame k of the sequence, transparent black before and after it; the filter must
 run on the input once (the other frames come from the kept results), or, with its results not
 kept (OFX_GMIC_FRAME_CACHE_MB=0), once per frame from the start of the sequence on.
+With OFX_GMIC_TEMPORAL_ACCESS=0 (a test aid of the plug-in: it then acts as on a host without
+temporal clip access, #292), a render of User File Sequence must fail, with an error on the node,
+or in the log on hostDemo --ofx11, which refuses persistent messages; User File Layer Stack, with
+a time offset on Layer -1, must need that layer at the frame rendered, with a warning on the
+node; without it, the same Layer Stack render must need Layer -1 at its offset, without the
+warning. With Frames animated (3 at Input Frame, 2 and 1 at frames 2 and 3), User File Sequence
+must run with the parameters at Input Frame (frames 2 and 3 of its 3 results).
 User File Slow is slower than the plug-in's 10 s prediction budget: rendered at frames 0 and 1,
 its prediction must time out once, the second query must not try again, and both outputs have Source's size (about 35 s).
 User File Probe Fails fails on the plug-in's probes, User File Probe Slow is slow (11 s) only on
@@ -553,6 +560,16 @@ SEQUENCE_RUN = 'openfx_test_sequence_run'
 SEQUENCE_ARGS = ['-s', 'Log Verbosity=1']
 GENERAL_CONTEXT = 'OfxImageEffectContextGeneral'
 TRANSPARENT_BLACK = (0.0, 0.0, 0.0, 0.0)
+# (#292) the plug-in's override of the host's temporal clip access: as on a host without it (see
+# check_no_temporal_access); the start of the plug-in's error and warning there (a sequence
+# generator's render fails; the layer time offsets are ignored), and the end of the error
+TEMPORAL_ACCESS_OFF = {'OFX_GMIC_TEMPORAL_ACCESS': '0'}
+NO_TEMPORAL_ACCESS_WARNING = "This host can't give the inputs at other frames"
+NO_TEMPORAL_ACCESS_ERROR = "a sequence generator, which runs on Source at Input Frame, can't render on this host"
+# (the plug-in's log, #274) a render error that the host didn't show
+UNSHOWN_ERROR = 'error (the host shows no persistent message): '
+# (#255) SEQUENCE_PLUGIN's Frames animated: 3 results at Input Frame (1), 2 at frame 2, 1 at frame 3
+SEQUENCE_ANIMATED_FRAMES = ['-s', 'Frames@1=3', '-s', 'Frames@2=2', '-s', 'Frames@3=1']
 
 
 def sequence_color(k):
@@ -1584,6 +1601,8 @@ def check_sequence(host, plugins, work):
                 for render in at_frame:
                     found += ['frame %d, view %s: %s' % (frame, render.get('view'), p)
                               for p in check_sequence_render(render, case.input_frame, k)]
+            if has_message(report, NO_TEMPORAL_ACCESS_WARNING):
+                found.append('a warning that the host has no temporal clip access')
             runs = result.log.count(SEQUENCE_RUN)
             expected_runs = 1 if case.kept else sum(1 for r in renders
                                                      if (r.get('time') or 0) >= case.time_domain[0])
@@ -1613,6 +1632,93 @@ def check_sequence_render(render, input_frame, k):
         problems.append('Source needed at %s, expected at frame %d' % (needed, input_frame))
     expected = TRANSPARENT_BLACK if k is None else sequence_color(k)
     return problems + check_render_color(render, expected)
+
+
+def frames_needed(render, clip):
+    """The frame ranges that a render of a parsed report.json needs from a clip, as lists."""
+    return ((render.get('framesNeeded') or {}).get('clips') or {}).get(clip)
+
+
+def has_message(report, text):
+    """Does a parsed report.json have a message (on the node) with this text?"""
+    return any(text in (m.get('text') or '') for m in (report or {}).get('messages') or [])
+
+
+def check_no_temporal_access(host, plugins, work):
+    """Renders the plug-ins that read inputs at other frames as on a host without it (#292).
+
+    With TEMPORAL_ACCESS_OFF, a render of SEQUENCE_PLUGIN must fail (an error exit, not a crash)
+    with NO_TEMPORAL_ACCESS_ERROR on the node, or on hostDemo --ofx11, which refuses persistent
+    messages, in the log (UNSHOWN_ERROR); STACK_PLUGIN with Layer -1 at a time offset of 1 must
+    need that layer at the frame rendered, with NO_TEMPORAL_ACCESS_WARNING on the node. Without
+    TEMPORAL_ACCESS_OFF, STACK_PLUGIN must need Layer -1 at frame 1, without the warning, and
+    SEQUENCE_PLUGIN with SEQUENCE_ANIMATED_FRAMES must run with the parameters at Input Frame:
+    frames 2 and 3 are frames 1 and 2 of its 3 results (at the frame rendered, frame 3 would be
+    past its 1 result, transparent black).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if every case was right.
+    """
+    problems = []
+    for args in ([], ['--ofx11']):
+        name = '%s%s, OFX_GMIC_TEMPORAL_ACCESS=0' % (SEQUENCE_PLUGIN, ' on hostDemo --ofx11' if args else '')
+        result = render_plugins.render(host, args + SEQUENCE_ARGS, plugins, work, TIMEOUT,
+                                       (SEQUENCE_PLUGIN, GENERAL_CONTEXT, ['Source']), frame='2',
+                                       extra_env=TEMPORAL_ACCESS_OFF, expected_log=(NO_TEMPORAL_ACCESS_ERROR,))
+        if result.rc is None or result.rc <= 0:
+            problems.append('%s: %s, expected the render to fail' % (name, result.problem or 'rendered'))
+            continue
+        if args:
+            if not any(UNSHOWN_ERROR in line and NO_TEMPORAL_ACCESS_ERROR in line
+                       for line in result.log.splitlines()):
+                problems.append('%s: no log line with %r and %r' % (name, UNSHOWN_ERROR, NO_TEMPORAL_ACCESS_ERROR))
+            continue
+        try:
+            with open(os.path.join(render_plugins.work_dir(work, SEQUENCE_PLUGIN), 'report.json'),
+                      encoding='utf-8') as f:
+                report = json.load(f)
+        except (OSError, ValueError) as e:
+            problems.append('%s: no report: %s' % (name, e))
+            continue
+        if not has_message(report, NO_TEMPORAL_ACCESS_ERROR):
+            problems.append('%s: no error with %r on the node' % (name, NO_TEMPORAL_ACCESS_ERROR))
+    # (Layer -1 one frame later; hostDemo's inputs are the same at every frame)
+    args = stack_inputs() + ['-s', 'Layer -1 Time Offset=1']
+    for env, needed, warned in ((TEMPORAL_ACCESS_OFF, [[0.0, 0.0]], True), (None, [[1.0, 1.0]], False)):
+        name = '%s, Layer -1 Time Offset 1%s' % (STACK_PLUGIN, ', OFX_GMIC_TEMPORAL_ACCESS=0' if env else '')
+        found, report, _ = render_report(host, plugins, work, STACK_PLUGIN, args, (1.0, 1.0, 0.0),
+                                         extra_env=env, clips=())
+        problems += ['%s: %s' % (name, p) for p in found]
+        if report is None:
+            continue
+        for render in report.get('renders') or []:
+            if frames_needed(render, 'Layer -1') != needed:
+                problems.append('%s: Layer -1 needed at %s, expected at %s'
+                                % (name, frames_needed(render, 'Layer -1'), needed))
+        if has_message(report, NO_TEMPORAL_ACCESS_WARNING) != warned:
+            problems.append('%s: %s warning with %r on the node'
+                            % (name, 'no' if warned else 'a', NO_TEMPORAL_ACCESS_WARNING))
+    name = '%s, Frames animated' % SEQUENCE_PLUGIN
+    result = render_plugins.render(host, SEQUENCE_ARGS + SEQUENCE_ANIMATED_FRAMES, plugins, work, TIMEOUT,
+                                   (SEQUENCE_PLUGIN, GENERAL_CONTEXT, ['Source']), frame='2,3')
+    if result.problem:
+        problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+    else:
+        renders = result.report.get('renders') or []
+        for t, color in ((2, sequence_color(1)), (3, sequence_color(2))):
+            at_t = [r for r in renders if r.get('time') == t]
+            if not at_t:
+                problems.append('%s: no render at frame %d' % (name, t))
+            for render in at_t:
+                problems += ['%s, frame %d: %s' % (name, t, p) for p in check_render_color(render, color)]
+    if not problems:
+        print('no temporal clip access (#292): 5 cases checked')
+    return problems
 
 
 def check_cpus(host, plugins, work):
@@ -1963,6 +2069,7 @@ def run_test(host, plugins, stdlib, runs, work, name):
     if name == USER_FILE:
         # (the result-size checks: only with the user file, see the module docstring)
         problems += check_no_multires(host, plugins, work)
+        problems += check_no_temporal_access(host, plugins, work)
         problems += check_geometry(host, plugins, work)
         problems += check_scaled_geometry(host, plugins, work)
         problems += check_large_sources(host, plugins, work)
@@ -2018,8 +2125,10 @@ def main():
     # the renders inherit this environment (render_plugins.render() leaves out GMIC_PATH and
     # XDG_CONFIG_HOME, so that G'MIC's folder, where the plug-in looks for the update file, is
     # the HOME's .config/gmic): the update file only with --update-file, and hostDemo's own
-    # multi-resolution support but where a check sets MULTIRES_OFF
-    for var in ('OFX_GMIC_UPDATE_FILE', STATUS_VISIBILITY_VAR, 'OFX_GMIC_MULTIRES'):
+    # multi-resolution support and temporal clip access but where a check sets MULTIRES_OFF or
+    # TEMPORAL_ACCESS_OFF
+    for var in ('OFX_GMIC_UPDATE_FILE', STATUS_VISIBILITY_VAR, 'OFX_GMIC_MULTIRES',
+                'OFX_GMIC_TEMPORAL_ACCESS'):
         os.environ.pop(var, None)
     name = USER_FILE
     if args.update_file:

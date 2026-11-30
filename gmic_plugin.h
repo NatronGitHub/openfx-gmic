@@ -17,6 +17,7 @@
 #include <cassert>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -106,6 +107,24 @@ void showRenderError(OFX::ImageEffect& effect, const std::string& msg, const std
 // messages, the log (gmicLog), one line per line of msg with filterName and the frame (time),
 // since a modal message would interrupt every render. (Defined in gmic_ofx.cpp.)
 void showRenderWarning(OFX::ImageEffect& effect, const std::string& filterName, double time, const std::string& msg);
+
+// A test aid that makes the plug-in act as on a host without a property: the environment variable
+// var, read once (at construction), set to 0; another value is ignored, with a note. Called with
+// the host's property, it gives it, or false if var is 0, with a note, once, if the host has it.
+// property names it in the note (e.g. "multi-resolution support"). (A function-local static of
+// the function that reads the property.)
+class HostPropertyTestAid
+{
+public:
+	HostPropertyTestAid(const char* var, const char* property);
+	bool operator()(bool hostProperty) const;
+
+private:
+	const char* _var;
+	const char* _property;
+	bool _forcedOff = false;
+	mutable std::once_flag _noted;
+};
 
 // Does the plug-in pass Source through, without running G'MIC? (A filter with no command, e.g. most
 // About pages: EffectData::command is empty.) Its effect is then the identity (isIdentity), and

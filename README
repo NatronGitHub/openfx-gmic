@@ -423,6 +423,14 @@ results are kept as those of Output Layer "Frame", within the same memory budget
 change of Output Offset; past the budget, the filter runs for each frame of the sequence. G'MIC
 has no way to say that a filter can make one frame alone, so the plug-in always runs it whole.
 
+Inputs at other frames (issue #292): the sequence generators read Source at their Input Frame, and
+the layer time offsets of the multi-layer filters read a layer at the frame rendered plus its
+offset. Both need the host's OpenFX temporal clip access (Natron has it). On a host without it,
+the plug-in reads no input at another frame, which OpenFX requires: a sequence generator's
+renders fail, with an error on the node, and the layer time offsets are ignored (every layer at
+the frame rendered), with a warning on the node when one isn't 0 (both in the log, on a host
+without persistent messages).
+
 A render can be aborted while G'MIC runs. The filters that report their progress to G'MIC (with
 its progress command; most filters don't) show it in the host's progress bar, e.g. Natron's
 Progress panel, which lists a render once it is expected to last a few seconds. The plug-in
@@ -504,6 +512,10 @@ Environment
 - OFX_GMIC_MULTIRES: a test aid. 0: the plug-in acts as on a host without multi-resolution support
   (Resize Mode Fixed and Dynamic resize the result to Source's size, see "Rendering"), with a note
   on stderr if the host has it; the CI tests set it on openfx's hostDemo to cover those hosts.
+  Unset, the host's own property decides; any other value is ignored, with a note on stderr.
+- OFX_GMIC_TEMPORAL_ACCESS: a test aid. 0: the plug-in acts as on a host without temporal clip
+  access (no input at another frame: sequence generators fail, see "Rendering"), with a note on
+  stderr if the host has it; the CI tests set it on openfx's hostDemo to cover those hosts.
   Unset, the host's own property decides; any other value is ignored, with a note on stderr.
 - OFX_GMIC_FRAME_CACHE_MB: memory budget, in MB, of the cache of Output Layer "Frame" results
   (default: 1/8 of the physical memory, between 1 and 4 GiB; 0 disables the cache).
