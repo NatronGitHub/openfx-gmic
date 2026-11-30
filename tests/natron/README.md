@@ -4,7 +4,8 @@ Tests of the plug-in in Natron, for what openfx's hostDemo can't test (#233):
 
 - `test_gmic_point_*.py`: the point handles of the viewer (#176, #223), run with `Natron --test`
   (synthetic pen and key events, pixels read in the viewer): their colours, burst and non-burst drags,
-  undo, a drop on the default value, removable points.
+  undo, a drop on the default value, a press off the handle's centre and a click without a drag,
+  removable points.
 - `headless_gmic_status_visibility.py`: the parameter visibilities and values that a preview command's
   status sets after an edit (#173, #224), run with `NatronRenderer -t`, on the filter of
   `headless_gmic_status_visibility.gmic` (given to the test as its user filter file).
@@ -52,8 +53,10 @@ CI runs them weekly and on demand (`gh workflow run ci.yml -f only=natron`), in 
 - `gmictest.make_source()` sets a 960x540 project format (`gmictest.FORMAT`): G'MIC's renders, and the
   plug-in's measure of a result's size (which gives up after 10 s and keeps Source's size), stay quick
   on a CI runner. Offsets in the tests are in its canvas units.
-- The pen events have integer widget coordinates: for an exact drop, set the viewer's zoom to 1 and
-  centre it on the target (`setCenter`), as `test_gmic_point_drop_on_default.py` does.
+- The pen events have integer widget coordinates: for an exact pen motion, press and release on
+  widget pixels (`gmictest.nearest_widget_pixel`), as `test_gmic_point_grab_offset.py` does; for a
+  drop exactly on a given value, also set the viewer's zoom to 1 and centre it on the target
+  (`setCenter`), as `test_gmic_point_drop_on_default.py` does.
 - `Double2DParam.getDefaultValue()` returns normalised values for the point parameters: compare with
   canvas coordinates computed from the project's format.
 - To write an image, select WritePFM (`fr.inria.openfx.WritePFM`) rather than a Write node: for

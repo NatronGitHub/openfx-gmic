@@ -3,6 +3,7 @@
 # The tests need GMIC.ofx.bundle and a generator on OFX_PLUGIN_PATH: openfx-misc's Constant (as in CI)
 # or Natron's test generator (net.natron.test.Generator, Tests/OfxTestPlugin). A missing generator
 # skips a test; a missing G'MIC plug-in fails it.
+import math
 import os
 
 import NatronGuiTest
@@ -84,6 +85,25 @@ def pen_away(app, node):
     rod = node.getRegionOfDefinition(1, 0)
     NatronGuiTest.penEvent(VIEWER, "move", rod.left() + 2.0, rod.bottom() + 2.0, "none")
     wait_idle()
+
+
+def viewer_with_coordinates(app):
+    """The viewer, if its PyViewer has the zoom and coordinate methods; skip the test otherwise."""
+    v = app.getViewer(VIEWER)
+    check(v is not None, "no viewer %s" % VIEWER)
+    if not all(hasattr(v, f) for f in ("setCenter", "setZoom", "canvasToWidget", "widgetToCanvas")):
+        NatronGuiTest.skip("PyViewer has no setCenter/setZoom/canvasToWidget/widgetToCanvas")
+    return v
+
+
+def nearest_widget_pixel(v, x, y):
+    """The canvas position of the viewer widget pixel nearest to the canvas point (x, y).
+
+    The pen events have integer widget coordinates (Qt rounds the pen position): a pen event at this
+    position reaches the plug-in exactly there."""
+    w = v.canvasToWidget(x, y)
+    c = v.widgetToCanvas(math.floor(w[0] + 0.5), math.floor(w[1] + 0.5))
+    return (c[0], c[1])
 
 
 def pixel(x, y):

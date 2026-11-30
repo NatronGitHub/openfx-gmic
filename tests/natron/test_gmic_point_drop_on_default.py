@@ -12,6 +12,11 @@
 # have integer widget coordinates), and the release is that pixel moved by the default minus
 # Shift rounded to the pixel, so the dropped value rounds exactly to the default, whatever
 # Shift's fraction after the first drag.
+# The test assumes that at zoom 1 a widget pixel (a Qt logical pixel, as the pen events have) is one
+# canvas unit, so that the plug-in rounds Shift to the integer (the overlay's pixel scale,
+# kOfxInteractPropPixelScale, is 1, and Coords::fround rounds to that power of ten). This holds on a
+# HiDPI display too: Natron's viewer measures its zoom, its widget coordinates and the pixel scale in
+# logical pixels.
 import math
 import time
 
@@ -32,9 +37,7 @@ up = app.createNode(UPSCALE)
 up.connectInput(0, gen)
 node, _ = open_gmic(app, PLUGIN, up)
 phase("Poincare Disk on the upscaled Source, viewer fitted")
-v = app.getViewer(VIEWER)
-if not all(hasattr(v, f) for f in ("setCenter", "setZoom", "canvasToWidget", "widgetToCanvas")):
-    NatronGuiTest.skip("PyViewer has no setCenter/setZoom/canvasToWidget/widgetToCanvas")
+v = viewer_with_coordinates(app)
 rod = up.getRegionOfDefinition(1, 0)
 d = (FORMAT[1] / 2.0, FORMAT[2] / 2.0)  # the default (50 %, 50 %) in the project
 start = point(node, "Shift")
@@ -78,8 +81,7 @@ phase("zoom 1 around the default")
 print("zoom %r; drop at canvas %r (%g from the default)" % (zoom(app), best[1], best[0]))
 check(best[0] < 1e-6, "no widget pixel maps to the default %r: the nearest is at %r" % (d, best[1]))
 # the press: the widget pixel nearest Shift, where the viewer puts the press (Qt rounds the pen)
-w = v.canvasToWidget(near[0], near[1])
-p0 = v.widgetToCanvas(math.floor(w[0] + 0.5), math.floor(w[1] + 0.5))
+p0 = nearest_widget_pixel(v, near[0], near[1])
 # Shift rounded to the pixel at zoom 1 (as the plug-in rounds it); near + (drop - p0) rounds to d
 r = (math.floor(near[0] + 0.5), math.floor(near[1] + 0.5))
 drop = (p0[0] + d[0] - r[0], p0[1] + d[1] - r[1])
