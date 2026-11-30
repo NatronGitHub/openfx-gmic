@@ -90,6 +90,10 @@ kOfxParamPropDefaultCoordinateSystem that gives the normalised default as is, as
 those of a host that converts it (hostDemo by default); also after the user sets the raw default
 again (hostDemo's -s Spot=0.5,0.5, as a Reset on that host).
 
+With the user file only, GMIC_PATH moves G'MIC's folder (#206): the filters of
+$GMIC_PATH/gmic_ofx.gmic and of the user source $GMIC_PATH/.gmic must render, with a command that
+~/.gmic, read after it, replaces, and the user file in ~/.config/gmic must not be read.
+
 usage: user_filters_test.py --host <hostDemo, or the CMake build directory> [--config <config>]
                             --plugins <dir with GMIC.ofx.bundle>
                             [--stdlib <gmic_stdlib_community.h>] [--runs N] [--work <dir>]
@@ -406,6 +410,26 @@ BUTTON_CASES = (
                {'Width': 512, 'Height': 307}, {}, {}, True),
 )
 USER_FILE = 'gmic_ofx.gmic'  # (install_user_file): the user filter file
+# (check_gmic_path) the files in $GMIC_PATH (#206): a filter file and a user source, whose
+# command the user source in the home folder (read after it) replaces, so that User Gmic Path
+# Source is green, not red; the home folder's .config/gmic, which holds the user file, is not read
+GMIC_PATH_FILTERS = '''#@gui User Gmic Path File : fx_gmic_path_file, fx_gmic_path_file
+fx_gmic_path_file :
+  fill_color 0,0,255
+'''
+GMIC_PATH_SOURCE = '''#@gui User Gmic Path Source : fx_gmic_path_source, fx_gmic_path_source
+fx_gmic_path_source :
+  _fx_gmic_path_color
+_fx_gmic_path_color :
+  fill_color 255,0,0
+'''
+HOME_SOURCE = '''_fx_gmic_path_color :
+  fill_color 0,255,0
+'''
+GMIC_PATH_EXPECTED = {
+    'eu.gmic.UserGmicPathFile': (0.0, 0.0, 1.0),
+    'eu.gmic.UserGmicPathSource': (0.0, 1.0, 0.0),
+}
 
 STATUS_EDIT = 'eu.gmic.UserFileStatusEdit'
 STATUS_DOWN = 'eu.gmic.UserFileStatusDown'
@@ -1470,6 +1494,50 @@ def check_normalised_defaults(host, plugins, work):
     return problems
 
 
+def check_gmic_path(host, plugins, work):
+    """Renders the filters of GMIC_PATH_EXPECTED with GMIC_PATH set (#206), and a user file filter.
+
+    G'MIC's folder is then $GMIC_PATH: its gmic_ofx.gmic gives the filters, and its user source
+    ($GMIC_PATH/.gmic) is read before the home folder's; the home folder's .config/gmic, which
+    holds the user file, is not read: its filters are no plug-ins.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the renders gave the expected outputs.
+    """
+    gmic_path = os.path.join(work, 'gmic-path')
+    shutil.rmtree(gmic_path, ignore_errors=True)
+    os.makedirs(gmic_path)
+    source = 'user.gmic' if os.name == 'nt' else '.gmic'
+    home_source = os.path.join(work, 'home', source)
+    for path, text in ((os.path.join(gmic_path, USER_FILE), GMIC_PATH_FILTERS),
+                       (os.path.join(gmic_path, source), GMIC_PATH_SOURCE), (home_source, HOME_SOURCE)):
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            f.write(text)
+    env = {'GMIC_PATH': gmic_path}
+    problems = []
+    try:
+        for pid, expected in sorted(GMIC_PATH_EXPECTED.items()):
+            found, _, _ = render_report(host, plugins, work, pid, [], expected, extra_env=env)
+            problems += ['%s with GMIC_PATH: %s' % (pid, p) for p in found]
+        pid = sorted(EXPECTED)[0]
+        result = render_plugins.render(host, [], plugins, work, TIMEOUT, (pid, CONTEXT, ['Source']),
+                                       extra_env=env)
+        if not result.problem:
+            problems.append('%s with GMIC_PATH: rendered, but the user file in the home folder '
+                            'should not be read' % pid)
+    finally:
+        os.remove(home_source)
+    if not problems:
+        print('GMIC_PATH (#206): G\'MIC\'s folder and its user source, %d filters rendered'
+              % len(GMIC_PATH_EXPECTED))
+    return problems
+
+
 def run_test(host, plugins, stdlib, runs, work, name):
     """Runs both renders of the test (see the module docstring).
 
@@ -1508,6 +1576,8 @@ def run_test(host, plugins, stdlib, runs, work, name):
         problems += check_timeout(host, plugins, work)
         problems += check_unpredicted(host, plugins, work)
         problems += check_prediction_limit(host, plugins, work)
+        # (G'MIC's folder: only with the user file, which is in it)
+        problems += check_gmic_path(host, plugins, work)
     for p in problems:
         print('FAIL (user file): ' + p)
     passed = not problems

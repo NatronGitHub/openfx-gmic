@@ -209,22 +209,6 @@ string loadStringFromFile(const string& filename)
 	return buffer;
 }
 
-// The plug-in's folder for the user's files (gmic_ofx.gmic, gmic_ofx_plugins.txt, the log file),
-// with a trailing separator, in UTF-8 (as loadStringFromFile and gmicOpenLog read it):
-// $HOME/.config/gmic/, %APPDATA%/gmic/ on Windows; empty if the variable is not set. (G'MIC's own
-// folder, where its update file is, is gmicFolder(), gmic_plugin_call.h.)
-static
-string pluginConfigFolder()
-{
-#ifndef _WIN32
-	const char* const home = getenv("HOME");
-	return home ? string(home) + "/.config/gmic/" : string();
-#else
-	const string appData = getenvUtf8(L"APPDATA");
-	return appData.empty() ? string() : appData + "/gmic/";
-#endif
-}
-
 // The user's home folder in UTF-8, as G'MIC (gmic::path_user) and Qt (QDir::homePath()) find it:
 // $HOME, %USERPROFILE% on Windows; empty if the variable is not set or empty.
 static
@@ -526,7 +510,7 @@ static string gmicGetHotfixes(const string& stdlib, const string& userCommands, 
 namespace {
 
 // The list of the plug-ins (README, "Choosing the plug-ins"; issue #157): its name, in the bundle's
-// Resources and in the plug-in's folder for the user's files (pluginConfigFolder)
+// Resources and in G'MIC's folder, with the user's other files (gmicFolder())
 constexpr const char* kPluginListFile = "gmic_ofx_plugins.txt";
 // the log file (gmicOpenLog): in the user's G'MIC configuration directory, if the user made it
 constexpr const char* kLogFile = "gmic_ofx_log";
@@ -642,7 +626,8 @@ string pluginListSummary(const string& path, const std::set<string>& disabled, c
 	       "# To disable a plug-in, comment out its line (\"# eu.gmic.AddGrain\"); after another '#', the\n"
 	       "# rest of a line is a comment. The plug-ins that this list doesn't mention are enabled; if an\n"
 	       "# identifier is on several lines, the last one wins. Copy this file to\n"
-	       "# ~/.config/gmic/" << kPluginListFile << " (Windows: %APPDATA%\\gmic\\" << kPluginListFile << ") to edit it.\n"
+	       "# G'MIC's folder, by default ~/.config/gmic/" << kPluginListFile << " (Windows: %APPDATA%\\gmic\\" << kPluginListFile << "),\n"
+	       "# to edit it (README, \"Filters\", says where G'MIC's folder is).\n"
 	       "# After a change, restart the host and CLEAR ITS PLUG-IN CACHE (Natron: Cache > Clear Plug-ins\n"
 	       "# Load Cache, or start it once with --clear-openfx-cache): with a stale cache, a host may keep\n"
 	       "# the old menus and create the wrong filter for a node. A project that uses a disabled plug-in\n"
@@ -669,7 +654,7 @@ struct PluginGlobalData
 {
 	vector<Filter> filters;
 	// The filter file (gmic_ofx.gmic, gmic_stdlib.gmic or G'MIC's update file), when the filters
-	// come from one, then the user source (~/.gmic, see loadUserSource): custom commands for every
+	// come from one, then the user sources (~/.gmic, see loadUserSources): custom commands for every
 	// run, so that their filters find the commands they define, as in G'MIC-Qt. Without them
 	// empty: G'MIC loads the built-in stdlib itself.
 	string userCommands;
@@ -725,32 +710,52 @@ static FilterFile loadUpdateFile()
 #endif
 }
 
-// The user source: G'MIC-Qt's default filter source (SourcesWidget::defaultList, read after the
-// standard library or the update file, Updater::buildFullStdlib), also the file of custom
-// commands that G'MIC's command line loads (gmic::path_user): ~/.gmic (Windows:
-// %USERPROFILE%\user.gmic). G'MIC-Qt's other default source, $GMIC_PATH/.gmic (only when
-// GMIC_PATH is set), is not read. Its path (UTF-8) and contents, an empty content if it is
-// missing or CImg-compressed (only G'MIC could read it).
-static FilterFile loadUserSource()
+// The user source in folder (UTF-8, empty: none): its path, folder/.gmic (Windows:
+// folder\user.gmic), and contents, an empty content if it is missing or CImg-compressed (only
+// G'MIC could read it).
+static FilterFile loadUserSourceIn(const string& folder)
 {
-	const string home = homeFolder();
-	if (home.empty()) return FilterFile();
+	if (folder.empty()) return FilterFile();
 #ifdef _WIN32
-	FilterFile file{home + "\\user.gmic", string()};
+	FilterFile file{folder + "\\user.gmic", string()};
 #else
-	FilterFile file{home + "/.gmic", string()};
+	FilterFile file{folder + "/.gmic", string()};
 #endif
 	file.content = loadStringFromFile(file.path);
 	if (isCompressed(file)) return FilterFile();
 	return file;
 }
 
+// The user sources, in order: G'MIC-Qt's default filter sources (SourcesWidget::defaultList, read
+// after the standard library or the update file, Updater::buildFullStdlib): $GMIC_PATH/.gmic
+// (Windows: %GMIC_PATH%\user.gmic) when GMIC_PATH is set, then ~/.gmic (Windows:
+// %USERPROFILE%\user.gmic), also the file of custom commands that G'MIC's command line loads
+// (gmic::path_user). The second is left out when it is the same path as the first. Only those
+// with a content.
+static vector<FilterFile> loadUserSources()
+{
+#ifdef _WIN32
+	const string gmicPath = getenvUtf8(L"GMIC_PATH");
+#else
+	const char* const gmicPathEnv = std::getenv("GMIC_PATH");
+	const string gmicPath = gmicPathEnv ? string(gmicPathEnv) : string();
+#endif
+	vector<FilterFile> sources;
+	for (const string& folder : { gmicPath, homeFolder() }) {
+		FilterFile file = loadUserSourceIn(folder);
+		if (file.content.empty() || (!sources.empty() && sources.back().path == file.path)) continue;
+		sources.push_back(std::move(file));
+	}
+	return sources;
+}
+
 // The filter file the filters come from, the first of these that the plug-in can use (README,
-// "Filters"): ~/.config/gmic/gmic_ofx.gmic or gmic_stdlib.gmic (in configFolder, from
-// pluginConfigFolder()) if not empty, then G'MIC's update file (loadUpdateFile). An empty content
-// if none: the filters then come from the built-in stdlib.
+// "Filters"): gmic_ofx.gmic or gmic_stdlib.gmic in G'MIC's folder (configFolder, from
+// gmicFolder(); none if it is empty) if not empty, then G'MIC's update file (loadUpdateFile). An
+// empty content if none: the filters then come from the built-in stdlib.
 static FilterFile loadFilterFile(const string& configFolder)
 {
+	if (configFolder.empty()) return FilterFile();
 	FilterFile file{configFolder + "gmic_ofx.gmic", string()};
 	file.content = loadStringFromFile(file.path);
 	if (file.content.empty()) {
@@ -778,7 +783,9 @@ PluginGlobalData loadPluginGlobalData()
 			stdlib = string(lib);
 			gmic_delete_external((float*)lib);
 		}
-		const string configFolder = pluginConfigFolder();
+		// the user's files (gmic_ofx.gmic, gmic_ofx_plugins.txt, the log file...) are in G'MIC's
+		// folder, as G'MIC-Qt's (README, "Filters")
+		const string configFolder = gmicFolder();
 		// OFX_GMIC_WRITE_PLUGIN_LIST=<file>: write the list of the plug-ins there (the build writes
 		// the bundle's, see below)
 		const char* const listEnv = std::getenv("OFX_GMIC_WRITE_PLUGIN_LIST");
@@ -787,17 +794,17 @@ PluginGlobalData loadPluginGlobalData()
 		// writes the bundle's plug-in list: its messages stay on stderr, in the build log
 		if (!configFolder.empty() && listPath.empty()) gmicOpenLog(configFolder + kLogFile);
 		FilterFile file = loadFilterFile(configFolder);
-		const FilterFile userSource = loadUserSource();
+		const vector<FilterFile> userSources = loadUserSources();
 		string effectContent = std::move(file.content);
 		// the custom commands of the files (see PluginGlobalData::userCommands), and their paths
 		string userCommands = effectContent;
 		string userFiles = effectContent.empty() ? string() : file.path;
-		// As G'MIC-Qt (Updater::buildFullStdlib): the user source comes after the filters, each
-		// followed by a folder line that goes back to the top level, so that its filters are not
-		// in the last folder before it. Its filters and commands come after those of the filter
-		// file (they replace them).
+		// As G'MIC-Qt (Updater::buildFullStdlib): the user sources come after the filters, in
+		// order, each followed by a folder line that goes back to the top level, so that its filters
+		// are not in the last folder before it. Their filters and commands come after those of the
+		// filter file (they replace them), ~/.gmic's after $GMIC_PATH/.gmic's.
 		static const string kTopLevel = "#@gui " + string(80, '_') + "\n";
-		if (!userSource.content.empty()) {
+		for (const FilterFile& userSource : userSources) {
 			if (!userCommands.empty()) userCommands += "\n" + kTopLevel;
 			userCommands += userSource.content + "\n" + kTopLevel;
 			userFiles += (userFiles.empty() ? "" : " and ") + userSource.path;
@@ -808,7 +815,7 @@ PluginGlobalData loadPluginGlobalData()
 		} else {
 			effectContent.swap(stdlib); // the built-in filters
 		}
-		if (!userSource.content.empty()) {
+		for (const FilterFile& userSource : userSources) {
 			effectContent += "\n" + kTopLevel + userSource.content + "\n" + kTopLevel;
 		}
 		filters = gmic_parse_multi(effectContent);
