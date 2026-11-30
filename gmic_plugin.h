@@ -93,9 +93,10 @@ private:
 // (Defined in gmic_ofx.cpp.)
 void showRenderError(OFX::ImageEffect& effect, const std::string& msg, const std::string& modalId = std::string());
 // A warning on the node after a successful render: a persistent warning message (cleared, or
-// replaced, by the next render), if the host has them; nothing else, since a modal message would
-// interrupt every render. (Defined in gmic_ofx.cpp.)
-void showRenderWarning(OFX::ImageEffect& effect, const std::string& msg);
+// replaced, by the next render), if the host has them; on hosts that lack or refuse persistent
+// messages, the log (gmicLog), one line per line of msg with filterName and the frame (time),
+// since a modal message would interrupt every render. (Defined in gmic_ofx.cpp.)
+void showRenderWarning(OFX::ImageEffect& effect, const std::string& filterName, double time, const std::string& msg);
 
 // Does the plug-in pass Source through, without running G'MIC? (A filter with no command, e.g. most
 // About pages: EffectData::command is empty.) Its effect is then the identity (isIdentity), and

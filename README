@@ -515,7 +515,12 @@ After a successful render, a warning on the node (Natron: its persistent message
 Output Layer "Frame" runs the filter on every frame, because its results are too many or too
 large to keep, or one of them is empty, when Output Layer Merged couldn't merge the results (it
 then outputs Layer 0), and when a result doesn't fit the output that Resize Mode Dynamic declared
-(it is then cropped or padded). G'MIC errors stay error messages on the node.
+(it is then cropped or padded). G'MIC errors stay error messages on the node. On hosts that lack
+or refuse persistent messages (OFX 1.1 hosts; DaVinci Resolve and Fusion 2026 refuse them), these warnings go to the messages
+above instead (stderr or gmic_ofx_log), one line per warning with the filter's name and the
+frame, at every render that gives them; there is no dialog, which would come at every render.
+The note that Output Layer "Frame"'s results are too large to keep is also printed there once
+per setting, on every host.
 
 Tests
 -----

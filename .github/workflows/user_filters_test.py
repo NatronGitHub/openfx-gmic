@@ -68,8 +68,9 @@ predicted: twice Source's size from the first render, without a timeout or a war
 User File Larger and User File Smaller are also rendered on hostDemo --ofx11 (#259), a host that
 has no multi-resolution itself: it pads Source to its project frame and forces the output's
 size and region of definition to it. The plug-in's part is a uniform output (its result resized
-to the frame) and no note of a refined or confirmed prediction. Its warnings can't be seen there:
-that profile refuses persistent messages, and the plug-in's render warning has no other way out.
+to the frame) and no note of a refined or confirmed prediction. That profile refuses persistent
+messages: the plug-in logs its render warnings instead (#274). User File Merge Fails's warning
+must be logged there, and not on hostDemo, which shows it on the node.
 
 With --stdlib, the same filters are then rendered with a copy of the whole built-in standard
 library before them in the file, as in a user's copied gmic_stdlib.gmic: the outputs must be the
@@ -257,7 +258,7 @@ NO_MULTIRES_HOSTS = [
     # an OFX 1.1 host (#259): no multi-resolution in hostDemo itself, which pads or crops every
     # input to its project frame (PAL SD: 720x576 pixels, 768x576 canonical) and forces the output's
     # size and region of definition to it (https://github.com/NatronGitHub/openfx/pull/359). It
-    # refuses persistent messages: the plug-in's render warnings can't be seen there
+    # refuses persistent messages: the plug-in logs its render warnings instead (#274, check_layers)
     NoMultiresHost('hostDemo --ofx11', ['--ofx11'], {}, 'ofx11', ((720, 576), [0, 0, 768, 576])),
 ]
 # the plug-in's notes when it refines a prediction with thin probes, or confirms it with a probe at
@@ -326,6 +327,9 @@ LAYER_CASES = [
 MERGE_FAILS_PLUGIN = 'eu.gmic.UserFileMergeFails'
 MERGE_FAILS_OUTPUT = (0.0, 1.0, 0.0)
 MERGE_FAILED_WARNING = "couldn't merge the results"
+# (the plug-in's log, #274) a render warning that the host didn't show: it lacks or refuses
+# persistent messages
+UNSHOWN_WARNING = 'warning (the host shows no persistent message): '
 PUSH_BUTTON = 'OfxParamTypePushButton'
 # (the plug-in): follow the status's visibilities on any host, not only on Natron (#173)
 STATUS_VISIBILITY_VAR = 'OFX_GMIC_TEST_STATUS_VISIBILITY'
@@ -930,8 +934,8 @@ def check_no_multires(host, plugins, work):
     region of definition; on hostDemo --ofx11, those of its project frame, to which it pads
     Source. Each output must be uniform, with no warning or note of a refined or confirmed
     prediction. On --ofx11, the size and region of definition are the host's own (they check that
-    it is still such a host, not the plug-in), and the warning can't be seen (see
-    NO_MULTIRES_HOSTS): the uniform output and the absence of notes test the plug-in.
+    it is still such a host, not the plug-in): the uniform output and the absence of notes test
+    the plug-in.
 
     Args:
         host: the path of hostDemo.
@@ -1275,7 +1279,9 @@ def check_status(host, plugins, work):
 def check_layers(host, plugins, work):
     """Renders LAYERS_PLUGIN with each Output Layer of LAYER_CASES, and MERGE_FAILS_PLUGIN.
 
-    MERGE_FAILS_PLUGIN, whose results G'MIC can't merge, must output Layer 0 with a warning.
+    MERGE_FAILS_PLUGIN, whose results G'MIC can't merge, must output Layer 0 with a warning: on
+    hostDemo, on the node, without the log line of a warning that the host didn't show; on
+    hostDemo --ofx11, which refuses persistent messages, in that log line (#274).
 
     Args:
         host: the path of hostDemo.
@@ -1289,15 +1295,28 @@ def check_layers(host, plugins, work):
     for name, args, output in LAYER_CASES:
         found, _, _ = render_report(host, plugins, work, LAYERS_PLUGIN, args, output)
         problems += ['%s, %s: %s' % (LAYERS_PLUGIN, name, p) for p in found]
-    found, report, _ = render_report(host, plugins, work, MERGE_FAILS_PLUGIN, [],
-                                     MERGE_FAILS_OUTPUT)
+    found, report, log = render_report(host, plugins, work, MERGE_FAILS_PLUGIN, [],
+                                       MERGE_FAILS_OUTPUT)
     problems += ['%s: %s' % (MERGE_FAILS_PLUGIN, p) for p in found]
     if report is not None and not any(MERGE_FAILED_WARNING in (m.get('text') or '')
                                       for m in report.get('messages') or []):
         problems.append('%s: no warning with %r on the node'
                         % (MERGE_FAILS_PLUGIN, MERGE_FAILED_WARNING))
+    if UNSHOWN_WARNING in log:
+        problems.append('%s: the warning, shown on the node, is also logged as not shown'
+                        % MERGE_FAILS_PLUGIN)
+    # (#274) a host that refuses persistent messages: the warning is in the log. (Not the output:
+    # hostDemo --ofx11 pads Source to its project frame, see NO_MULTIRES_HOSTS.)
+    name = '%s on hostDemo --ofx11' % MERGE_FAILS_PLUGIN
+    result = render_plugins.render(host, ['--ofx11'], plugins, work, TIMEOUT,
+                                   (MERGE_FAILS_PLUGIN, CONTEXT, ['Source']))
+    if result.problem:
+        problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+    elif not any(UNSHOWN_WARNING in line and MERGE_FAILED_WARNING in line
+                 for line in result.log.splitlines()):
+        problems.append('%s: no log line with %r and %r' % (name, UNSHOWN_WARNING, MERGE_FAILED_WARNING))
     if not problems:
-        print('Output Layer (#207, #260): %d cases checked' % (len(LAYER_CASES) + 1))
+        print('Output Layer (#207, #260, #274): %d cases checked' % (len(LAYER_CASES) + 2))
     return problems
 
 

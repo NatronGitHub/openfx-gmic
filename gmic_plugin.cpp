@@ -3712,7 +3712,6 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 				if (!reason.empty() && reason.back() == '.') reason.pop_back();
 				mergeWarning = "Output Layer Merged: G'MIC couldn't merge the results (gui_merge_layers: " + reason +
 					"), so Layer 0 is shown instead.";
-				gmicLog("G'MIC: %s: %s\n", effectData.name.c_str(), mergeWarning.c_str());
 			}
 			if (previewFirst && !previewDone && !aborted) {
 				if (result != 0) {
@@ -3881,7 +3880,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		ok = false;
 	}
 	else if (!aborted && !warning.empty()) {
-		showRenderWarning(effect, warning);
+		showRenderWarning(effect, effectData.name, sequenceDataP->time, warning);
 	}
 	else if (!aborted) {
 		effect.clearPersistentMessage();
