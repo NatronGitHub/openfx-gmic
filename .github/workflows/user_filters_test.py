@@ -63,9 +63,10 @@ characters): G'MIC, which reads them over the limit, must read them as the plug-
 User File Sequence, in a Sequences folder, is a sequence generator (#255), rendered over several
 frames in one hostDemo run, in the general context: the time domain must be its sequence (Input
 Frame + Output Offset, for its Frames results), every render must need Source at the Input Frame
-only, and output frame k of the sequence, transparent black before and after it; the filter must
-run on the input once (the other frames come from the kept results), or, with its results not
-kept (OFX_GMIC_FRAME_CACHE_MB=0), once per frame from the start of the sequence on.
+only, and output frame k of the sequence, transparent black before and after it, where it must
+need no region of Source (#293); the filter must run on the input once (the other frames come
+from the kept results), or, with its results not kept (OFX_GMIC_FRAME_CACHE_MB=0), once per frame
+of the sequence (not after its end, whose length the time domain measured, #293).
 With OFX_GMIC_TEMPORAL_ACCESS=0 (a test aid of the plug-in: it then acts as on a host without
 temporal clip access, #292), a render of User File Sequence must fail, with an error on the node,
 or in the log on hostDemo --ofx11, which refuses persistent messages; User File Layer Stack, with
@@ -580,8 +581,8 @@ def sequence_color(k):
 # (each case: its name, hostDemo arguments, the frames rendered, the render's environment
 # variables, the Input Frame, the time domain, the sequence frame of each frame rendered (None:
 # outside the sequence, transparent black), and whether the results are kept: then one render
-# runs the filter for the whole sequence; else (OVER_LIMIT) every render from the start of the
-# sequence on does, also after its end (hostDemo renders two views of each frame), and none before)
+# runs the filter for the whole sequence; else (OVER_LIMIT) every render of the sequence does
+# (hostDemo renders two views of each frame), and none outside it (#293))
 SequenceCase = collections.namedtuple(
     'SequenceCase', 'name args frames env input_frame time_domain sequence_frames kept')
 SEQUENCE_CASES = [
@@ -1567,9 +1568,9 @@ def check_sequence(host, plugins, work):
 
     Each case must give the time domain of its sequence, from Input Frame + Output Offset for as
     many frames as the filter has results, fetch Source at the Input Frame only, output the
-    sequence's frames and transparent black outside them, and run the filter on the input in one
-    render (the others take their frames from the kept results), or if the results are not kept,
-    in every render from the start of the sequence on.
+    sequence's frames and transparent black outside them, with an empty region of interest there
+    (#293), and run the filter on the input in one render (the others take their frames from the
+    kept results), or if the results are not kept, in every render of the sequence.
 
     Args:
         host: the path of hostDemo.
@@ -1604,8 +1605,8 @@ def check_sequence(host, plugins, work):
             if has_message(report, NO_TEMPORAL_ACCESS_WARNING):
                 found.append('a warning that the host has no temporal clip access')
             runs = result.log.count(SEQUENCE_RUN)
-            expected_runs = 1 if case.kept else sum(1 for r in renders
-                                                     if (r.get('time') or 0) >= case.time_domain[0])
+            expected_runs = 1 if case.kept else sum(
+                1 for r in renders if case.time_domain[0] <= (r.get('time') or 0) <= case.time_domain[1])
             if runs != expected_runs:
                 found.append('the filter ran on the input in %d renders, expected %d'
                              % (runs, expected_runs))
@@ -1627,9 +1628,15 @@ def check_sequence_render(render, input_frame, k):
         A list of problems, empty if the render is right.
     """
     problems = []
-    needed = ((render.get('framesNeeded') or {}).get('clips') or {}).get('Source')
+    needed = frames_needed(render, 'Source')
     if needed != [[input_frame, input_frame]]:
         problems.append('Source needed at %s, expected at frame %d' % (needed, input_frame))
+    # (#293) outside the sequence, no region of Source: hostDemo's rectangle is [x1, y1, x2, y2]
+    roi = ((render.get('regionsOfInterest') or {}).get('clips') or {}).get('Source') or []
+    empty = len(roi) == 4 and (roi[2] <= roi[0] or roi[3] <= roi[1])
+    if empty != (k is None):
+        problems.append('region of interest of Source %s, expected %s'
+                        % (roi, 'empty' if k is None else 'not empty'))
     expected = TRANSPARENT_BLACK if k is None else sequence_color(k)
     return problems + check_render_color(render, expected)
 

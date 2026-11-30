@@ -2978,6 +2978,19 @@ static bool geometryCacheFind(const string& key, ProbeResult& result)
 	}
 }
 
+// the done entry of key (and true), now the most recently used, without waiting for a running
+// probe or adding an entry; false if there is none
+static bool geometryCachePeek(const string& key, ProbeResult& result)
+{
+	GeometryCache& c = geometryCache();
+	std::lock_guard<std::mutex> lock(c.mutex);
+	const auto it = c.entries.find(key);
+	if (it == c.entries.end() || !it->second.done) return false;
+	c.lru.splice(c.lru.end(), c.lru, it->second.lru);
+	result = it->second.result;
+	return true;
+}
+
 // finishes the running entry of key: keeps result if keep, else drops the entry (a timeout, out of
 // memory: the next lookup probes again)
 static void geometryCacheStore(const string& key, const ProbeResult& result, bool keep) noexcept
@@ -3689,7 +3702,7 @@ bool pluginIsSequence(const GlobalData& globalData)
 // first small probe's size (kProbeSizes; the inputs' own if smaller), then _openfx_gmic_frame_count,
 // which replaces its N results by one image N + 1 pixels wide (no result: 1). Its key is the
 // probe's with "length", in the probes' cache.
-std::optional<unsigned int> pluginSequenceLength(const SequenceData& sequenceData, const GlobalData& globalData)
+std::optional<unsigned int> pluginSequenceLength(const SequenceData& sequenceData, const GlobalData& globalData, LengthRun lengthRun)
 {
 	const GlobalData* const globalDataP = &globalData;
 	const EffectData& effectData = effectDataOf(globalDataP);
@@ -3706,6 +3719,15 @@ std::optional<unsigned int> pluginSequenceLength(const SequenceData& sequenceDat
 		const double scale = std::min(1., (double)kProbeSizes[0] / std::max(source.width, source.height));
 		SequenceData probe = scaledProbe(sequenceData, nofImages, scale, scale);
 		const string key = "length\n" + probeKey(probe, globalDataP, nofImages);
+		// (the image of _openfx_gmic_frame_count)
+		const auto lengthOf = [](const ProbeResult& r) -> std::optional<unsigned int> {
+			if (r.results.size() != 1 || r.results[0].width <= 1) return std::nullopt;
+			return (unsigned int)(r.results[0].width - 1);
+		};
+		if (lengthRun == LengthRun::LookUp) {
+			ProbeResult r;
+			return geometryCachePeek(key, r) ? lengthOf(r) : std::nullopt;
+		}
 		const double limit = predictionTimeLimit(sequenceData, globalData);
 		if (timedOutRecently(key, limit)) {
 			gmicLog("openfx-gmic: %s: the sequence's length timed out less than %g s ago: the frame range is Source's\n",
@@ -3718,8 +3740,7 @@ std::optional<unsigned int> pluginSequenceLength(const SequenceData& sequenceDat
 			std::chrono::duration<double>(limit));
 		const ProbeResult r = probeRun(probe, globalDataP, nofImages, key, " -_openfx_gmic_frame_count", run);
 		if (run.timedOut) rememberTimeout(key, limit);
-		if (r.results.size() != 1 || r.results[0].width <= 1) return std::nullopt;
-		return (unsigned int)(r.results[0].width - 1);
+		return lengthOf(r);
 	} catch (const std::bad_alloc&) {
 		gmicLog("G'MIC: %s: not enough memory to measure the sequence's length: the frame range is Source's\n", effectData.name.c_str());
 	} catch (...) {
