@@ -222,11 +222,27 @@ string homeFolder()
 #endif
 }
 
-// parameters added by pluginSetup besides the filter's own: Input, 4 layers, Command, the
+// The layer inputs of the filters with layer inputs, after Source: "Layer -1" to "Layer -15", 16
+// inputs in all, as openfx-misc's Switch and ContactSheet on a host that doesn't fold its inputs
+// (Natron folds only the inputs named after the first one, here Source). 4 before issue #187: the
+// others come after them, so that saved projects keep their connections.
+static constexpr int kNofLayerInputs = 15;
+static_assert(1 + kNofLayerInputs <= kMaxLayers, "Source and the layer inputs fit in SequenceData::inWorld");
+
+// parameters added by pluginSetup besides the filter's own: Source, 4 layer inputs (counted for
+// every filter, as before issue #187, so that the same filters fit in the table), Command, the
 // "Advanced Options" group (start and end) and its 8 parameters; for the filters with layer inputs,
-// also the "Layer Times" group (start and end), Layers from Source and the 4 time offsets
+// also the other layer inputs, the "Layer Times" group (start and end), Layers from Source and the
+// time offset of each layer input
 static const int kNofExtraParams = 1 + 4 + 1 + 2 + 8;
-static const int kNofLayerTimeParams = 2 + 1 + 4;
+static const int kNofMultiLayerParams = (kNofLayerInputs - 4) + 2 + 1 + kNofLayerInputs;
+
+// the name of layer input k (1 to kNofLayerInputs), as G'MIC-Qt counts the layers below the active
+// one (Source, Layer 0)
+static string layerInputName(int k)
+{
+	return "Layer -" + std::to_string(k);
+}
 
 // Does the host support multi-resolution (kOfxImageEffectPropSupportsMultiResolution)? Without
 // it, the output keeps Source's size whatever the region of definition says: Resize Mode Fixed and
@@ -894,11 +910,11 @@ PluginGlobalData loadPluginGlobalData()
 			              filters.end());
 		};
 		// Each plug-in has a fixed table of kMaxParams parameters: the filter's own parameters,
-		// up to 4 extra layers and the fixed trailing parameters (see pluginSetup). Leave out the
-		// few filters that do not fit (e.g. "Transfer Color [Reduced Colors]" in G'MIC 4.0.7,
-		// with several hundred parameters) instead of overflowing the table.
+		// the layer inputs and their times, and the fixed trailing parameters (see pluginSetup).
+		// Leave out the few filters that do not fit (e.g. "Transfer Color [Reduced Colors]" in
+		// G'MIC 4.0.7, with several hundred parameters) instead of overflowing the table.
 		leaveOutFilters([](const EffectData& d) {
-			return (int)d.param.size() + kNofExtraParams + (d.multiLayer ? kNofLayerTimeParams : 0) > kMaxParams;
+			return (int)d.param.size() + kNofExtraParams + (d.multiLayer ? kNofMultiLayerParams : 0) > kMaxParams;
 		});
 		// The plug-ins that the user's list disables are not registered (OFX has no way to only hide
 		// them from the menus). The bundle's list enables every plug-in: it isn't read.
@@ -1062,17 +1078,18 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		std::string name = param.name;
 		// a filter parameter must not reuse the name of a parameter added below (none does in
 		// G'MIC 4.0.7, but a clash would make the host reject the duplicate parameter)
-		static const string reservedNames[] = { "Layer -1", "Layer -2", "Layer -3", "Layer -4",
-			"Layer Times", kLayersFromSourceParam, string("Layer -1") + kTimeOffsetParamSuffix,
-			string("Layer -2") + kTimeOffsetParamSuffix, string("Layer -3") + kTimeOffsetParamSuffix,
-			string("Layer -4") + kTimeOffsetParamSuffix, "Command",
-			"Advanced Options", kOutputLayerParam, "Resize Mode", kPredictionLimitParam, "Ignore Alpha", kDraftModeParam,
-			"Global Random Seed", kAnimateSeedParam, "Log Verbosity", kFaveParam };
-		for (size_t r = 0; r < sizeof(reservedNames) / sizeof(reservedNames[0]); ++r) {
-			if (name == reservedNames[r]) {
-				name += " (filter)";
-				break;
+		static const vector<string> reservedNames = [] {
+			vector<string> names = { "Layer Times", kLayersFromSourceParam, "Command", "Advanced Options",
+				kOutputLayerParam, "Resize Mode", kPredictionLimitParam, "Ignore Alpha", kDraftModeParam,
+				"Global Random Seed", kAnimateSeedParam, "Log Verbosity", kFaveParam };
+			for (int k = 1; k <= kNofLayerInputs; ++k) {
+				names.push_back(layerInputName(k));
+				names.push_back(layerInputName(k) + kTimeOffsetParamSuffix);
 			}
+			return names;
+		}();
+		if (std::find(reservedNames.begin(), reservedNames.end(), name) != reservedNames.end()) {
+			name += " (filter)";
 		}
 		const std::string& minValue = param.minValue;
 		const std::string& maxValue = param.maxValue;
@@ -1189,14 +1206,10 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	globalDataP->statusOnEdit = effectData.statusOnEdit;
 
 	if (effectData.multiLayer) {
-		globalDataP->param[p] = Parameter("Layer -1", "", ParamType::Layer);
-		++p;
-		globalDataP->param[p] = Parameter("Layer -2", "", ParamType::Layer);
-		++p;
-		globalDataP->param[p] = Parameter("Layer -3", "", ParamType::Layer);
-		++p;
-		globalDataP->param[p] = Parameter("Layer -4", "", ParamType::Layer);
-		++p;
+		for (int k = 1; k <= kNofLayerInputs; ++k) {
+			globalDataP->param[p] = Parameter(layerInputName(k), "", ParamType::Layer);
+			++p;
+		}
 		// Layer times (issue #63). Placed before Command, so that the PARAM_* indices of the
 		// trailing parameters don't change. The defaults (no layer from Source, offsets 0) give the
 		// behaviour of the plug-ins without these parameters, also for the saved projects, which
@@ -1205,16 +1218,16 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		globalDataP->param[p] = Parameter("Layer Times", "", ParamType::TopicStart);
 		globalDataP->param[p].flags = 1; // closed
 		++p;
-		globalDataP->param[p] = Parameter(kLayersFromSourceParam, "", ParamType::Int, 0, 4, 0, 0, 0, 0, "");
+		globalDataP->param[p] = Parameter(kLayersFromSourceParam, "", ParamType::Int, 0, kNofLayerInputs, 0, 0, 0, 0, "");
 		globalDataP->param[p].flags = 1;
 		globalDataP->param[p].hint = "Number of layer inputs taken from Source instead of their own input: "
 			"Layer -1 to Layer -N are then Source at the render time plus their time offset, e.g. the "
 			"previous frames with offsets -1, -2... (set when N is raised, for offsets still at 0). 0: off.";
 		++p;
-		for (int k = 1; k <= 4; ++k) {
-			globalDataP->param[p] = Parameter("Layer -" + std::to_string(k) + kTimeOffsetParamSuffix, "", ParamType::Int, -1000, 1000, 0, 0, 0, 0, "");
+		for (int k = 1; k <= kNofLayerInputs; ++k) {
+			globalDataP->param[p] = Parameter(layerInputName(k) + kTimeOffsetParamSuffix, "", ParamType::Int, -1000, 1000, 0, 0, 0, 0, "");
 			globalDataP->param[p].flags = 1;
-			globalDataP->param[p].hint = "Frame offset of Layer -" + std::to_string(k) + ": its image is fetched at "
+			globalDataP->param[p].hint = "Frame offset of " + layerInputName(k) + ": its image is fetched at "
 				"the render time plus this offset (-1: the previous frame). Source is always at the render time.";
 			++p;
 		}
