@@ -1562,7 +1562,7 @@ static bool writesGmicChosenFile(const vector<string>& items)
 //   into G'MIC's folders or at a path that a command computes (writesGmicChosenFile): e.g. Layers
 //   To PNG, and the pages that download or post through the files where they keep their data;
 // - the main command (only) waits for keys in a display window ({*,ESC}...): Diaporama.
-// (The parser already leaves out the Sequences folders and the [interactive] filters.) Removed
+// (The parser already leaves out the [interactive] filters.) Removed
 // after the plug-in identifiers are assigned, so that the others keep theirs.
 // There is no list of filters: as in G'MIC-Qt, which hides none, a filter that these rules miss is
 // shown (e.g. Intarsia, which writes its HTML page and images into the Output Directory that the
@@ -1853,10 +1853,10 @@ vector<Filter> gmic_parse_multi(const string& content)
 		// Testing/Samj/Sequences is a Sequences folder)
 		const string folder = it->plainPath.empty() ? string() : it->plainPath.back();
 		// Left out: the interactive filters ("[interactive]" anywhere in their lines, e.g. a choice
-		// label: they open a display window, which a host's render can't have), and the Sequences
-		// folders. G'MIC-Qt shows the Sequences filters, which make an animation as layers: they stay
-		// left out until the plug-in renders them as sequence generators (issue #255).
-		const bool leftOut = strLowercase(line2).find("[interactive]") != string::npos || folder == "Sequences";
+		// label: they open a display window, which a host's render can't have).
+		const bool leftOut = strLowercase(line2).find("[interactive]") != string::npos;
+		// The Sequences folders: sequence generators (issue #255)
+		cd.sequence = folder == "Sequences";
 		if (!leftOut && !cd.name.empty()) {
 			cd.guiName = it->guiName;
 			cd.guiCommand = it->guiCommand;

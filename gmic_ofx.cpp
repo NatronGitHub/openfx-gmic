@@ -574,6 +574,11 @@ private:
 	void fetchParamValues(SequenceData& sd, const OfxRectI& rect, double par, double t, const OfxPointD& renderScale) const;
 	LayerTimes layerTimesAt(double t) const;
 	double inputTime(const LayerTimes& lt, int i, double t) const;
+	double runTime(double t) const;
+	void setFrameTimes(SequenceData& sd, double t) const;
+	std::optional<unsigned int> sequenceLength() const;
+	struct PredictionValues;
+	PredictionValues predictionValues(const OfxRectD& sourceRod, double time, const OfxPointD& renderScale) const;
 	// the layer input clips' parameter names, in order (the first one is Source)
 	const std::string& inputName(int i) const { return _gd.param[_inputParam[i]].paramName; }
 
@@ -622,6 +627,9 @@ private:
 	OFX::IntParam* _layersFromSource = nullptr;
 	int _lastLayersFromSource = 0; // its value at the previous change (see changedParam)
 	std::array<OFX::IntParam*, kMaxLayers> _timeOffset{}; // per input, NULL for Source
+	// a sequence generator's Input Frame and Output Offset (see runTime), NULL for the others
+	OFX::IntParam* _inputFrame = nullptr;
+	OFX::IntParam* _outputOffset = nullptr;
 	// point parameters: the value the plug-in gave each within Source, if any (see
 	// pointsMoveToSource), also kept in the hidden parameter kPointsFromSourceParam
 	OFX::StringParam* _pointsFromSource = nullptr;
@@ -703,6 +711,10 @@ GMICEffect::GMICEffect(OfxImageEffectHandle handle, const GlobalData& globalData
 		for (size_t l = 1; l < _inputs.size() && l < kMaxLayers; l++) {
 			_timeOffset[l] = fetchIntParam(inputName((int)l) + kTimeOffsetParamSuffix);
 		}
+	}
+	if (pluginIsSequence(_gd)) {
+		_inputFrame = fetchIntParam(kInputFrameParam);
+		_outputOffset = fetchIntParam(kOutputOffsetParam);
 	}
 	statusDisplayFromHost();
 	pointsUpdateEnabled(-1);
@@ -882,19 +894,46 @@ double GMICEffect::inputTime(const LayerTimes& lt, int i, double t) const
 	return ft;
 }
 
+// The time that the filter runs at for a render at time t (issue #255): a sequence generator's
+// Input Frame (not animated), whatever t: its inputs (also with layer times, from that time) and
+// its parameters' values; t for the other plug-ins
+double GMICEffect::runTime(double t) const
+{
+	return _inputFrame ? (double)_inputFrame->getValue() : t;
+}
+
+// The times of sd for a render at time t (see SequenceData::time): Output Layer "Frame" counts
+// frames from the start of Source (0 if none, or infinite), or from the start of a sequence
+// generator's sequence, Input Frame + Output Offset
+void GMICEffect::setFrameTimes(SequenceData& sd, double t) const
+{
+	sd.time = runTime(t);
+	sd.frameTime = t;
+	if (_inputFrame) {
+		sd.frameRangeStart = (double)_inputFrame->getValue() + (double)_outputOffset->getValue();
+		return;
+	}
+	if (const std::optional<OfxRangeD> range = frameRangeOf(*_inputs[0]);
+		range && range->min <= range->max && std::fabs(range->min) < 1e9) {
+		sd.frameRangeStart = range->min;
+	}
+}
+
 // tells the host what region we are capable of filling: Source's (the host's default if it can't
-// be read), or with Resize Mode Dynamic, the result's (see resultRoD)
+// be read), or with Resize Mode Dynamic, the result's (see resultRoD); a sequence generator's at
+// the time it runs at (runTime)
 bool GMICEffect::getRegionOfDefinition(const OFX::RegionOfDefinitionArguments& args, OfxRectD& rod)
 {
 	refuseRenderScale(args.renderScale);
 	OFX::Clip* source = _inputs[0];
-	const std::optional<OfxRectD> sourceRod = hostQuery([&] { return source->getRegionOfDefinition(args.time); });
+	const double t = runTime(args.time);
+	const std::optional<OfxRectD> sourceRod = hostQuery([&] { return source->getRegionOfDefinition(t); });
 	if (!sourceRod) return false;
 	rod = *sourceRod;
 	// (a host without multi-resolution keeps the output at Source's size: no probe, see
 	// pluginKeepsResultSize)
 	if (pluginKeepsResultSize() && !pluginPassesSourceThrough(_gd) && source->isConnected() && !isEmpty(*sourceRod) &&
-		_resizeMode->getValueAtTime(args.time) == kResizeModeDynamic) {
+		_resizeMode->getValueAtTime(t) == kResizeModeDynamic) {
 		try {
 			if (const std::optional<OfxRectD> result = resultRoD(*sourceRod, args.time, args.renderScale)) {
 				rod = *result;
@@ -930,9 +969,20 @@ double canonicalEdge(int p, double par, double scale, bool high)
 	return (high ? p - kInwards : p + kInwards) * par / scale;
 }
 
+// The values of a render at this time (see render) for the predictions (resultRoD,
+// sequenceLength): the inputs' sizes without their images, and the parameters, at the time the
+// filter runs at (runTime); Source's rectangle sourceRod in pixels at the render scale, and its
+// pixel aspect ratio
+struct GMICEffect::PredictionValues
+{
+	SequenceData values;
+	OfxRectI sourcePixels{};
+	double par = 1.;
+};
+
 // Resize Mode Dynamic (issue #175): the region of definition of the result, from its geometry
 // (pluginResultGeometry, which predicts it from small probes of the inputs' regions of
-// definition, at the render time, with the layer times). Empty if it is Source's (a result of
+// definition, at the time the filter runs at, with the layer times). Empty if it is Source's (a result of
 // Source's size at its corner: Source's region of definition, exactly as before), or if it is
 // unknown (G'MIC failed, or a size that isn't affine).
 // At the action's render scale (issue #179: the filters whose preview factor ends with "+" in
@@ -944,27 +994,42 @@ double canonicalEdge(int p, double par, double scale, bool high)
 // coordinates (see canonicalEdge).
 std::optional<OfxRectD> GMICEffect::resultRoD(const OfxRectD& sourceRod, double time, const OfxPointD& renderScale) const
 {
-	// the values of the render at this time (see render), the inputs without images
-	SequenceData values;
+	const PredictionValues v = predictionValues(sourceRod, time, renderScale);
+	const OfxRectI& sourcePixels = v.sourcePixels;
+	const double par = v.par;
+	const std::optional<ResultGeometry> g = pluginResultGeometry(v.values, _gd);
+	const int sw = sourcePixels.x2 - sourcePixels.x1, sh = sourcePixels.y2 - sourcePixels.y1;
+	if (!g || (!g->hasMargin() && g->x == 0 && g->y == 0 && g->width == sw && g->height == sh)) return std::nullopt;
+	// pixels (y up): the result's rectangle (see ResultGeometry::bottom), then its margin
+	const int rx1 = sourcePixels.x1 + g->x, ry1 = g->bottom(sourcePixels.y1, sourcePixels.y2);
+	const int x1 = rx1 - g->marginLeft, y1 = ry1 - g->marginBottom;
+	const int x2 = rx1 + g->width + g->marginRight, y2 = ry1 + g->height + g->marginTop;
+	return OfxRectD{ canonicalEdge(x1, par, renderScale.x, false), canonicalEdge(y1, 1., renderScale.y, false),
+		canonicalEdge(x2, par, renderScale.x, true), canonicalEdge(y2, 1., renderScale.y, true) };
+}
+
+// (see PredictionValues)
+GMICEffect::PredictionValues GMICEffect::predictionValues(const OfxRectD& sourceRod, double time, const OfxPointD& renderScale) const
+{
+	PredictionValues v;
+	SequenceData& values = v.values;
 	SequenceData* const sd = &values;
 	for (int i = 0; i < _gd.nofParams; i++) {
 		sd->textValue[i] = _gd.param[i].text;
 		std::copy(_gd.param[i].defaultValue, _gd.param[i].defaultValue + 4, sd->floatValue[i]);
 	}
-	sd->time = time;
-	if (const std::optional<OfxRangeD> range = frameRangeOf(*_inputs[0]);
-		range && range->min <= range->max && std::fabs(range->min) < 1e9) {
-		sd->frameRangeStart = range->min;
-	}
-	double par = hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.);
+	setFrameTimes(values, time);
+	const double runT = sd->time;
+	double& par = v.par;
+	par = hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.);
 	if (!(par > 0.)) par = 1.;
-	const OfxRectI sourcePixels = toPixelEnclosing(sourceRod, renderScale, par);
-	const LayerTimes lt = layerTimesAt(time);
+	v.sourcePixels = toPixelEnclosing(sourceRod, renderScale, par);
+	const LayerTimes lt = layerTimesAt(runT);
 	for (int i = 0; i < lt.nofInputs; i++) {
 		const int c = lt.clipIndex(i);
 		OFX::Clip* clip = _inputs[c];
 		if (!clip->isConnected()) break;
-		const double t = inputTime(lt, i, time);
+		const double t = inputTime(lt, i, runT);
 		const std::optional<OfxRectD> inRod = i == 0 ? std::optional<OfxRectD>(sourceRod) : hostQuery([&] { return clip->getRegionOfDefinition(t); });
 		if (!inRod || isEmpty(*inRod)) break;
 		const OfxRectI r = toPixelEnclosing(*inRod, renderScale, par);
@@ -976,16 +1041,8 @@ std::optional<OfxRectD> GMICEffect::resultRoD(const OfxRectD& sourceRod, double 
 		in.height = r.y2 - r.y1;
 		sd->inputConnected[i] = true;
 	}
-	fetchParamValues(values, sourcePixels, par, time, renderScale);
-	const std::optional<ResultGeometry> g = pluginResultGeometry(values, _gd);
-	const int sw = sourcePixels.x2 - sourcePixels.x1, sh = sourcePixels.y2 - sourcePixels.y1;
-	if (!g || (!g->hasMargin() && g->x == 0 && g->y == 0 && g->width == sw && g->height == sh)) return std::nullopt;
-	// pixels (y up): the result's rectangle (see ResultGeometry::bottom), then its margin
-	const int rx1 = sourcePixels.x1 + g->x, ry1 = g->bottom(sourcePixels.y1, sourcePixels.y2);
-	const int x1 = rx1 - g->marginLeft, y1 = ry1 - g->marginBottom;
-	const int x2 = rx1 + g->width + g->marginRight, y2 = ry1 + g->height + g->marginTop;
-	return OfxRectD{ canonicalEdge(x1, par, renderScale.x, false), canonicalEdge(y1, 1., renderScale.y, false),
-		canonicalEdge(x2, par, renderScale.x, true), canonicalEdge(y2, 1., renderScale.y, true) };
+	fetchParamValues(values, v.sourcePixels, par, runT, renderScale);
+	return v;
 }
 
 // tells the host how much of the input we need to fill the given window
@@ -996,14 +1053,15 @@ void GMICEffect::getRegionsOfInterest(const OFX::RegionsOfInterestArguments& arg
 	// the part under the render window (the default), which gave a cropped input when the viewer
 	// shows part of the image (issue #2)
 	// With layer times, the region of definition of each frame fetched (see render): the union of
-	// them for Source, whose frames may also be layers.
-	const LayerTimes lt = layerTimesAt(args.time);
+	// them for Source, whose frames may also be layers. A sequence generator's at its Input Frame.
+	const double runT = runTime(args.time);
+	const LayerTimes lt = layerTimesAt(runT);
 	const int n = std::min((int)_inputs.size(), kMaxLayers);
 	std::vector<std::optional<OfxRectD>> roi((size_t)n);
 	for (int i = 0; i < n; ++i) {
 		const int c = lt.clipIndex(i);
 		OFX::Clip* clip = _inputs[c];
-		const double t = inputTime(lt, i, args.time);
+		const double t = inputTime(lt, i, runT);
 		const std::optional<OfxRectD> rod = hostQuery([&] { return clip->getRegionOfDefinition(t); });
 		if (!rod) continue;
 		if (!roi[c] || isEmpty(*roi[c])) {
@@ -1027,28 +1085,31 @@ void GMICEffect::getRegionsOfInterest(const OFX::RegionsOfInterestArguments& arg
 	}
 }
 
-// the frames needed from each input clip (only with layer times, which declare temporal clip
-// access): every frame fetched by render, i.e. the render time for Source, and the time plus the
-// offset of each layer input from its own clip or from Source
+// the frames needed from each input clip (only with layer times or for a sequence generator, which
+// declare temporal clip access): every frame fetched by render, i.e. the time the filter runs at
+// (runTime: the render time, or the Input Frame) for Source, and that time plus the offset of each
+// layer input from its own clip or from Source
 void GMICEffect::getFramesNeeded(const OFX::FramesNeededArguments& args, OFX::FramesNeededSetter& frames)
 {
-	if (!_layersFromSource) {
+	if (!_layersFromSource && !_inputFrame) {
 		return; // the host's default
 	}
-	const LayerTimes lt = layerTimesAt(args.time);
+	const double runT = runTime(args.time);
+	const LayerTimes lt = layerTimesAt(runT);
 	const int n = std::min((int)_inputs.size(), kMaxLayers);
 	std::vector<std::vector<double>> times((size_t)n);
 	for (int i = 0; i < n; ++i) {
 		std::vector<double>& f = times[lt.clipIndex(i)];
-		const double t = inputTime(lt, i, args.time);
+		const double t = inputTime(lt, i, runT);
 		if (std::find(f.begin(), f.end(), t) == f.end()) {
 			f.push_back(t);
 		}
 	}
 	for (int c = 0; c < n; ++c) {
-		// a clip whose frames all come from Source: the render time (the default; an empty range
-		// can't be given), it isn't fetched and its RoI is empty (getRegionsOfInterest)
-		if (times[c].empty()) times[c].push_back(args.time);
+		// a clip whose frames all come from Source: the run time (the default for the plug-ins
+		// without a sequence; an empty range can't be given), it isn't fetched and its RoI is empty
+		// (getRegionsOfInterest)
+		if (times[c].empty()) times[c].push_back(runT);
 		std::sort(times[c].begin(), times[c].end());
 		for (const double t : times[c]) {
 			frames.setFramesNeeded(*_inputs[c], OfxRangeD{ t, t });
@@ -1057,14 +1118,42 @@ void GMICEffect::getFramesNeeded(const OFX::FramesNeededArguments& args, OFX::Fr
 }
 
 // the frame range of Source (the host's default if it can't be read); only called in the general
-// context
+// context. A sequence generator with Output Layer "Frame" (issue #255): its sequence, from Input
+// Frame + Output Offset, for as many frames as it has results (sequenceLength); Source's if that
+// isn't known.
 bool GMICEffect::getTimeDomain(OfxRangeD& range)
 {
+	if (_inputFrame && _outputLayer->getValue() == kOutputLayerFrame) {
+		std::optional<unsigned int> n;
+		try {
+			n = sequenceLength();
+		} catch (const std::exception& e) { // (a host query that failed: Source's range)
+			gmicLog("G'MIC: %s: the sequence's length could not be measured (%s): the frame range is Source's\n",
+			        _gd.pluginInfo.name.c_str(), e.what());
+		}
+		if (n) {
+			range.min = (double)_inputFrame->getValue() + (double)_outputOffset->getValue();
+			range.max = range.min + (double)*n - 1.;
+			return true;
+		}
+	}
 	const OFX::Clip* source = _inputs[0];
 	const std::optional<OfxRangeD> sourceRange = frameRangeOf(*source);
 	if (!sourceRange) return false;
 	range = *sourceRange;
 	return true;
+}
+
+// A sequence generator's number of frames with its current values (pluginSequenceLength), at its
+// Input Frame and full scale; empty if it isn't known (no Source, or the run failed)
+std::optional<unsigned int> GMICEffect::sequenceLength() const
+{
+	const double t = (double)_inputFrame->getValue();
+	OFX::Clip* source = _inputs[0];
+	if (!source->isConnected()) return std::nullopt;
+	const std::optional<OfxRectD> sourceRod = hostQuery([&] { return source->getRegionOfDefinition(t); });
+	if (!sourceRod || isEmpty(*sourceRod)) return std::nullopt;
+	return pluginSequenceLength(predictionValues(*sourceRod, t, OfxPointD{ 1., 1. }).values, _gd);
 }
 
 // Premultiplication (issue #43). G'MIC filters work on straight (unpremultiplied) colours: premultiplied
@@ -1562,7 +1651,9 @@ void GMICEffect::runStatus(double time, std::optional<int> button)
 		const std::optional<double> sy = hostQuery([&props] { return props.propGetDouble(kOfxImageEffectPropRenderScale, 1); });
 		if (sx && sy && *sx > 0. && *sy > 0.) renderScale = { *sx, *sy };
 	}
-	fetchParamValues(sd, inputs.firstRect, inputs.firstPAR, time, renderScale);
+	// (at the time the filter runs at, as in render: a sequence generator's Input Frame)
+	const double runT = sd.time;
+	fetchParamValues(sd, inputs.firstRect, inputs.firstPAR, runT, renderScale);
 	const SequenceData atPress = sd; // the values when the run started
 	if (press) sd.floatValue[*button][0] = 1.f;
 	const GmicStatusRun run = pluginRunStatus(sd, _gd, *this);
@@ -1586,7 +1677,7 @@ void GMICEffect::runStatus(double time, std::optional<int> button)
 	SequenceData now;
 	if (!run.changed.empty()) {
 		now = atPress;
-		fetchParamValues(now, inputs.firstRect, inputs.firstPAR, time, renderScale);
+		fetchParamValues(now, inputs.firstRect, inputs.firstPAR, runT, renderScale);
 	}
 	for (const int i : run.changed) {
 		if (now.textValue[i] != atPress.textValue[i] ||
@@ -1597,7 +1688,7 @@ void GMICEffect::runStatus(double time, std::optional<int> button)
 		// a value that the host refuses doesn't keep the others from being set
 		const auto exact = run.exact.find(i);
 		const std::optional<double> exactValue = (exact != run.exact.end()) ? std::optional<double>(exact->second) : std::nullopt;
-		hostTry([&] { setParamValue(i, sd, inputs, renderScale, time, exactValue); });
+		hostTry([&] { setParamValue(i, sd, inputs, renderScale, runT, exactValue); });
 	}
 	applyStatusVisibility(run.visibility);
 }
@@ -1668,6 +1759,9 @@ void GMICEffect::applyFave(double time)
 		        label.c_str(), fave.name.c_str());
 		return;
 	}
+	// (at the time the filter runs at, as in a render: a sequence generator's Input Frame, whose
+	// parameters and Source it reads)
+	time = runTime(time);
 	// the rectangle that points are relative to, as in a render (fetchInputs): Source's at
 	// render scale 1, else the project's frame
 	GmicInputs frame;
@@ -1779,17 +1873,11 @@ InputsResult GMICEffect::fetchInputs(double time, SequenceData& sd, GmicInputs& 
 		sd.textValue[i] = _gd.param[i].text;
 		std::copy(_gd.param[i].defaultValue, _gd.param[i].defaultValue + 4, sd.floatValue[i]);
 	}
-	sd.time = time;
-	// Output Layer "Frame" counts frames from the start of Source (0 if none, or infinite)
-	{
-		const OFX::Clip* source = _inputs[0];
-		const std::optional<OfxRangeD> range = frameRangeOf(*source);
-		if (range && range->min <= range->max && std::fabs(range->min) < 1e9) {
-			sd.frameRangeStart = range->min;
-		}
-	}
+	// (a sequence generator's inputs at its Input Frame)
+	setFrameTimes(sd, time);
+	const double runT = sd.time;
 
-	const LayerTimes layerTimes = layerTimesAt(time);
+	const LayerTimes layerTimes = layerTimesAt(runT);
 	const int nofInputs = std::min((int)_inputs.size(), kMaxLayers);
 	in.images.clear();
 	in.images.resize((size_t)nofInputs);
@@ -1802,7 +1890,7 @@ InputsResult GMICEffect::fetchInputs(double time, SequenceData& sd, GmicInputs& 
 		const int c = layerTimes.clipIndex(i);
 		OFX::Clip* clip = _inputs[c];
 		const std::string& clipName = inputName(c);
-		const double inTime = inputTime(layerTimes, i, time);
+		const double inTime = inputTime(layerTimes, i, runT);
 		sd.inputConnected[i] = false;
 		const bool connected = clip->isConnected();
 		if (connected) {
@@ -1912,7 +2000,7 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 		failUnlessAborted();
 		return;
 	}
-	fetchParamValues(sd, inputs.firstRect, inputs.firstPAR, time, args.renderScale);
+	fetchParamValues(sd, inputs.firstRect, inputs.firstPAR, sd.time, args.renderScale);
 
 	World& out = sd.outWorld;
 	out.origin_x = dstRect.x1;
@@ -2143,8 +2231,8 @@ void GMICPluginFactory::describe(OFX::ImageEffectDescriptor& desc)
 	props.propSetString(kOfxImageEffectPropClipPreferencesSlaveParam, kAnimateSeedParam, 0);
 	props.propSetString(kOfxImageEffectPropClipPreferencesSlaveParam, kOutputLayerParam, 1);
 
-	if (hasLayerTimes(gd)) {
-		// layer times: inputs at other frames (getFramesNeeded)
+	if (hasLayerTimes(gd) || pluginIsSequence(gd)) {
+		// layer times, and a sequence generator's Input Frame: inputs at other frames (getFramesNeeded)
 		desc.setTemporalClipAccess(true);
 	}
 
@@ -2360,8 +2448,9 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 			}
 			clip->addSupportedComponent(OFX::ePixelComponentRGBA);
 			clip->setSupportsTiles(false);
-			if (layerTimes) {
-				// layer times: frames other than the render time (see getFramesNeeded)
+			if (layerTimes || pluginIsSequence(gd)) {
+				// layer times, a sequence generator's Input Frame: frames other than the render time
+				// (see getFramesNeeded)
 				clip->setTemporalClipAccess(true);
 			}
 			previous = nullptr; // (a clip has no layout hint)

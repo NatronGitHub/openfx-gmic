@@ -60,6 +60,10 @@ constexpr const char* kFaveParam = "Fave";
 constexpr const char* kFaveNone = "-";
 constexpr int kResizeModeFixed = 0;
 constexpr int kResizeModeDynamic = 1;
+// Sequence generators (issue #255, EffectData::sequence): the frame that the filter runs at, and
+// where its results start as frames, from that frame (not animated, see pluginSetup)
+constexpr const char* kInputFrameParam = "Input Frame";
+constexpr const char* kOutputOffsetParam = "Output Offset";
 
 // The number of plug-ins, one per G'MIC filter (the filters are loaded on first use).
 int getNofPlugins();
@@ -107,6 +111,15 @@ void showRenderWarning(OFX::ImageEffect& effect, const std::string& filterName, 
 // About pages: EffectData::command is empty.) Its effect is then the identity (isIdentity), and
 // render copies Source without calling pluginProcess.
 bool pluginPassesSourceThrough(const gmic_ofx::GlobalData& globalData);
+
+// Is the plug-in a sequence generator (issue #255)? A filter of G'MIC's Sequences folders, which
+// makes an animation from one image: the plug-in has the Input Frame and Output Offset parameters,
+// and the OFX glue runs the filter at the Input Frame whatever the render time (Source, the
+// layers and the parameters at that frame: SequenceData::time), and gives SequenceData::frameTime
+// the render time and SequenceData::frameRangeStart the first frame of the sequence. With Output
+// Layer "Frame", their default, frame t is then result [t - frameRangeStart], transparent black
+// outside the results (see pluginProcess).
+bool pluginIsSequence(const gmic_ofx::GlobalData& globalData);
 
 // Does the filter accept render scales? Yes if its preview factor ends with "+"
 // (EffectData::PreviewFactor::Accurate): its author says that its preview is right at any zoom.
@@ -239,5 +252,16 @@ bool pluginKeepsResultSize();
 // timed out (not one that left the cache), the render that finds a result of another size keeps its
 // geometry as the prediction, for the next queries (issue #228).
 std::optional<ResultGeometry> pluginResultGeometry(const gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData);
+
+// A sequence generator with Output Layer "Frame" (issue #255): the number of results, i.e. frames,
+// that a render with sequenceData's values and input sizes gives, for the time domain, which OFX
+// needs before the render. It depends on the parameters (e.g. Frames, Inter-Frames) and maybe on
+// the number of inputs, not on their pixels: one run of the filter, as the render runs it, on
+// gradient probes of the inputs at the size of the first small probe of pluginResultGeometry,
+// kept for its command line and input sizes (with the probes), so that it runs again only when
+// they change; within the node's Size Prediction Limit. Empty for the other plug-ins or Output
+// Layers, if there is no Source, or if the run failed, ran out of memory or time (logged) or
+// gave no result.
+std::optional<unsigned int> pluginSequenceLength(const gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData);
 
 #endif
