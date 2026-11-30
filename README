@@ -422,6 +422,9 @@ results are kept as those of Output Layer "Frame", within the same memory budget
 (OFX_GMIC_FRAME_CACHE_MB), so that the other frames don't run the filter again, also after a
 change of Output Offset; past the budget, the filter runs for each frame of the sequence. G'MIC
 has no way to say that a filter can make one frame alone, so the plug-in always runs it whole.
+The frames before the sequence, and after it once its length has been measured (in the general
+context), don't run the filter, its size prediction or its inputs (issue #293): the host needn't
+render the inputs for them.
 
 Inputs at other frames (issue #292): the sequence generators read Source at their Input Frame, and
 the layer time offsets of the multi-layer filters read a layer at the frame rendered plus its

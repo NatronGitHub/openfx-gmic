@@ -280,7 +280,10 @@ std::optional<ResultGeometry> pluginResultGeometry(const gmic_ofx::SequenceData&
 // kept for its command line and input sizes (with the probes), so that it runs again only when
 // they change; within the node's Size Prediction Limit. Empty for the other plug-ins or Output
 // Layers, if there is no Source, or if the run failed, ran out of memory or time (logged) or
-// gave no result.
-std::optional<unsigned int> pluginSequenceLength(const gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData);
+// gave no result. With LengthRun::LookUp, the filter doesn't run: the length kept by a run with
+// these values, empty if there was none (issue #293).
+enum class LengthRun { Measure, LookUp };
+std::optional<unsigned int> pluginSequenceLength(const gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData,
+	LengthRun lengthRun);
 
 #endif

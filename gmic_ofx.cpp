@@ -366,6 +366,16 @@ void copyImage(const OFX::Image& src, OFX::Image& dst)
 	else copyImage<float, float>(src, dst);
 }
 
+// dst, an 8-bit or float RGBA image (checkImageFormat), all transparent black
+void clearImage(OFX::Image& dst)
+{
+	const OfxRectI& b = dst.getBounds();
+	const size_t bytes = (size_t)std::max(0, b.x2 - b.x1) * 4 * (dst.getPixelDepth() == OFX::eBitDepthUByte ? 1 : sizeof(float));
+	for (int y = b.y1; y < b.y2; ++y) {
+		memset(dst.getPixelAddress(b.x1, y), 0, bytes);
+	}
+}
+
 // the planar buffer src (the bounds' size of dst), multiplied by factor, to the interleaved RGBA
 // image dst, of Pixels
 template <class Pixel>
@@ -604,7 +614,8 @@ private:
 	double inputTime(const LayerTimes& lt, int i, double t) const;
 	double runTime(double t) const;
 	void setFrameTimes(SequenceData& sd, double t) const;
-	std::optional<unsigned int> sequenceLength() const;
+	std::optional<unsigned int> sequenceLength(LengthRun lengthRun) const;
+	bool outsideSequence(double t) const;
 	struct PredictionValues;
 	PredictionValues predictionValues(const OfxRectD& sourceRod, double time, const OfxPointD& renderScale) const;
 	// the layer input clips' parameter names, in order (the first one is Source)
@@ -966,8 +977,9 @@ bool GMICEffect::getRegionOfDefinition(const OFX::RegionOfDefinitionArguments& a
 	rod = *sourceRod;
 	// (a host without multi-resolution keeps the output at Source's size: no probe, see
 	// pluginKeepsResultSize)
+	// (a sequence generator's frame outside its sequence, transparent black: no probe either)
 	if (pluginKeepsResultSize() && !pluginPassesSourceThrough(_gd) && source->isConnected() && !isEmpty(*sourceRod) &&
-		_resizeMode->getValueAtTime(t) == kResizeModeDynamic) {
+		_resizeMode->getValueAtTime(t) == kResizeModeDynamic && !outsideSequence(args.time)) {
 		try {
 			if (const std::optional<OfxRectD> result = resultRoD(*sourceRod, args.time, args.renderScale)) {
 				rod = *result;
@@ -1087,10 +1099,15 @@ void GMICEffect::getRegionsOfInterest(const OFX::RegionsOfInterestArguments& arg
 	// the part under the render window (the default), which gave a cropped input when the viewer
 	// shows part of the image (issue #2)
 	// With layer times, the region of definition of each frame fetched (see render): the union of
-	// them for Source, whose frames may also be layers. A sequence generator's at its Input Frame.
+	// them for Source, whose frames may also be layers. A sequence generator's at its Input Frame,
+	// and none outside its sequence (outsideSequence: the render fetches no input).
+	const int n = std::min((int)_inputs.size(), kMaxLayers);
+	if (outsideSequence(args.time)) {
+		for (int c = 0; c < n; ++c) rois.setRegionOfInterest(*_inputs[c], OfxRectD{ 0., 0., 0., 0. });
+		return;
+	}
 	const double runT = runTime(args.time);
 	const LayerTimes lt = layerTimesAt(runT);
-	const int n = std::min((int)_inputs.size(), kMaxLayers);
 	std::vector<std::optional<OfxRectD>> roi((size_t)n);
 	for (int i = 0; i < n; ++i) {
 		const int c = lt.clipIndex(i);
@@ -1160,7 +1177,7 @@ bool GMICEffect::getTimeDomain(OfxRangeD& range)
 	if (_inputFrame && _outputLayer->getValue() == kOutputLayerFrame) {
 		std::optional<unsigned int> n;
 		try {
-			n = sequenceLength();
+			n = sequenceLength(LengthRun::Measure);
 		} catch (const std::exception& e) { // (a host query that failed: Source's range)
 			gmicLog("G'MIC: %s: the sequence's length could not be measured (%s): the frame range is Source's\n",
 			        _gd.pluginInfo.name.c_str(), e.what());
@@ -1179,15 +1196,39 @@ bool GMICEffect::getTimeDomain(OfxRangeD& range)
 }
 
 // A sequence generator's number of frames with its current values (pluginSequenceLength), at its
-// Input Frame and full scale; empty if it isn't known (no Source, or the run failed)
-std::optional<unsigned int> GMICEffect::sequenceLength() const
+// Input Frame and full scale; empty if it isn't known (no Source, or the run failed). Measure runs
+// the filter if it hasn't run yet with these values; LookUp only gives the length measured.
+std::optional<unsigned int> GMICEffect::sequenceLength(LengthRun lengthRun) const
 {
 	const double t = (double)_inputFrame->getValue();
 	OFX::Clip* source = _inputs[0];
 	if (!source->isConnected()) return std::nullopt;
 	const std::optional<OfxRectD> sourceRod = hostQuery([&] { return source->getRegionOfDefinition(t); });
 	if (!sourceRod || isEmpty(*sourceRod)) return std::nullopt;
-	return pluginSequenceLength(predictionValues(*sourceRod, t, OfxPointD{ 1., 1. }).values, _gd);
+	return pluginSequenceLength(predictionValues(*sourceRod, t, OfxPointD{ 1., 1. }).values, _gd, lengthRun);
+}
+
+// Is frame t outside a sequence generator's sequence (issue #293), where its output is transparent
+// black (Output Layer "Frame")? Before its first frame, Input Frame + Output Offset, or past its
+// end once its length is known (sequenceLength, measured by getTimeDomain, not here). There the
+// region of definition is Source's without a prediction, the regions of interest are empty, and
+// the render fetches no input. (The frames needed stay those of the sequence, at the Input Frame,
+// which the host already has: kOfxImageEffectActionGetFramesNeeded can't say "none", since "the
+// default frame range is simply the single frame" of the render time, and "all the frame ranges
+// in the outArgs property set must initialised to this value before the action is called".)
+bool GMICEffect::outsideSequence(double t) const
+{
+	if (!_inputFrame || _outputLayer->getValue() != kOutputLayerFrame) return false;
+	const double start = (double)_inputFrame->getValue() + (double)_outputOffset->getValue();
+	// (the frame of the sequence, rounded as pluginProcess rounds it)
+	const double k = std::floor(t - start + 0.5);
+	if (k < 0.) return true;
+	try {
+		const std::optional<unsigned int> n = sequenceLength(LengthRun::LookUp);
+		return n && k >= (double)*n;
+	} catch (const std::exception&) { // (a host query that failed: maybe inside)
+		return false;
+	}
 }
 
 // Premultiplication (issue #43). G'MIC filters work on straight (unpremultiplied) colours: premultiplied
@@ -2023,6 +2064,13 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 				_gd.pluginInfo.name.c_str(), time, kNoTemporalAccessSequenceError);
 		}
 		OFX::throwSuiteStatusException(kOfxStatFailed);
+	}
+	// a sequence generator's frame outside its sequence (issue #293): transparent black, without
+	// its inputs
+	if (outsideSequence(time)) {
+		clearImage(*outputImg);
+		clearPersistentMessage();
+		return;
 	}
 	const OfxRectI dstRect = outputImg->getBounds();
 	const float scale = kGmicValueScale;
