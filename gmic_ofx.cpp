@@ -2362,7 +2362,16 @@ void showRenderError(OFX::ImageEffect& effect, const std::string& msg, const std
 	}
 }
 
-void showRenderWarning(OFX::ImageEffect& effect, const std::string& msg)
+void showRenderWarning(OFX::ImageEffect& effect, const std::string& filterName, double time, const std::string& msg)
 {
-	effect.setPersistentMessage(OFX::Message::eMessageWarning, "", msg);
+	// (the Support library checks that the host has the message suites; OFX 1.1 hosts lack
+	// persistent messages, and a host may refuse them)
+	if (effect.setPersistentMessage(OFX::Message::eMessageWarning, "", msg) == OFX::Message::eMessageReplyFailed) {
+		// one log line per line of the warning, each with the filter's name and the frame
+		std::istringstream lines(msg);
+		for (std::string line; std::getline(lines, line);) {
+			gmicLog("openfx-gmic: %s: at frame %g: warning (the host shows no persistent message): %s\n",
+				filterName.c_str(), time, line.c_str());
+		}
+	}
 }
