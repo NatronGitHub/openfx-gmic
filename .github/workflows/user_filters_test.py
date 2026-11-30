@@ -350,10 +350,21 @@ LAYER_CASES = [
 # input ends the stack; with Layers from Source, every layer is Source.
 STACK_PLUGIN = 'eu.gmic.UserFileLayerStack'
 STACK_LAYERS = 15
+# the same filter with input mode "+" (Active and below): the filters with layer inputs that keep 4
+PAIR_PLUGIN = 'eu.gmic.UserFileLayerPair'
+PAIR_LAYERS = 4
 
 
 def stack_inputs(unconnected=(), layers=STACK_LAYERS):
-    """hostDemo's inputs of STACK_PLUGIN: Source black, Layer -k red k/16, or none if k is in unconnected."""
+    """hostDemo's inputs of STACK_PLUGIN or PAIR_PLUGIN.
+
+    Args:
+        unconnected: the layer inputs k that get none.
+        layers: the number of layer inputs of the plug-in.
+
+    Returns:
+        The -i arguments: Source black, Layer -1 to Layer -layers red k/16 (or none).
+    """
     args = ['-i', 'Source=solid:0,0,0,1']
     for k in range(1, layers + 1):
         spec = 'none' if k in unconnected else 'solid:%g,0,0,1' % (k / 16.0)
@@ -361,9 +372,6 @@ def stack_inputs(unconnected=(), layers=STACK_LAYERS):
     return args
 
 
-# its 4 layer inputs (input mode "+", Active and below: the filters with layer inputs that keep 4)
-PAIR_PLUGIN = 'eu.gmic.UserFileLayerPair'
-PAIR_LAYERS = 4
 STACK_CASES = [
     ('all %d layer inputs' % STACK_LAYERS, stack_inputs(), (1.0, 1.0, 0.0)),
     ('Layer -9 unconnected', stack_inputs(unconnected=(9,)), (9 / 16.0, 1.0, 0.0)),
