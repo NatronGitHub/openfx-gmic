@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Render the G'MIC plug-ins with openfx's hostDemo, as a load-and-render test.
 
-Each plug-in is rendered at frame 0 (a sequence generator, #255: at its default Input Frame, the
-first frame of its sequence, which must not be transparent black) with its default parameters, on a small fixed test input
+Each plug-in is rendered at frame 0 with its default parameters, on a small fixed test input
 (160x120 float RGB with gradients, stripes and a rectangle: every input clip, the extra layers
 included, gets the same image), in its own directory, which keeps the host's output (hostDemo.log),
 with a timeout. The test fails on any load, describe, instance or render error, and on a missing
@@ -32,6 +31,11 @@ list's "#previewFirst<tab><id>" lines, from the plug-in's log), the multi-layer 
 sequence generators (its "#sequence<tab><id><tab><Input Frame>" lines), and every 30th plug-in
 (sorted by id). A render whose preview command, run first, failed, or whose preview
 status didn't have one value per parameter (the plug-in's log says so), is a failure.
+A sequence generator (#255) is rendered at its default Input Frame, the first frame of its
+sequence, which must not be transparent black, also in the general context: there the time domain
+must start at that frame and have at least one frame (#294), its last frame must not be
+transparent black, and the frame after it must be, with no region of interest (#293; a third
+hostDemo run renders these two).
 --only renders just the given plug-ins, also those in SKIP (e.g. the ones that download data),
 and fails unless they all render. --host-arg passes an extra argument to hostDemo (repeatable),
 e.g. --host-arg=--ofx14 (an OFX 1.4-only host).
@@ -159,6 +163,8 @@ PREVIEW_FIRST_FAILED = 'run before the main command, failed'
 STATUS_MISMATCH = "the preview's status has"
 EVERY = 30
 ID_PREFIX = 'eu.gmic.'
+# the context of the sequence generators' renders (#294: the only one with a time domain)
+GENERAL_CONTEXT = 'OfxImageEffectContextGeneral'
 
 
 # a PFM file's header (read_pfm): its type, width, height and scale
@@ -264,12 +270,20 @@ def fft_plugins(stdlib_header):
     return ids
 
 
-def _is_transparent_black(report):
-    """Is every output of a render report (hostDemo --report) transparent black?"""
-    for r in (report or {}).get('renders') or []:
-        if any(v for v in ((r.get('output') or {}).get('max') or [])):
-            return False
-    return True
+def _is_transparent_black(report, at=None):
+    """Is every output of a render report (hostDemo --report) transparent black?
+
+    Args:
+        report: the parsed report.json.
+        at: only the renders at this time, if given.
+
+    Returns:
+        True or False; None if at is given and no render is at that time.
+    """
+    renders = [r for r in (report or {}).get('renders') or [] if at is None or r.get('time') == at]
+    if at is not None and not renders:
+        return None
+    return not any(any(v for v in ((r.get('output') or {}).get('max') or [])) for r in renders)
 
 
 def _progress_problem(report):
@@ -438,6 +452,74 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
     return RenderResult(pid, rc, problem, nan, seconds, errors, log, updates, timed_out, report)
 
 
+def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host_threads=False):
+    """Renders a sequence generator (#255) at its first frame, and checks its frame range (#294).
+
+    The first frame of the sequence must not be transparent black, in the plug-in's listed
+    context and in the general context; there the time domain must start at that frame and have
+    at least one frame, its last frame must not be transparent black, and the frame after it must
+    be, with an empty region of interest on every input (#293). Three hostDemo runs (each runs the
+    filter once): the first frame in each context, then the last frame and the next one. Only the
+    last run's files stay in the plug-in's directory (render() empties it).
+
+    Args:
+        host: the path of hostDemo.
+        host_args: more hostDemo arguments.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory (see render()).
+        timeout: the timeout of each run, in seconds.
+        plugin: (id, context, input clips), as in the plug-in list.
+        first: the first frame of its sequence (its "#sequence" line's default Input Frame).
+        host_threads: as in render().
+
+    Returns:
+        A RenderResult: the last run's, with the checks' problem, if any, and the NaN values,
+        progress updates, time, error lines and log of all the runs.
+    """
+    pid, _, clips = plugin
+    general = (pid, GENERAL_CONTEXT, clips)
+    runs = []
+
+    def result(problem):
+        return runs[-1]._replace(problem=problem, nan=sum(r.nan for r in runs),
+                                 updates=sum(r.updates for r in runs),
+                                 seconds=sum(r.seconds for r in runs),
+                                 errors=[e for r in runs for e in r.errors][:3],
+                                 log='\n'.join(r.log for r in runs))
+
+    for p in (plugin, general):
+        runs.append(render(host, host_args, plugins, work, timeout, p, host_threads=host_threads, frame=first))
+        if runs[-1].problem:
+            return result('%s context: %s' % (p[1], runs[-1].problem))
+        if _is_transparent_black(runs[-1].report):
+            return result('%s context: the first frame of its sequence (frame %s) is transparent black'
+                          % (p[1], first))
+    domain = (runs[-1].report.get('timeDomain') or {}).get('range')
+    if not domain or domain[0] != float(first) or domain[1] < domain[0]:
+        return result('time domain %s, expected from frame %s, with at least one frame' % (domain, first))
+    last = domain[1]
+    runs.append(render(host, host_args, plugins, work, timeout, general, host_threads=host_threads,
+                       frame='%g,%g' % (last, last + 1)))
+    end = runs[-1]
+    if end.problem:
+        return result('frames %g and %g: %s' % (last, last + 1, end.problem))
+    black_last = _is_transparent_black(end.report, last)
+    black_after = _is_transparent_black(end.report, last + 1)
+    after = [r for r in end.report.get('renders') or [] if r.get('time') == last + 1]
+    rois = [roi for r in after for roi in (((r.get('regionsOfInterest') or {}).get('clips') or {}).values())]
+    if black_last is None or black_after is None:
+        problem = 'no render at frame %g or %g' % (last, last + 1)
+    elif black_last:
+        problem = 'the last frame of its sequence (frame %g, time domain %s) is transparent black' % (last, domain)
+    elif not black_after:
+        problem = 'frame %g, after its sequence (time domain %s), is not transparent black' % (last + 1, domain)
+    elif not rois or any(len(roi) == 4 and roi[2] > roi[0] and roi[3] > roi[1] for roi in rois):
+        problem = 'frame %g, after its sequence (time domain %s), has a region of interest (#293)' % (last + 1, domain)
+    else:
+        problem = None
+    return result(problem)
+
+
 def main():
     """Runs the test (see the module docstring).
 
@@ -528,8 +610,11 @@ def main():
     progressed = 0  # plug-ins that updated the host's progress
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:
         def run(plugin):
-            return render(host, args.host_arg, plugins_dir, work, TIMEOUT.get(plugin[0], args.timeout), plugin,
-                          host_threads=args.host_threads, frame=sequence_frame.get(plugin[0], '0'))
+            timeout = TIMEOUT.get(plugin[0], args.timeout)
+            if plugin[0] in sequence_frame:
+                return render_sequence(host, args.host_arg, plugins_dir, work, timeout, plugin,
+                                       sequence_frame[plugin[0]], host_threads=args.host_threads)
+            return render(host, args.host_arg, plugins_dir, work, timeout, plugin, host_threads=args.host_threads)
 
         for result in ex.map(run, todo):
             pid, problem = result.pid, result.problem
@@ -537,8 +622,6 @@ def main():
             if len(times) % 25 == 0:
                 print('... %d/%d (%.0fs)' % (len(times), len(todo), time.time() - start))
                 sys.stdout.flush()
-            if not problem and pid in sequence_frame and _is_transparent_black(result.report):
-                problem = 'the first frame of its sequence (frame %s) is transparent black' % sequence_frame[pid]
             if problem and pid in EXPECTED_FAIL:
                 expected, reason = EXPECTED_FAIL[pid]
                 # only an error exit with the documented G'MIC error: not a crash or a timeout
