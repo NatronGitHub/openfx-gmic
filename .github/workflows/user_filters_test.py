@@ -559,7 +559,7 @@ GMIC_PATH_EXPECTED = {
 SEQUENCE_PLUGIN = 'eu.gmic.UserFileSequence'
 SEQUENCE_RUN = 'openfx_test_sequence_run'
 SEQUENCE_ARGS = ['-s', 'Log Verbosity=1']
-GENERAL_CONTEXT = 'OfxImageEffectContextGeneral'
+GENERAL_CONTEXT = render_plugins.GENERAL_CONTEXT
 TRANSPARENT_BLACK = (0.0, 0.0, 0.0, 0.0)
 # (#292) the plug-in's override of the host's temporal clip access: as on a host without it (see
 # check_no_temporal_access); the start of the plug-in's error and warning there (a sequence
