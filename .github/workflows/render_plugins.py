@@ -98,11 +98,11 @@ EXPECTED_FAIL = {
                           "plug-in (hosts that connect Source at creation): point defaults outside the input"),
     # no file by default: its Filename (filein()) is empty
     'eu.gmic.ImportData': ("Unknown filename", "imports a file chosen by the user, none by default"),
-    # filters for 1 or 2 layers, which get the 4 extra layers that this test connects
+    # filters for 1 or 2 layers, which get the 15 layer inputs that this test connects
     'eu.gmic.Softlight': ("softlight: Select 1-2 images",
-                          "test: afre_softlight takes 1 or 2 images, and gets the 5 connected layers"),
+                          "test: afre_softlight takes 1 or 2 images, and gets the 16 connected inputs"),
     'eu.gmic.DOFManipulation': ("This option is available for single layer only",
-                                "test: its default input mode needs a single layer, and gets the 5 connected layers"),
+                                "test: its default input mode needs a single layer, and gets the 16 connected inputs"),
 }
 # Plug-ins whose output has NaN values with their default parameters, as seen with G'MIC 4.0.8 in
 # the full Linux run (--subset all): what is known. The counts are the same in every run (6 runs

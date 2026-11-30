@@ -22,6 +22,9 @@ OFX_GMIC_TEST_STATUS_VISIBILITY=1 (as on Natron), the secret and enabled flags t
 User File Status Keep gives the empty value "{}" for every parameter but one, which must keep its
 value whatever its type, also with a visibility ("{}_0", "{}_1", #231), after edits and in a
 render, which runs its preview command first.
+User File Layer Stack gets Source and its 15 layer inputs (#187), each a solid color: its output
+shows how many images it got, and whether they came in order; with Layer -9 unconnected, it gets
+the first 9 only.
 The file also defines a command that the plug-in hot-fixes, which must be kept, with a note. Its
 User File Cpus filter fills its output with G'MIC's $_cpus, rendered without OMP_NUM_THREADS so
 that the plug-in sets it (#188): the value, printed, must be the number of CPUs (hostDemo runs one
@@ -339,6 +342,17 @@ LAYERS_PLUGIN = 'eu.gmic.UserFileLayers'
 LAYER_CASES = [
     ('Layer 0', ['-s', 'Output Layer=1'], (1.0, 0.0, 0.0)),
     ('Layer -1', ['-s', 'Output Layer=2'], (0.0, 0.0, 1.0)),
+]
+# (#187) the filter that counts its layers, with Source and Layer -1 to Layer -15 (all of them)
+# connected, Layer -k to a solid red k/16: (case, the inputs, the RGB value of its output): red, the
+# number of images over 16; green, 1 if they came in order. An unconnected input ends the stack.
+STACK_PLUGIN = 'eu.gmic.UserFileLayerStack'
+STACK_LAYERS = 15
+STACK_INPUTS = (['-i', 'Source=solid:0,0,0,1'] +
+                [a for k in range(1, STACK_LAYERS + 1) for a in ('-i', 'Layer -%d=solid:%g,0,0,1' % (k, k / 16.0))])
+STACK_CASES = [
+    ('all %d layer inputs' % STACK_LAYERS, STACK_INPUTS, (1.0, 1.0, 0.0)),
+    ('Layer -9 unconnected', STACK_INPUTS + ['-i', 'Layer -9=none'], (9 / 16.0, 1.0, 0.0)),
 ]
 # (#260) results that G'MIC can't merge: Merged gives Layer 0 (green), with this warning on the node
 MERGE_FAILS_PLUGIN = 'eu.gmic.UserFileMergeFails'
@@ -1368,11 +1382,12 @@ def check_status(host, plugins, work):
 
 
 def check_layers(host, plugins, work):
-    """Renders LAYERS_PLUGIN with each Output Layer of LAYER_CASES, and MERGE_FAILS_PLUGIN.
+    """Renders LAYERS_PLUGIN with each Output Layer of LAYER_CASES, MERGE_FAILS_PLUGIN, and STACK_PLUGIN.
 
     MERGE_FAILS_PLUGIN, whose results G'MIC can't merge, must output Layer 0 with a warning: on
     hostDemo, on the node, without the log line of a warning that the host didn't show; on
     hostDemo --ofx11, which refuses persistent messages, in that log line (#274).
+    STACK_PLUGIN must get its layer inputs in order, up to the first unconnected one (STACK_CASES).
 
     Args:
         host: the path of hostDemo.
@@ -1408,7 +1423,13 @@ def check_layers(host, plugins, work):
         problems.append('%s: no log line with %r and %r' % (name, UNSHOWN_WARNING, MERGE_FAILED_WARNING))
     if not problems:
         print('Output Layer (#207, #260, #274): %d cases checked' % (len(LAYER_CASES) + 2))
-    return problems
+    stack_problems = []
+    for name, args, output in STACK_CASES:
+        found, _, _ = render_report(host, plugins, work, STACK_PLUGIN, args, output, clips=())
+        stack_problems += ['%s, %s: %s' % (STACK_PLUGIN, name, p) for p in found]
+    if not stack_problems:
+        print('layer inputs (#187): %d cases checked' % len(STACK_CASES))
+    return problems + stack_problems
 
 
 def check_cpus(host, plugins, work):

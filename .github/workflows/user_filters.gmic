@@ -367,6 +367,15 @@ fx_userfile_pos_names :
 fx_userfile_layers :
   fill_color 0,0,255,255 +fill_color 255,0,0,255 rv nm[0] "name(Red),mode(normal),opacity(50)"
 
+# the layer inputs (#187): a filter for several layers (input mode "*"), whose output is the number
+# of images it gets over 16 (red), and 255 (green) if image [k] has the red value 255*k/16 (the test
+# gives Layer -k k/16, and Source 0), else 0: every layer input is there, in order
+#@gui User File Layer Stack : fx_userfile_layer_stack, fx_userfile_layer_stack : *
+fx_userfile_layer_stack :
+  n=$! ok=1
+  repeat $n if abs(i(#$>,0,0,0,0)-255*$>/16)>0.5 ok=0 fi done
+  k[0] fill_color {255*$n/16},{255*$ok},0,255
+
 # two results that G'MIC's gui_merge_layers can't merge (#260): [1] has 5 channels. Output Layer
 # Merged gives Layer 0, green, with a warning on the node
 #@gui User File Merge Fails : fx_userfile_merge_fails, fx_userfile_merge_fails
