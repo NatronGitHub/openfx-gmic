@@ -60,6 +60,12 @@ limit, which the plug-in logs: OFX_GMIC_FRAME_CACHE_MB=0, and 1 MB on a 1920x108
 only the render at full size is over it) as when it keeps them all (#253, #267). Pos Names'
 results have names with odd pos() (blanks, signs, separators, bounds, a missing ')', past 255
 characters): G'MIC, which reads them over the limit, must read them as the plug-in does.
+User File Sequence, in a Sequences folder, is a sequence generator (#255), rendered over several
+frames in one hostDemo run, in the general context: the time domain must be its sequence (Input
+Frame + Output Offset, for its Frames results), every render must need Source at the Input Frame
+only, and output frame k of the sequence, transparent black before and after it; the filter must
+run on the input once (the other frames come from the kept results), or, with its results not
+kept (OFX_GMIC_FRAME_CACHE_MB=0), once per frame from the start of the sequence on.
 User File Slow is slower than the plug-in's 10 s prediction budget: rendered at frames 0 and 1,
 its prediction must time out once, the second query must not try again, and both outputs have Source's size (about 35 s).
 User File Probe Fails fails on the plug-in's probes, User File Probe Slow is slow (11 s) only on
@@ -538,6 +544,40 @@ GMIC_PATH_EXPECTED = {
     'eu.gmic.UserGmicPathFile': (0.0, 0.0, 1.0),
     'eu.gmic.UserGmicPathSource': (0.0, 1.0, 0.0),
 }
+
+# (#255) a sequence generator, rendered in the general context (the time domain) at Log Verbosity
+# Level 1, so that its runs on the test's input echo SEQUENCE_RUN; frame k of its sequence is
+# SEQUENCE_COLOR(k)
+SEQUENCE_PLUGIN = 'eu.gmic.UserFileSequence'
+SEQUENCE_RUN = 'openfx_test_sequence_run'
+SEQUENCE_ARGS = ['-s', 'Log Verbosity=1']
+GENERAL_CONTEXT = 'OfxImageEffectContextGeneral'
+TRANSPARENT_BLACK = (0.0, 0.0, 0.0, 0.0)
+
+
+def sequence_color(k):
+    """The RGBA value of frame k of SEQUENCE_PLUGIN's sequence (user_filters.gmic)."""
+    return (50 * (k + 1) / 255.0, 0.0, 1.0, 1.0)
+
+
+# (each case: its name, hostDemo arguments, the frames rendered, the render's environment
+# variables, the Input Frame, the time domain, the sequence frame of each frame rendered (None:
+# outside the sequence, transparent black), and whether the results are kept: then one render
+# runs the filter for the whole sequence; else (OVER_LIMIT) every render from the start of the
+# sequence on does, also after its end (hostDemo renders two views of each frame), and none before)
+SequenceCase = collections.namedtuple(
+    'SequenceCase', 'name args frames env input_frame time_domain sequence_frames kept')
+SEQUENCE_CASES = [
+    SequenceCase('defaults (Input Frame 1, Output Offset 0)', [], [0, 1, 2, 3, 4], None, 1, [1, 3],
+                 [None, 0, 1, 2, None], True),
+    SequenceCase('Input Frame 2, Output Offset 3', ['-s', 'Input Frame=2', '-s', 'Output Offset=3'],
+                 [4, 5, 6, 7, 8], None, 2, [5, 7], [None, 0, 1, 2, None], True),
+    SequenceCase('2 frames, Input Frame 5, Output Offset -5',
+                 ['-s', 'Frames=2', '-s', 'Input Frame=5', '-s', 'Output Offset=-5'], [0, 1, 2],
+                 None, 5, [0, 1], [0, 1, None], True),
+    SequenceCase('results not kept', ['-s', 'Input Frame=2', '-s', 'Output Offset=3'],
+                 [4, 5, 6, 7, 8], OVER_LIMIT, 2, [5, 7], [None, 0, 1, 2, None], False),
+]
 
 STATUS_EDIT = 'eu.gmic.UserFileStatusEdit'
 STATUS_DOWN = 'eu.gmic.UserFileStatusDown'
@@ -1485,6 +1525,96 @@ def check_layers(host, plugins, work):
     return problems + stack_problems
 
 
+def check_render_color(render, expected):
+    """Checks that every pixel of a render's output has the expected RGBA value.
+
+    Args:
+        render: a render of a parsed report.json (hostDemo --report).
+        expected: the RGBA value of every output pixel.
+
+    Returns:
+        A list of problems, empty if the output is right.
+    """
+    output = render.get('output') or {}
+    lows, highs = output.get('min') or [], output.get('max') or []
+    if len(lows) < len(expected) or len(highs) < len(expected):
+        return ['%d channels in the output (%s), expected %d'
+                % (min(len(lows), len(highs)), output.get('comps'), len(expected))]
+    return ['channel %d is in [%g, %g], expected %g' % (c, lows[c], highs[c], value)
+            for c, value in enumerate(expected)
+            if abs(lows[c] - value) > TOLERANCE or abs(highs[c] - value) > TOLERANCE]
+
+
+def check_sequence(host, plugins, work):
+    """Renders SEQUENCE_PLUGIN, a sequence generator, with each case of SEQUENCE_CASES (#255).
+
+    Each case must give the time domain of its sequence, from Input Frame + Output Offset for as
+    many frames as the filter has results, fetch Source at the Input Frame only, output the
+    sequence's frames and transparent black outside them, and run the filter on the input in one
+    render (the others take their frames from the kept results), or if the results are not kept,
+    in every render from the start of the sequence on.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if every case gave its frames.
+    """
+    problems = []
+    for case in SEQUENCE_CASES:
+        result = render_plugins.render(host, SEQUENCE_ARGS + case.args, plugins, work, TIMEOUT,
+                                       (SEQUENCE_PLUGIN, GENERAL_CONTEXT, ['Source']),
+                                       frame=','.join(str(f) for f in case.frames),
+                                       extra_env=case.env, expected_log=(FRAME_SELECTED_NOTE,))
+        found = []
+        if result.problem:
+            found.append('%s %s' % (result.problem, ' '.join(result.errors)))
+        else:
+            report = result.report
+            time_domain = (report.get('timeDomain') or {}).get('range')
+            if time_domain != case.time_domain:
+                found.append('time domain %s, expected %s' % (time_domain, case.time_domain))
+            renders = report.get('renders') or []
+            for frame, k in zip(case.frames, case.sequence_frames):
+                at_frame = [r for r in renders if r.get('time') == frame]
+                if not at_frame:
+                    found.append('frame %d: no render' % frame)
+                for render in at_frame:
+                    found += ['frame %d, view %s: %s' % (frame, render.get('view'), p)
+                              for p in check_sequence_render(render, case.input_frame, k)]
+            runs = result.log.count(SEQUENCE_RUN)
+            expected_runs = 1 if case.kept else sum(1 for r in renders
+                                                     if (r.get('time') or 0) >= case.time_domain[0])
+            if runs != expected_runs:
+                found.append('the filter ran on the input in %d renders, expected %d'
+                             % (runs, expected_runs))
+        problems += ['%s, %s: %s' % (SEQUENCE_PLUGIN, case.name, p) for p in found]
+    if not problems:
+        print('Sequence generators (#255): %d cases checked' % len(SEQUENCE_CASES))
+    return problems
+
+
+def check_sequence_render(render, input_frame, k):
+    """Checks a render of SEQUENCE_PLUGIN (see check_sequence).
+
+    Args:
+        render: a render of a parsed report.json (hostDemo --report).
+        input_frame: the Input Frame.
+        k: the frame of the sequence that it must output, None for transparent black.
+
+    Returns:
+        A list of problems, empty if the render is right.
+    """
+    problems = []
+    needed = ((render.get('framesNeeded') or {}).get('clips') or {}).get('Source')
+    if needed != [[input_frame, input_frame]]:
+        problems.append('Source needed at %s, expected at frame %d' % (needed, input_frame))
+    expected = TRANSPARENT_BLACK if k is None else sequence_color(k)
+    return problems + check_render_color(render, expected)
+
+
 def check_cpus(host, plugins, work):
     """Renders CPUS_PLUGIN without OMP_NUM_THREADS, and prints and checks G'MIC's $_cpus.
 
@@ -1827,6 +1957,7 @@ def run_test(host, plugins, stdlib, runs, work, name):
     problems += check_buttons(host, plugins, work)
     problems += check_status(host, plugins, work)
     problems += check_layers(host, plugins, work)
+    problems += check_sequence(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
         problems.append("no note that the file's own definition of 'star_tone' is kept")
     if name == USER_FILE:

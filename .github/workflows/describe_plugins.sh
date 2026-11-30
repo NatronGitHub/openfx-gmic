@@ -319,10 +319,17 @@ if [ -n "${PUSH_BUTTON_COUNT:-}" ] && [ "$push_buttons" != "$PUSH_BUTTON_COUNT" 
     status=1
 fi
 # PLUGIN_LIST=<file>: the plug-ins, their context and input clips, for render_plugins.py, then a
-# "#previewFirst<tab><id>" line for each plug-in that runs its preview command first
+# "#previewFirst<tab><id>" line for each plug-in that runs its preview command first, and a
+# "#sequence<tab><id><tab><frame>" line for each sequence generator (#255: its integer parameter
+# "Input Frame", gmic_plugin.h's kInputFrameParam, which the plug-in gives them; a user filter's own
+# integer parameter of that name would be listed too, the standard library has none), with that
+# parameter's default: the first frame of its sequence, since Output Offset defaults to 0
 if [ -n "${PLUGIN_LIST:-}" ]; then
     sed -n -e 's/^RENDERINFO //p' describe.log > "$PLUGIN_LIST"
     awk '{ printf "#previewFirst\t%s\n", $0 }' preview_first.txt >> "$PLUGIN_LIST"
+    tr -d '\r' < describe.log | awk -F '\t' '$1 ~ /^PARAM / && $2 == "Input Frame" && $3 == "OfxParamTypeInteger" {
+        frame = ""; for (i = 4; i <= NF; i++) if (index($i, "OfxParamPropDefault=") == 1) frame = substr($i, 21)
+        printf "#sequence\t%s\t%s\n", substr($1, 7), frame }' | LC_ALL=C sort -u >> "$PLUGIN_LIST"
 fi
 if [ $status != 0 ]; then
     echo "--- last lines of the host log:"

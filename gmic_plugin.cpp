@@ -260,6 +260,10 @@ static string layerInputName(int k)
 	return "Layer -" + std::to_string(k);
 }
 
+// for the sequence generators: the "Sequence" group (start and end), Input Frame and Output Offset
+static const int kNofSequenceParams = 2 + 2;
+static constexpr const char* kSequenceGroup = "Sequence"; // (the group of Input Frame and Output Offset)
+
 // Does the host support multi-resolution (kOfxImageEffectPropSupportsMultiResolution)? Without
 // it, the output keeps Source's size whatever the region of definition says: Resize Mode Fixed and
 // Dynamic then resize the result to Source's size, as before issue #175, and there is no probe.
@@ -930,7 +934,7 @@ PluginGlobalData loadPluginGlobalData()
 		// Leave out the few filters that do not fit (e.g. "Transfer Color [Reduced Colors]" in
 		// G'MIC 4.0.7, with several hundred parameters) instead of overflowing the table.
 		leaveOutFilters([](const EffectData& d) {
-			return (int)d.param.size() + kNofExtraParams + nofMultiLayerParams(d) > kMaxParams;
+			return (int)d.param.size() + kNofExtraParams + nofMultiLayerParams(d) + (d.sequence ? kNofSequenceParams : 0) > kMaxParams;
 		});
 		// The plug-ins that the user's list disables are not registered (OFX has no way to only hide
 		// them from the menus). The bundle's list enables every plug-in: it isn't read.
@@ -1028,15 +1032,24 @@ static string layerTimesNote(const EffectData& effectData)
 		"time offsets.";
 }
 
+// Help note on the sequence generators (issue #255)
+static string sequenceNote(const EffectData& effectData)
+{
+	if (!effectData.sequence) return string();
+	return "\n\nSequence: the filter runs once, on Source (and its layers) at Input Frame, with the parameters' "
+		"values at that frame, and its results are the frames of the output, from Input Frame + Output Offset "
+		"(Output Layer Frame). The output is transparent black outside them.";
+}
+
 // The plug-in's description: the filter's notes (with those of its note() parameters), the notes
-// on Ignore Alpha and Layer Times, and the plug-in's own.
+// on Ignore Alpha, Layer Times and sequences, and the plug-in's own.
 static string pluginDescription(const EffectData& effectData)
 {
 	// OFX strings are UTF-8, as G'MIC's: no transliteration on the OFX path
 	string d = strXmlToText(effectData.notes);
 	strReplace(d, "<", "(");
 	strReplace(d, ">", ")");
-	return d + ignoreAlphaNote(effectData) + layerTimesNote(effectData) + "\n" + kPluginDescription;
+	return d + ignoreAlphaNote(effectData) + layerTimesNote(effectData) + sequenceNote(effectData) + "\n" + kPluginDescription;
 }
 
 #if defined(cimg_use_fftw3) && !defined(cimg_use_fftw3_singlethread)
@@ -1104,7 +1117,9 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			}
 			return names;
 		}();
-		if (std::find(reservedNames.begin(), reservedNames.end(), name) != reservedNames.end()) {
+		// (and a sequence generator's: only there, so that other plug-ins keep their names)
+		if (std::find(reservedNames.begin(), reservedNames.end(), name) != reservedNames.end() ||
+			(effectData.sequence && (name == kSequenceGroup || name == kInputFrameParam || name == kOutputOffsetParam))) {
 			name += " (filter)";
 		}
 		const std::string& minValue = param.minValue;
@@ -1251,6 +1266,28 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		globalDataP->param[p] = Parameter("Layer Times", "", ParamType::TopicEnd);
 		++p;
 	}
+	if (effectData.sequence) {
+		// Sequence generators (issue #255): the filter runs at Input Frame, and its results are the
+		// frames from Input Frame + Output Offset (see pluginIsSequence). Placed before Command, as
+		// the layer times. Not animated: one run gives every frame (integer parameters with flags 1
+		// are not animated, see describeInContext). Input Frame defaults to 1, the first frame of a
+		// Natron project.
+		globalDataP->param[p] = Parameter(kSequenceGroup, "", ParamType::TopicStart);
+		++p;
+		globalDataP->param[p] = Parameter(kInputFrameParam, "", ParamType::Int, -1000000, 1000000, 1, 0, 0, 0, "");
+		globalDataP->param[p].flags = 1;
+		globalDataP->param[p].hint = "The frame of Source (and of the layer inputs) that the filter runs on, once for all "
+			"the frames of the sequence. The filter's parameters are also read at this frame.";
+		++p;
+		globalDataP->param[p] = Parameter(kOutputOffsetParam, "", ParamType::Int, -1000000, 1000000, 0, 0, 0, 0, "");
+		globalDataP->param[p].flags = 1;
+		globalDataP->param[p].hint = "Where the sequence starts, in frames from Input Frame: its first frame is at Input "
+			"Frame + Output Offset (e.g. 10: 10 frames after Input Frame). The output is transparent black before and "
+			"after the sequence. Changing it doesn't run the filter again while its results are kept (see Output Layer).";
+		++p;
+		globalDataP->param[p] = Parameter(kSequenceGroup, "", ParamType::TopicEnd);
+		++p;
+	}
 	// Not read: a filter with no command passes Source through (pluginPassesSourceThrough). Hidden
 	// on every plug-in; kept because PARAM_COMMAND, the bound of the filter's own parameters in
 	// gmicCommand, and the other PARAM_* macros count from the end of the table.
@@ -1274,7 +1311,9 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	// approximates what GIMP shows of the separate layers that G'MIC-Qt's Apply gives it. With
 	// "Layer 0", the default before, the filters that add a layer (Light Leaks, Rooster...) output
 	// only that layer
-	globalDataP->param[p] = Parameter(kOutputLayerParam, "", ParamType::Select, 0, kOutputLayerFrame, kOutputLayerMerged, 0, 0, 0, outputLayerOptions);
+	// (a sequence generator: Frame, its sequence, see pluginIsSequence)
+	globalDataP->param[p] = Parameter(kOutputLayerParam, "", ParamType::Select, 0, kOutputLayerFrame,
+		effectData.sequence ? kOutputLayerFrame : kOutputLayerMerged, 0, 0, 0, outputLayerOptions);
 	globalDataP->param[p].hint = "The image of the G'MIC results to output. Merged, the default: all the results composited into one "
 		"image, as GIMP shows them after G'MIC-Qt's Apply. "
 		"Layer 0, Layer -1...: one result, counted from the top of the stack as in G'MIC-Qt (Layer 0 is the first). "
@@ -1289,6 +1328,16 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		"it needs the memory of all of them whatever that limit (e.g. 512 HD frames take about 17 GB): the filter's "
 		"own number of frames sets it. The node's frame range is Source's: for a still image, extend it "
 		"upstream to the number of results (e.g. with a FrameRange node).";
+	if (effectData.sequence) {
+		globalDataP->param[p].hint = "The image of the G'MIC results to output. Frame, the default: the sequence, result k "
+			"at frame Input Frame + Output Offset + k, transparent black before and after it; the node's frame range is "
+			"the sequence's. The results are kept in memory (up to 1/8 of the memory, 1 to 4 GiB, or "
+			"OFX_GMIC_FRAME_CACHE_MB megabytes), so that the filter runs once while its inputs and parameters stay the "
+			"same; past that limit, it runs again for each frame. "
+			"Merged: all the results composited into one image, as GIMP shows them after G'MIC-Qt's Apply. "
+			"Layer 0, Layer -1...: one result, counted from the top of the stack as in G'MIC-Qt. These are the same at "
+			"every frame.";
+	}
 	++p;
 	// (issue #175) "Dynamic", the default, outputs the result at its own size and position, as
 	// G'MIC-Qt does (the region of definition, see pluginResultGeometry); "Fixed (Inplace)" keeps
@@ -1640,11 +1689,31 @@ static int maxResultsOf(const SequenceData* sequenceDataP, const GlobalData* glo
 	return outputIsFrame(sequenceDataP, globalDataP) ? kMaxFrameResults : kMaxLayers;
 }
 
+// Output Layer "Frame" of a sequence generator (issue #255, see pluginIsSequence): its frames are
+// its results from the start of the sequence, none outside them
+static bool outputIsSequence(const SequenceData* sequenceDataP, const GlobalData* globalDataP)
+{
+	return outputIsFrame(sequenceDataP, globalDataP) && effectDataOf(globalDataP).sequence;
+}
+
+// Output Layer "Frame": the result of frame (see frameNumberOf) among n > 0 results, [frame mod n],
+// or for a sequence generator [frame], none outside [0, n)
+static std::optional<size_t> frameResult(long long frame, size_t n, bool sequence)
+{
+	if (sequence) {
+		if (frame < 0 || (unsigned long long)frame >= n) return std::nullopt;
+		return (size_t)frame;
+	}
+	const long long m = (long long)n;
+	return (size_t)(((frame % m) + m) % m);
+}
+
 // The bound of a pos(x,y) coordinate (imagePosOf, below)
 static constexpr long kMaxPos = 1000000;
 
-// _openfx_gmic_frame_select frame,max_results,max_bytes: if there are more than max_results
-// results, or they take more than max_bytes, keeps only result [frame mod N], renamed
+// _openfx_gmic_frame_select frame,max_results,max_bytes,sequence: if there are more than max_results
+// results, or they take more than max_bytes, keeps only result [frame mod N] (frameResult; with
+// sequence 1, [frame], and outside [0, N) a 1x1 image named kFrameOutsideName instead), renamed
 // kFrameSelectedName + "layout(L),pos(x,y)" (Output Layer "Frame": the results are then not kept,
 // see pluginProcess), where L is 1 if the results were a layout (runIsLayout) and x,y is its own
 // pos: so that it is placed as if all the results had been kept (issues #253, #267). The run's
@@ -1655,7 +1724,10 @@ static constexpr long kMaxPos = 1000000;
 // gmic_plugin_call), 0,0 if it has none: its first "pos(", then two of strtol's base-10 integers
 // with any one character between them, the second followed by ')', each at most kMaxPos in
 // magnitude. (user_filters_test.py's POS_NAMES check that both read the same pos.)
+// _openfx_gmic_frame_count: replaces the results by one image, N + 1 pixels wide, for N results
+// (the sequence's length, see pluginSequenceLength).
 static constexpr std::string_view kFrameSelectedName = "openfx_gmic_frame_selected,";
+static constexpr std::string_view kFrameOutsideName = "openfx_gmic_frame_selected,outside";
 static constexpr std::string_view kFrameSelectedLayout = "layout(1)"; // after kFrameSelectedName
 static constexpr std::string_view kFrameSelectCommand =
 	"\n_openfx_gmic_frame_pos :\n"
@@ -1669,10 +1741,16 @@ static constexpr std::string_view kFrameSelectCommand =
 	"\n_openfx_gmic_frame_select :\n"
 	"  b=0 repeat $! { b={$b+w#$>*h#$>*d#$>*s#$>*4} }\n"
 	"  if $!>$2||$b>$3\n"
-	"    l=0 repeat $! { _openfx_gmic_frame_pos $> px,py=${} if $px||$py l=1 break fi }\n"
-	"    k={(($1%$!)+$!)%$!} _openfx_gmic_frame_pos $k px,py=${}\n"
-	"    k[$k] nm \"openfx_gmic_frame_selected,layout(\"$l\"),pos(\"$px\",\"$py\")\"\n"
-	"  fi\n";
+	"    if $4&&($1<0||$1>=$!)\n"
+	"      rm i 1,1,1,1 nm \"openfx_gmic_frame_selected,outside\"\n"
+	"    else\n"
+	"      l=0 repeat $! { _openfx_gmic_frame_pos $> px,py=${} if $px||$py l=1 break fi }\n"
+	"      k={$4?$1:(($1%$!)+$!)%$!} _openfx_gmic_frame_pos $k px,py=${}\n"
+	"      k[$k] nm \"openfx_gmic_frame_selected,layout(\"$l\"),pos(\"$px\",\"$py\")\"\n"
+	"    fi\n"
+	"  fi\n"
+	"\n_openfx_gmic_frame_count :\n"
+	"  n=$! rm i {$n+1},1,1,1\n";
 // (the G'MIC text above against the constants it repeats)
 static_assert(kMaxPos == 1000000 && kFrameSelectCommand.find("abs(xy[0])<=1000000&&abs(xy[1])<=1000000") != std::string_view::npos,
 	"kFrameSelectCommand bounds the pos as imagePosOf, by kMaxPos");
@@ -1681,6 +1759,9 @@ static_assert(MAX_IMAGE_NAME_LENGTH == 255 && kFrameSelectCommand.find("nam=name
 static_assert(kFrameSelectCommand.find("nm \"openfx_gmic_frame_selected,layout(\"$l\")") != std::string_view::npos &&
 	kFrameSelectedName == "openfx_gmic_frame_selected," && kFrameSelectedLayout == "layout(1)",
 	"kFrameSelectCommand names the result kFrameSelectedName, then layout(1) for a layout");
+static_assert(kFrameSelectCommand.find("nm \"openfx_gmic_frame_selected,outside\"") != std::string_view::npos &&
+	kFrameOutsideName == "openfx_gmic_frame_selected,outside" && kFrameOutsideName.substr(0, kFrameSelectedName.size()) == kFrameSelectedName,
+	"kFrameSelectCommand names a sequence's frame outside the results kFrameOutsideName, a selected result");
 
 // Log Verbosity: Off, Level 1, Level 2, Level 3 (0 to 3), from the parameter's value
 static int verbosityLevel(float value)
@@ -2376,12 +2457,13 @@ static void frameCacheSetOwnerKey(FrameCache& c, const void* owner, const std::s
 	if (!previous.empty()) frameCacheDropIfUnused(c, previous, dropped);
 }
 
-// result [frame mod N] of the entry of key (frame: any integer), or NULL if there is none (then
+// result [frame mod N] of the entry of key (frame: any integer; a sequence generator's [frame], see
+// frameResult: NULL with *outside set if it has no such result), or NULL if there is none (then
 // with the entry's warning in *warning); the instance now refers to key. If another render is running G'MIC for key, waits for it first,
 // polling the host's abort (then sets *aborted). On NULL without abort, the caller runs G'MIC; if
 // *claimed is set, other renders wait for it: it must call frameCacheRunDone(key) whatever happens.
-static std::shared_ptr<const CachedFrame> frameCacheFind(const void* owner, const std::string& key, long long frame,
-	const OFX::ImageEffect& effect, bool* claimed, bool* aborted, std::string* warning)
+static std::shared_ptr<const CachedFrame> frameCacheFind(const void* owner, const std::string& key, long long frame, bool sequence,
+	const OFX::ImageEffect& effect, bool* claimed, bool* aborted, bool* outside, std::string* warning)
 {
 	std::vector<CachedFrames> dropped; // freed after unlocking
 	FrameCache& c = frameCache();
@@ -2392,8 +2474,12 @@ static std::shared_ptr<const CachedFrame> frameCacheFind(const void* owner, cons
 		if (it != c.entries.end() && !it->second.frames.empty()) {
 			it->second.lastUse = ++c.clock;
 			*warning = it->second.warning;
-			const long long n = (long long)it->second.frames.size();
-			return it->second.frames[(size_t)(((frame % n) + n) % n)];
+			const std::optional<size_t> k = frameResult(frame, it->second.frames.size(), sequence);
+			if (!k) {
+				*outside = true;
+				return std::shared_ptr<const CachedFrame>();
+			}
+			return it->second.frames[*k];
 		}
 		// not kept by the run waited for, or too large to keep anyway: run G'MIC (maybe alongside
 		// another render)
@@ -2467,6 +2553,13 @@ static std::string frameCacheNotKept(const std::string& key, const std::string& 
 static bool isFrameSelected(const gmic_interface_image* images, unsigned int n)
 {
 	return n == 1 && std::string_view(images[0].name).substr(0, kFrameSelectedName.size()) == kFrameSelectedName;
+}
+
+// Is it, for a sequence generator, the image that kFrameSelectCommand kept for a frame outside
+// the results?
+static bool isFrameOutside(const gmic_interface_image* images, unsigned int n)
+{
+	return n == 1 && std::string_view(images[0].name) == kFrameOutsideName;
 }
 
 // keeps the results images[0..nofImages-1] under key, for the instance, with the run's warning
@@ -2583,11 +2676,11 @@ void pluginOutputLayerChanged(GmicInstanceData& instanceData, int outputLayer)
 	}
 }
 
-// the frame number of Output Layer "Frame": the render time minus the first frame of Source,
-// rounded to the nearest frame
+// the frame number of Output Layer "Frame": the render time minus the first frame of Source (of
+// the sequence, for a sequence generator), rounded to the nearest frame
 static long long frameNumberOf(const SequenceData* sequenceDataP)
 {
-	return (long long)std::floor(sequenceDataP->time - sequenceDataP->frameRangeStart + 0.5);
+	return (long long)std::floor(sequenceDataP->frameTime - sequenceDataP->frameRangeStart + 0.5);
 }
 
 // the Resize Mode of a render (kResizeModeFixed...)
@@ -2599,14 +2692,16 @@ static int resizeModeOf(const SequenceData* sequenceDataP, const GlobalData* glo
 // The result that a render outputs, among nofImages > 0 results. Output Layer: 0 is Merged (a
 // single image), k > 0 is "Layer -(k-1)", i.e. image [k-1], counted from the top of the stack like
 // the inputs (Source = [0] = "Layer 0", the active layer in G'MIC-Qt, then the "Layer -1" input =
-// [1]...). Past the last result: the last one. Frame: image [frame mod N] (see frameNumberOf), or
-// [0] if G'MIC kept only the one needed (selected, see kFrameSelectCommand).
+// [1]...). Past the last result: the last one. Frame: image [frame mod N] (see frameNumberOf;
+// for a sequence generator, [frame], and [0] outside, as probeGeometry, see frameResult), or [0] if
+// G'MIC kept only the one needed (selected, see kFrameSelectCommand).
 static unsigned int resultIndexOf(const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int nofImages,
 	long long frame, bool selected)
 {
 	int idx = (int)sequenceDataP->floatValue[PARAM_OUTPUT][0] - 1;
 	if (outputIsFrame(sequenceDataP, globalDataP)) {
-		idx = selected ? 0 : (int)(((frame % (long long)nofImages) + nofImages) % nofImages);
+		const std::optional<size_t> k = frameResult(frame, nofImages, outputIsSequence(sequenceDataP, globalDataP));
+		idx = (selected || !k) ? 0 : (int)*k;
 	}
 	if (idx < 0) idx = 0;
 	if ((unsigned)idx >= nofImages) idx = (int)nofImages - 1;
@@ -2826,6 +2921,7 @@ struct ProbeResult
 {
 	std::vector<ResultGeometry> results;
 	bool selected = false;
+	bool outside = false; // selected, a sequence generator's frame outside the results (isFrameOutside)
 };
 
 // The probes' results, by command line and input sizes, shared by all instances and their render
@@ -3062,6 +3158,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 			return result;
 		}
 		result.selected = outputIsFrame(sequenceDataP, globalDataP) && isFrameSelected(images, n);
+		result.outside = result.selected && isFrameOutside(images, n);
 		const bool layout = runIsLayout(images, n);
 		for (unsigned int i = 0; i < n; i++) {
 			result.results.push_back(images[i].data ? resultGeometryOf(images[i], layout) : ResultGeometry());
@@ -3117,12 +3214,17 @@ static std::optional<ResultGeometry> probeGeometry(SequenceData& probe, const Gl
 	string key = probeKey(probe, globalDataP, nofImages);
 	const long long frame = frameNumberOf(sequenceDataP);
 	const bool frameMode = outputIsFrame(sequenceDataP, globalDataP);
-	const string budget = "," + std::to_string(kMaxFrameResults) + "," + std::to_string((unsigned long long)frameCacheBudget());
+	const string budget = "," + std::to_string(kMaxFrameResults) + "," + std::to_string((unsigned long long)frameCacheBudget()) +
+		(outputIsSequence(sequenceDataP, globalDataP) ? ",1" : ",0");
 	ProbeResult r = probeRun(probe, globalDataP, nofImages, key, frameMode ? " -_openfx_gmic_frame_select 0" + budget : string(), run);
 	if (frameMode && r.selected) {
 		// too many or too large results: the render runs the filter for each frame, so does this
+		const ProbeResult first = r; // frame 0's
 		key += "\nframe " + std::to_string(frame);
 		r = probeRun(probe, globalDataP, nofImages, key, " -_openfx_gmic_frame_select " + std::to_string(frame) + budget, run);
+		// a sequence generator's frame past its results (transparent black): frame 0's geometry, as
+		// resultIndexOf gives when all are kept
+		if (r.outside) r = first;
 	}
 	if (r.results.empty()) return std::nullopt;
 	count = (unsigned int)r.results.size();
@@ -3264,10 +3366,8 @@ static std::optional<PlaneFit> fitPlane(const int* W, const int* H, const int* Y
 	return f;
 }
 
-// one probe of the inputs scaled by (sx, sy) (Source's size at the probe: W, H), its result's
-// geometry in g; false if it failed
-static bool probeScaled(const SequenceData& sequenceData, const GlobalData* globalDataP, unsigned int nofImages, double sx, double sy,
-	int& W, int& H, ResultGeometry& g, unsigned int& count, PredictionRun& run)
+// the values of sequenceData with its first nofImages inputs scaled by (sx, sy), for a probe
+static SequenceData scaledProbe(const SequenceData& sequenceData, unsigned int nofImages, double sx, double sy)
 {
 	SequenceData probe = sequenceData;
 	for (unsigned int i = 0; i < nofImages; i++) {
@@ -3277,6 +3377,15 @@ static bool probeScaled(const SequenceData& sequenceData, const GlobalData* glob
 		in.width = std::max(1, (int)std::lround(in.width * sx));
 		in.height = std::max(1, (int)std::lround(in.height * sy));
 	}
+	return probe;
+}
+
+// one probe of the inputs scaled by (sx, sy) (Source's size at the probe: W, H), its result's
+// geometry in g; false if it failed
+static bool probeScaled(const SequenceData& sequenceData, const GlobalData* globalDataP, unsigned int nofImages, double sx, double sy,
+	int& W, int& H, ResultGeometry& g, unsigned int& count, PredictionRun& run)
+{
+	SequenceData probe = scaledProbe(sequenceData, nofImages, sx, sy);
 	W = probe.inWorld[0].width;
 	H = probe.inWorld[0].height;
 	const std::optional<ResultGeometry> r = probeGeometry(probe, globalDataP, nofImages, count, run);
@@ -3562,6 +3671,54 @@ std::optional<ResultGeometry> pluginResultGeometry(const SequenceData& sequenceD
 	return std::nullopt;
 }
 
+bool pluginIsSequence(const GlobalData& globalData)
+{
+	return effectDataOf(&globalData).sequence;
+}
+
+// The length of a sequence (issue #255): one run of the filter on probes of the inputs at the
+// first small probe's size (kProbeSizes; the inputs' own if smaller), then _openfx_gmic_frame_count,
+// which replaces its N results by one image N + 1 pixels wide (no result: 1). Its key is the
+// probe's with "length", in the probes' cache.
+std::optional<unsigned int> pluginSequenceLength(const SequenceData& sequenceData, const GlobalData& globalData)
+{
+	const GlobalData* const globalDataP = &globalData;
+	const EffectData& effectData = effectDataOf(globalDataP);
+	if (!outputIsSequence(&sequenceData, globalDataP) || effectData.command.empty()) return std::nullopt;
+	try {
+		unsigned int nofImages = 0;
+		for (int i = 0; i < globalDataP->nofInputs && i < kMaxLayers; i++) {
+			const World& in = sequenceData.inWorld[i];
+			if (!sequenceData.inputConnected[i] || in.width <= 0 || in.height <= 0) break;
+			nofImages++;
+		}
+		if (nofImages == 0) return std::nullopt;
+		const World& source = sequenceData.inWorld[0];
+		const double scale = std::min(1., (double)kProbeSizes[0] / std::max(source.width, source.height));
+		SequenceData probe = scaledProbe(sequenceData, nofImages, scale, scale);
+		const string key = "length\n" + probeKey(probe, globalDataP, nofImages);
+		const double limit = predictionTimeLimit(sequenceData, globalData);
+		if (timedOutRecently(key, limit)) {
+			gmicLog("openfx-gmic: %s: the sequence's length timed out less than %g s ago: the frame range is Source's\n",
+			        effectData.name.c_str(), kTimeoutMemory);
+			return std::nullopt;
+		}
+		PredictionRun run;
+		run.limit = limit;
+		run.deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+			std::chrono::duration<double>(limit));
+		const ProbeResult r = probeRun(probe, globalDataP, nofImages, key, " -_openfx_gmic_frame_count", run);
+		if (run.timedOut) rememberTimeout(key, limit);
+		if (r.results.size() != 1 || r.results[0].width <= 1) return std::nullopt;
+		return (unsigned int)(r.results[0].width - 1);
+	} catch (const std::bad_alloc&) {
+		gmicLog("G'MIC: %s: not enough memory to measure the sequence's length: the frame range is Source's\n", effectData.name.c_str());
+	} catch (...) {
+		gmicLog("G'MIC: %s: the sequence's length could not be measured: the frame range is Source's\n", effectData.name.c_str());
+	}
+	return std::nullopt;
+}
+
 // What a render knows of the prediction of its values and input sizes (pluginResultGeometry)
 struct RenderPrediction
 {
@@ -3691,6 +3848,14 @@ static unsigned int gmicInputImages(const SequenceData* sequenceDataP, const Glo
 	return nofImages;
 }
 
+// the output of a render, transparent black (a sequence generator's frame outside its results)
+static void clearOutput(SequenceData& sequenceData)
+{
+	World& out = sequenceData.outWorld;
+	if (out.data) memset(out.data, 0, (size_t)out.width * (size_t)out.height * 4 * sizeof(float));
+	sequenceData.resultHasAlpha = true;
+}
+
 bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, GmicInstanceData& instanceData, OFX::ImageEffect& effect)
 {
 	// (the names used by the PARAM_* macros)
@@ -3703,6 +3868,15 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	instanceDataP->options().no_inplace_processing = true; // the input buffers are not overwritten
 
 	const bool frameMode = outputIsFrame(sequenceDataP, globalDataP);
+	// a sequence generator's sequence (issue #255): its frames are its results [frame], from the
+	// first frame of the sequence; before it, transparent black without running the filter (after
+	// it: once the number of results is known, from the kept results or the run)
+	const bool sequence = outputIsSequence(sequenceDataP, globalDataP);
+	if (sequence && frameNumberOf(sequenceDataP) < 0) {
+		clearOutput(sequenceData);
+		effect.clearPersistentMessage();
+		return ok;
+	}
 	// the inputs, then the results (more of them with Output Layer "Frame", see fullCommand)
 	std::vector<gmic_interface_image> imageBuffer((size_t)maxResultsOf(sequenceDataP, globalDataP));
 	gmic_interface_image* const images = &imageBuffer[0];
@@ -3710,9 +3884,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	unsigned int nofImages = gmicInputImages(sequenceDataP, globalDataP, images);
 	if (nofImages == 0) {
 		// no input image (main input not connected): output transparent black, not uninitialized memory
-		if (sequenceDataP->outWorld.data) {
-			memset(sequenceDataP->outWorld.data, 0, (size_t)sequenceDataP->outWorld.width * (size_t)sequenceDataP->outWorld.height * 4 * sizeof(float));
-		}
+		clearOutput(sequenceData);
 		effect.clearPersistentMessage();
 		return ok;
 	}
@@ -3769,14 +3941,21 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	const bool useCache = frameMode && frameCacheBudget() > 0; // OFX_GMIC_FRAME_CACHE_MB=0: no cache
 	if (useCache) {
 		cacheKey = frameCacheKey(globalDataP, cmd, sequenceDataP, nofImages);
-		cachedFrame = frameCacheFind(instanceDataP, cacheKey, frame, effect, &claim.claimed, &aborted, &previewWarning);
+		bool outside = false;
+		cachedFrame = frameCacheFind(instanceDataP, cacheKey, frame, sequence, effect, &claim.claimed, &aborted, &outside, &previewWarning);
+		if (outside) {
+			// past the end of the kept sequence
+			clearOutput(sequenceData);
+			effect.clearPersistentMessage();
+			return ok;
+		}
 	} else {
 		frameCacheRelease(instanceDataP);
 	}
 	const bool runGmic = !cachedFrame && !aborted;
 	// Frame: at most the results that can be kept (see kFrameSelectCommand), after the key
 	const string frameSelect = frameMode ? " -_openfx_gmic_frame_select " + std::to_string(frame) + "," +
-		std::to_string(kMaxFrameResults) + "," + std::to_string((unsigned long long)frameCacheBudget()) : string();
+		std::to_string(kMaxFrameResults) + "," + std::to_string((unsigned long long)frameCacheBudget()) + (sequence ? ",1" : ",0") : string();
 	if (runGmic) {
 		// counted until the G'MIC runs (the preview command first, if any, and the main command)
 		// are done, on every path; the thread count is added after the cache key was made (see
@@ -3858,16 +4037,21 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		if (cachedFrame) res = &cachedFrame->image;
 		// the result selected by G'MIC: too many or too large to keep
 		const bool selected = frameMode && isFrameSelected(images, nofImages);
-		if (selected && verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]) > 0) {
+		if (selected && !isFrameOutside(images, nofImages) && verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]) > 0) {
 			// (user_filters_test.py's FRAME_SELECTED_NOTE: keep them the same)
 			gmicLog("G'MIC: %s: frame %lld: too many or too large results, G'MIC kept only this frame's result\n",
 			        effectData.name.c_str(), frame);
 		}
-		if (!res && nofImages > 0) {
+		// a sequence generator's frame past the end of its results: transparent black
+		const bool outside = !res && sequence && nofImages > 0 &&
+			(selected ? isFrameOutside(images, nofImages) : !frameResult(frame, nofImages, true));
+		if (!res && nofImages > 0 && !outside) {
 			res = &images[resultIndexOf(sequenceDataP, globalDataP, nofImages, frame, selected)];
 		}
 
-		if (!res || res->spectrum == 0 || !res->data) {
+		if (outside) {
+			clearOutput(sequenceData);
+		} else if (!res || res->spectrum == 0 || !res->data) {
 			result = -1;
 			errmsg = "The image produced by G'MIC is empty.";
 		} else if (res->spectrum > 4) {
@@ -3997,7 +4181,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		ok = false;
 	}
 	else if (!aborted && !warning.empty()) {
-		showRenderWarning(effect, effectData.name, sequenceDataP->time, warning);
+		showRenderWarning(effect, effectData.name, sequenceDataP->frameTime, warning);
 	}
 	else if (!aborted) {
 		effect.clearPersistentMessage();

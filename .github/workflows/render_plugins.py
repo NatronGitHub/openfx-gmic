@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Render the G'MIC plug-ins with openfx's hostDemo, as a load-and-render test.
 
-Each plug-in is rendered at frame 0 with its default parameters, on a small fixed test input
+Each plug-in is rendered at frame 0 (a sequence generator, #255: at its default Input Frame, the
+first frame of its sequence, which must not be transparent black) with its default parameters, on a small fixed test input
 (160x120 float RGB with gradients, stripes and a rectangle: every input clip, the extra layers
 included, gets the same image), in its own directory, which keeps the host's output (hostDemo.log),
 with a timeout. The test fails on any load, describe, instance or render error, and on a missing
@@ -27,8 +28,9 @@ The plug-in list (one line per plug-in: id, context and input clips, tab-separat
 by describe_plugins.sh with PLUGIN_LIST=<file>. --subset pr (the default) renders a
 representative subset: the filters whose command uses the FFT (found in the G'MIC standard
 library given by --stdlib), those that run their preview command before their main command (the
-list's "#previewFirst<tab><id>" lines, from the plug-in's log), the multi-layer filters, and every
-30th plug-in (sorted by id). A render whose preview command, run first, failed, or whose preview
+list's "#previewFirst<tab><id>" lines, from the plug-in's log), the multi-layer filters, the
+sequence generators (its "#sequence<tab><id><tab><Input Frame>" lines), and every 30th plug-in
+(sorted by id). A render whose preview command, run first, failed, or whose preview
 status didn't have one value per parameter (the plug-in's log says so), is a failure.
 --only renders just the given plug-ins, also those in SKIP (e.g. the ones that download data),
 and fails unless they all render. --host-arg passes an extra argument to hostDemo (repeatable),
@@ -262,6 +264,14 @@ def fft_plugins(stdlib_header):
     return ids
 
 
+def _is_transparent_black(report):
+    """Is every output of a render report (hostDemo --report) transparent black?"""
+    for r in (report or {}).get('renders') or []:
+        if any(v for v in ((r.get('output') or {}).get('max') or [])):
+            return False
+    return True
+
+
 def _progress_problem(report):
     """The problem with the host's progress in a hostDemo report (None if there is none).
 
@@ -466,11 +476,14 @@ def main():
 
     listed = {}  # id: (id, context, input clips)
     preview_first = set()  # the plug-ins that run their preview command first
+    sequence_frame = {}  # id: the first frame of a sequence generator's sequence (#255)
     with open(args.list, encoding='utf-8') as lst:
         for line in lst:
             fields = line.rstrip('\r\n').split('\t')
             if fields[0] == '#previewFirst' and len(fields) > 1:
                 preview_first.add(fields[1])
+            elif fields[0] == '#sequence' and len(fields) > 2:
+                sequence_frame[fields[1]] = fields[2]
             elif fields[0] and not fields[0].startswith('#'):
                 listed[fields[0]] = (fields[0], fields[1] if len(fields) > 1 else 'filter', fields[2:])
     ids = sorted(listed)
@@ -497,11 +510,12 @@ def main():
         multi = {p for p in ids if any(c.startswith('Layer ') for c in listed[p][2])}
         every = set(ids[::EVERY])
         first = preview_first & set(ids)
+        sequences = set(sequence_frame) & set(ids)
         # (the slow ones: --subset all only)
-        selected = sorted((fft | first | multi | every) - set(TIMEOUT))
+        selected = sorted((fft | first | multi | sequences | every) - set(TIMEOUT))
         print('subset: %d plug-ins (%d using the FFT, %d running their preview command first, '
-              '%d multi-layer, every %dth of %d)'
-              % (len(selected), len(fft), len(first), len(multi), EVERY, len(ids)))
+              '%d multi-layer, %d sequence generators, every %dth of %d)'
+              % (len(selected), len(fft), len(first), len(multi), len(sequences), EVERY, len(ids)))
     todo = [listed[p] for p in selected if args.only or p not in SKIP]
     skipped = len(selected) - len(todo)
     print('rendering %d plug-ins (%d skipped), %d at a time, in %s' % (len(todo), skipped, args.jobs, work))
@@ -515,7 +529,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:
         def run(plugin):
             return render(host, args.host_arg, plugins_dir, work, TIMEOUT.get(plugin[0], args.timeout), plugin,
-                          host_threads=args.host_threads)
+                          host_threads=args.host_threads, frame=sequence_frame.get(plugin[0], '0'))
 
         for result in ex.map(run, todo):
             pid, problem = result.pid, result.problem
@@ -523,6 +537,8 @@ def main():
             if len(times) % 25 == 0:
                 print('... %d/%d (%.0fs)' % (len(times), len(todo), time.time() - start))
                 sys.stdout.flush()
+            if not problem and pid in sequence_frame and _is_transparent_black(result.report):
+                problem = 'the first frame of its sequence (frame %s) is transparent black' % sequence_frame[pid]
             if problem and pid in EXPECTED_FAIL:
                 expected, reason = EXPECTED_FAIL[pid]
                 # only an error exit with the documented G'MIC error: not a crash or a timeout

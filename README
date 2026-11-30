@@ -4,7 +4,7 @@ openfx-gmic: G'MIC filters as OpenFX plug-ins
 openfx-gmic makes the filters of G'MIC (https://gmic.eu), an open-source image processing
 framework, available as OpenFX plug-ins, mainly for Natron (https://natrongithub.github.io).
 A single GMIC.ofx bundle registers one plug-in per filter of the G'MIC standard library and its
-community filters: 1201 plug-ins with G'MIC 4.0.8 (815 in COMMERCIAL builds). Changes since
+community filters: 1208 plug-ins with G'MIC 4.0.8 (815 in COMMERCIAL builds). Changes since
 Natron 2.5 are in CHANGELOG.md.
 
 It was written by Tobias Fleischer (reduxFX Productions, https://www.reduxfx.com), and is now
@@ -231,9 +231,8 @@ files on every render: e.g. Intarsia writes an HTML page and PNG images into its
 which is empty by default, i.e. the home folder, as in G'MIC-Qt (an empty folder parameter is the
 home folder), so set it first.
 The parser also leaves out, before these rules, the interactive filters ("[interactive]" in their
-definition: they open a display window, which a host's render can't have) and the filters of the
-Sequences folders (an animation as layers, until the plug-in renders them as sequence generators,
-issue #255).
+definition: they open a display window, which a host's render can't have). The filters of the
+Sequences folders are sequence generators (see "Rendering").
 
 As in G'MIC-Qt, each page of G'MIC's About folder is a plug-in of its own, in the G'MIC/About
 menu group. A page with no command (About G'MIC, Privacy Notice, Release Notes, Tribute to
@@ -409,6 +408,20 @@ stack; Frame one result per frame. The filters that split an image into layers (
 Layers) give the image back when Merged: pick Layer 0, Layer -1... to see one layer, or Frame to
 play them over time. If gui_merge_layers fails on the results (e.g. a result with more than 4
 channels, or a layer name it can't read), Merged outputs Layer 0, with a warning on the node.
+
+Sequence generators (issue #255): the filters of G'MIC's Sequences folders (3D Text Pointcloud,
+3D Tiles, Edges on Fire, Lava Lamp, Moiré Animation, Object Animation, Spatial Transition) make an
+animation from one image, which G'MIC-Qt gives as layers. The plug-in runs such a filter once, on
+Source (and its layer inputs) at the Input Frame, with its parameters' values at that frame, and
+outputs its results as a sequence: with Output Layer "Frame", their default, result k is frame
+Input Frame + Output Offset + k, and the output is transparent black before and after the
+sequence. Both parameters (in the Sequence group) can't be animated. In the general context (e.g.
+Natron), the node's frame range is the sequence's: its length, which depends on the parameters (e.g. Frames), is measured by one run of
+the filter on a small probe image, kept until the parameters or the inputs' sizes change. The
+results are kept as those of Output Layer "Frame", within the same memory budget
+(OFX_GMIC_FRAME_CACHE_MB), so that the other frames don't run the filter again, also after a
+change of Output Offset; past the budget, the filter runs for each frame of the sequence. G'MIC
+has no way to say that a filter can make one frame alone, so the plug-in always runs it whole.
 
 A render can be aborted while G'MIC runs. The filters that report their progress to G'MIC (with
 its progress command; most filters don't) show it in the host's progress bar, e.g. Natron's

@@ -183,8 +183,13 @@ struct SequenceData
 {
 	float floatValue[kMaxParams][4] = {};
 	std::string textValue[kMaxParams];
+	// the time of the parameters and inputs: the render time, or a sequence generator's Input Frame
+	// (see pluginIsSequence)
 	double time = 0;
-	// the first frame of the main input's frame range (Output Layer "Frame" in G'MIC), 0 if unknown
+	// Output Layer "Frame": the time whose result is output (the render time), and the time of
+	// result [0]: the first frame of the main input's frame range (0 if unknown), or the first frame
+	// of a sequence generator's sequence (see pluginIsSequence)
+	double frameTime = 0;
 	double frameRangeStart = 0;
 	World inWorld[kMaxLayers];
 	World outWorld;

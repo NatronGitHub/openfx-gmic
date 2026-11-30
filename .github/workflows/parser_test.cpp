@@ -103,8 +103,8 @@ const char* const kValueFilter =
 // The rules on the #@gui lines alone (issue #204: no rule names a filter, an author or a folder
 // other than G'MIC's Sequences convention): the pages of an About folder are filters of a folder
 // like any other; a filter with "[interactive]" in any of its lines is left out, also in a Various
-// folder; an "[Animated]" filter outside the Sequences folders is shown, and the Sequences folders
-// are left out (issue #255); the page that G'MIC's update_deprecate adds to an outdated update file
+// folder; an "[Animated]" filter outside the Sequences folders is shown, and the filters of the
+// Sequences folders are sequence generators (issue #255); the page that G'MIC's update_deprecate adds to an outdated update file
 // is shown, as in G'MIC-Qt, with no command; names are not abbreviated.
 const char* const kGuiFilters =
 	"#@gui <i>About</i>\n"
@@ -136,11 +136,11 @@ const char* const kInputModes =
 	"#@gui Test Mode None : fx_mn, fx_mn\n"
 	"#@gui : X = float(1,0,2)\n";
 
-// "<name>" in <category>[, no command], or "hidden" (d null)
+// "<name>" in <category>[, no command][, sequence], or "hidden" (d null)
 std::string describe(const gmic_ofx::EffectData* d)
 {
 	if (!d) return "hidden";
-	return "\"" + d->name + "\" in " + d->category + (d->command.empty() ? ", no command" : "");
+	return "\"" + d->name + "\" in " + d->category + (d->command.empty() ? ", no command" : "") + (d->sequence ? ", sequence" : "");
 }
 
 // G'MIC-Qt's name, command and preview command (EffectData::guiName...): markup and "_none_"
@@ -222,7 +222,7 @@ int main()
 		{ "eu.gmic.TestVarious", "hidden" },
 		{ "eu.gmic.TestinverseName", "\"G'MIC Test inverse Name\" in G'MIC/Various" },
 		{ "eu.gmic.TestAnimAnimated", "\"G'MIC Test Anim Animated\" in G'MIC/Rendering" },
-		{ "eu.gmic.TestSequence", "hidden" },
+		{ "eu.gmic.TestSequence", "\"G'MIC Test Sequence\" in G'MIC/Sequences, sequence" },
 		{ "eu.gmic.NewVersionAvailable", "\"G'MIC New Version Available!\" in G'MIC, no command" },
 	};
 	for (const auto& c : guiCases) {

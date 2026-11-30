@@ -113,6 +113,10 @@ struct EffectData {
 	// the filter line declares G'MIC-Qt's input mode "+" (Active and below: the active layer and
 	// the one below it), e.g. Fade Layers, Blend [Fade]; also multiLayer
 	bool activeAndBelow = false;
+	// a sequence generator (issue #255): a filter of a Sequences folder, G'MIC's own category of the
+	// filters that make an animation from one image, as layers in G'MIC-Qt. The plug-in runs it
+	// once, at its Input Frame, and outputs its results as frames (see pluginSetup)
+	bool sequence = false;
 	// no main command ("_none_" or empty) but a preview command: always render with the preview
 	// command, as G'MIC-Qt's preview
 	bool previewOnly = false;
