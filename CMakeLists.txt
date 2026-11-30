@@ -633,6 +633,8 @@ add_ofx_plugin(GMIC
     gmic_plugin.h
     gmic_plugin_call.cpp
     gmic_plugin_call.h
+    Helpers/gmic_faves.cpp
+    Helpers/gmic_faves.h
     Helpers/gmic_parser.cpp
     Helpers/gmic_parser.h
     Helpers/gmic_visibility.h

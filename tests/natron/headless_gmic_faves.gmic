@@ -1,0 +1,21 @@
+# Filters for headless_gmic_faves.py (#185): User File Faves Edit has G'MIC-Qt faves
+# (headless_gmic_faves.json, which run_tests.sh installs as gmic_qt_faves.json); User File Faves
+# None has none. Level's visibility follows the status ("_0" when Mode is On, "_2" when it is
+# Off), so that the status run after a pick keeps or changes what the fave gave.
+#@gui User File Faves Test
+#@gui User File Faves Edit : fx_natron_faves, fx_natron_faves_preview
+#@gui : Mode = choice("Off","On")
+#@gui : Level = float(0.2,0,1)
+#@gui : Steps = int(3,0,10)
+#@gui : Label = text("before")
+fx_natron_faves :
+  fill_color {$2*255},0,{$3*25.5}
+
+fx_natron_faves_preview :
+  if $1 u "{"$1"}{"$2"}_0{"$3"}{"$4"}" else u "{"$1"}{"$2"}_2{"$3"}{"$4"}" fi
+  fill_color 255,0,255
+
+#@gui User File Faves None : fx_natron_faves_none, fx_natron_faves_none
+#@gui : Value = float(0.5,0,1)
+fx_natron_faves_none :
+  fill_color {$1*255},0,0

@@ -181,12 +181,13 @@ jobs:
             libgl-dev
       # the parser alone (no G'MIC sources): the rules on the command definitions, on cases that
       # the stdlib doesn't have (comments, continued lines, arguments that look like commands),
-      # and value() in a locale with a decimal comma (fr_FR.UTF-8, generated here)
+      # and value() in a locale with a decimal comma (fr_FR.UTF-8, generated here); also the
+      # reader of G'MIC-Qt's faves file (#185)
       - name: Parser test (command definitions)
         run: |
           sudo locale-gen fr_FR.UTF-8
           c++ -std=c++17 -O1 -Wall -Wextra -IHelpers .github/workflows/parser_test.cpp Helpers/gmic_parser.cpp \
-            Helpers/gmic_string.cpp Helpers/gmic_log.cpp -o parser_test
+            Helpers/gmic_faves.cpp Helpers/gmic_string.cpp Helpers/gmic_log.cpp -o parser_test
           ./parser_test
       - uses: ./.github/actions/gmic-sources
       # the parser alone, before the build: the point() arguments that give the point handles

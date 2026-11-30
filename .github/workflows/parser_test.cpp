@@ -1,13 +1,16 @@
 // Parser test (CI, Linux job): the rules of gmic_parser.cpp that read the command definitions
 // (previewFirst, the hidden filters), on cases that the G'MIC stdlib doesn't have, so that a
 // change to these rules can't go unnoticed; and the value() placeholder rule in a locale with a
-// decimal comma (fr_FR or de_DE, "skipped" if the system has none). Exits 1 if a case fails.
-// Built and run by ci.yml with gmic_parser.cpp, gmic_string.cpp and gmic_log.cpp (see there).
+// decimal comma (fr_FR or de_DE, "skipped" if the system has none); the name, command and
+// preview command of a filter as G'MIC-Qt reads them, and the reader of G'MIC-Qt's faves file
+// (gmic_faves.cpp, #185). Exits 1 if a case fails. Built and run by ci.yml with gmic_parser.cpp,
+// gmic_faves.cpp, gmic_string.cpp and gmic_log.cpp (see there).
 #include <clocale>
 #include <cstdio>
 #include <string>
 #include <vector>
 
+#include "gmic_faves.h"
 #include "gmic_parser.h"
 
 namespace {
@@ -129,6 +132,34 @@ std::string describe(const gmic_ofx::EffectData* d)
 	return "\"" + d->name + "\" in " + d->category + (d->command.empty() ? ", no command" : "");
 }
 
+// G'MIC-Qt's name, command and preview command (EffectData::guiName...): markup and "_none_"
+// kept, the preview factor and the input mode left out, the main command without a comma
+const char* const kGuiIdentity =
+	"#@gui <i>Test</i> Identity : fx_id_main , fx_id_preview(0.5)+ : *\n"
+	"#@gui : A = float(1,0,2)\n"
+	"#@gui Test No Comma : fx_nc\n"
+	"#@gui : B = float(1,0,2)\n"
+	"#@gui Test No Main : _none_, fx_nm_preview\n"
+	"#@gui : C = float(1,0,2)\n";
+
+// the faves read from a JSON text, "name|originalName|command|preview|values|visibilities;" per
+// fave (the values and visibilities ','-separated), or "error" if the text is not a faves file
+std::string faves(const std::string& json)
+{
+	std::string error;
+	const std::vector<gmic_ofx::Fave> fs = gmic_ofx::parseFaves(json, error);
+	if (!error.empty()) return "error";
+	std::string r;
+	for (const gmic_ofx::Fave& f : fs) {
+		r += f.name + "|" + f.originalName + "|" + f.command + "|" + f.previewCommand + "|";
+		for (size_t k = 0; k < f.values.size(); ++k) r += (k ? "," : "") + f.values[k];
+		r += "|";
+		for (size_t k = 0; k < f.visibilities.size(); ++k) r += (k ? "," : "") + std::to_string(f.visibilities[k]);
+		r += ";";
+	}
+	return r;
+}
+
 const gmic_ofx::EffectData* find(const std::vector<gmic_ofx::Filter>& filters, const std::string& id)
 {
 	for (const gmic_ofx::Filter& f : filters) {
@@ -188,6 +219,48 @@ int main()
 		const bool ok = got == c.expected;
 		if (!ok) ++failed;
 		std::printf("%s %s: %s (expected %s)\n", ok ? "ok" : "FAIL", c.id, got.c_str(), c.expected);
+	}
+	// G'MIC-Qt's identity of a filter (its faves name it so)
+	const std::vector<gmic_ofx::Filter> identityFilters = gmic_ofx::gmic_parse_multi(kGuiIdentity);
+	const struct { const char* id; const char* expected; } identityCases[] = {
+		{ "eu.gmic.TestIdentity", "<i>Test</i> Identity|fx_id_main|fx_id_preview" },
+		{ "eu.gmic.TestNoComma", "Test No Comma|fx_nc|fx_nc" },
+		{ "eu.gmic.TestNoMain", "Test No Main|_none_|fx_nm_preview" },
+	};
+	for (const auto& c : identityCases) {
+		const gmic_ofx::EffectData* const d = find(identityFilters, c.id);
+		const std::string got = d ? d->guiName + "|" + d->guiCommand + "|" + d->guiPreviewCommand : std::string("hidden");
+		const bool ok = got == c.expected;
+		if (!ok) ++failed;
+		std::printf("%s %s: %s (expected %s)\n", ok ? "ok" : "FAIL", c.id, got.c_str(), c.expected);
+	}
+	// G'MIC-Qt's faves file: what FavesModelReader::loadFaves() keeps, in QJsonDocument's syntax
+	const struct { const char* what; std::string json; const char* expected; } faveCases[] = {
+		{ "a fave", R"([{"Name":"A","originalName":"F","command":"c","preview":"p",)"
+			R"("defaultParameters":["1","x,y",""],"defaultVisibilities":[-1,0,2]}])", "A|F|c|p|1,x,y,|-1,0,2;" },
+		// (an e acute, a surrogate pair, an unpaired surrogate: U+FFFD)
+		{ "escapes", R"( [ {"Name":"\"q\" \\ \/ é 😀 \ud800","command":"c\tn\n"} ] )",
+			"\"q\" \\ / \xc3\xa9 \xf0\x9f\x98\x80 \xef\xbf\xbd||c\tn\n|||;" },
+		{ "no name or no command, not an object: left out; the last of two members; other types",
+			R"([{"Name":"A"},{"command":"c"},1,"s",null,)"
+			R"({"Name":"B","command":"c","Name":"C","defaultParameters":[1,true,"v"],"defaultVisibilities":[1.5,"2",7,1e9,1e10]}])",
+			"C||c||,,v|0,0,7,1000000000,0;" },
+		{ "an empty array", "[]", "" },
+		{ "a byte-order mark", "\xEF\xBB\xBF[{\"Name\":\"A\",\"command\":\"c\"}]", "A||c|||;" },
+		{ "an object", R"({"Name":"A","command":"c"})", "error" },
+		{ "a trailing comma", R"([{"Name":"A","command":"c"},])", "error" },
+		{ "an unterminated string", R"([{"Name":"A)", "error" },
+		{ "a control character in a string", "[{\"Name\":\"A\tB\"}]", "error" },
+		{ "a leading zero", "[01]", "error" },
+		{ "garbage after the array", "[] x", "error" },
+		{ "deep nesting", std::string(300, '[') + std::string(300, ']'), "error" },
+		{ "nesting within the limit", "[" + std::string(200, '[') + std::string(200, ']') + "]", "" },
+	};
+	for (const auto& c : faveCases) {
+		const std::string got = faves(c.json);
+		const bool ok = got == c.expected;
+		if (!ok) ++failed;
+		std::printf("%s faves, %s: %s (expected %s)\n", ok ? "ok" : "FAIL", c.what, got.c_str(), c.expected);
 	}
 	// the locale: the first one with a decimal comma that the system has
 	const char* locale = nullptr;

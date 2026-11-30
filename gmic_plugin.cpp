@@ -662,6 +662,10 @@ struct PluginGlobalData
 	// added to each run, see fullCommand)
 	bool filterFile = false;
 	string hotfixes; // custom commands for every run, see gmicGetHotfixes()
+	// G'MIC-Qt's faves (issue #185, readFaves), and the index in filters of the filter of each, -1
+	// if none (faveFilters)
+	vector<Fave> faves;
+	vector<int> faveFilters;
 };
 
 // A filter file: its path, for messages, and its contents.
@@ -768,6 +772,70 @@ static FilterFile loadFilterFile(const string& configFolder)
 	return file;
 }
 
+// G'MIC-Qt's faves file, in G'MIC's folder (FavesModelReader::loadFaves)
+constexpr const char* kFavesFile = "gmic_qt_faves.json";
+
+// whether the functions that read the faves log what they leave out: when the plug-in loads, not
+// when an instance reads the file again (pluginReadFaves), which would repeat it for every node
+enum class FaveMessages { kLogged, kQuiet };
+
+// The faves of G'MIC-Qt's faves file in folder (G'MIC's folder, gmicFolder(); none if it is
+// empty), none if it is missing, empty or unreadable. If it is not a faves file, none (logged).
+// (G'MIC-Qt's older faves file, gmic_qt_faves, which G'MIC-Qt replaces with the JSON file, is not
+// read.)
+vector<Fave> readFaves(const string& folder, FaveMessages messages)
+{
+	if (folder.empty()) return vector<Fave>();
+	const string path = folder + kFavesFile;
+	const string text = loadStringFromFile(path);
+	if (text.empty()) return vector<Fave>();
+	string error;
+	vector<Fave> faves = parseFaves(text, error);
+	if (!error.empty() && messages == FaveMessages::kLogged) {
+		gmicLog("openfx-gmic: %s: %s: no fave read\n", path.c_str(), error.c_str());
+	}
+	return faves;
+}
+
+// The filter of each fave (its index in filters, -1 if none), as G'MIC-Qt finds it: the filter
+// with the fave's command and preview command (EffectData::guiCommand, guiPreviewCommand), and, if
+// several filters have them, the one of the fave's original name (EffectData::guiName). This is
+// more lenient than G'MIC-Qt, which matches a hash of all three (so a fave of a renamed filter is
+// lost there), and only relinks a fave whose name differs in case
+// (FiltersPresenter::restoreFaveHashLinksAfterCaseChange). A fave whose commands are those of no
+// filter (another filter list, a disabled plug-in) has none; one whose commands are those of
+// several filters, none of its name, has none (logged).
+vector<int> faveFilters(const vector<Fave>& faves, const vector<Filter>& filters, FaveMessages messages)
+{
+	std::map<std::pair<string, string>, vector<int>> byCommands;
+	for (size_t k = 0; k < filters.size(); ++k) {
+		const EffectData& d = filters[k].data;
+		byCommands[{ d.guiCommand, d.guiPreviewCommand }].push_back((int)k);
+	}
+	vector<int> result;
+	result.reserve(faves.size());
+	for (const Fave& fave : faves) {
+		const auto it = byCommands.find({ fave.command, fave.previewCommand });
+		int found = -1;
+		if (it != byCommands.end() && it->second.size() == 1) {
+			found = it->second.front();
+		} else if (it != byCommands.end()) {
+			for (const int k : it->second) {
+				if (filters[(size_t)k].data.guiName == fave.originalName) {
+					found = k;
+					break;
+				}
+			}
+			if (found < 0 && messages == FaveMessages::kLogged) {
+				gmicLog("openfx-gmic: %s: the fave \"%s\" has the commands of %zu filters, none named \"%s\": ignored\n", kFavesFile,
+				        fave.name.c_str(), it->second.size(), fave.originalName.c_str());
+			}
+		}
+		result.push_back(found);
+	}
+	return result;
+}
+
 PluginGlobalData loadPluginGlobalData()
 {
 	PluginGlobalData data;
@@ -854,6 +922,9 @@ PluginGlobalData loadPluginGlobalData()
 		for (const Filter& f : filters) {
 			if (f.data.previewFirst) gmicLog("openfx-gmic: previewFirst %s\n", f.data.uniqueId.c_str());
 		}
+		// (once the filters are final: faveFilters gives their indices)
+		data.faves = readFaves(configFolder, FaveMessages::kLogged);
+		data.faveFilters = faveFilters(data.faves, filters, FaveMessages::kLogged);
 	}
 	return data;
 }
@@ -961,6 +1032,9 @@ static void makeFftwThreadSafe()
 }
 #endif
 
+static vector<Fave> filterFaves(const vector<Fave>& faves, const vector<int>& faveFilters, const GlobalData* globalDataP,
+	FaveMessages messages);
+
 std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& pluginInfo)
 {
 #if defined(cimg_use_fftw3) && !defined(cimg_use_fftw3_singlethread)
@@ -993,7 +1067,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			string("Layer -2") + kTimeOffsetParamSuffix, string("Layer -3") + kTimeOffsetParamSuffix,
 			string("Layer -4") + kTimeOffsetParamSuffix, "Command",
 			"Advanced Options", kOutputLayerParam, "Resize Mode", kPredictionLimitParam, "Ignore Alpha", kDraftModeParam,
-			"Global Random Seed", kAnimateSeedParam, "Log Verbosity" };
+			"Global Random Seed", kAnimateSeedParam, "Log Verbosity", kFaveParam };
 		for (size_t r = 0; r < sizeof(reservedNames) / sizeof(reservedNames[0]); ++r) {
 			if (name == reservedNames[r]) {
 				name += " (filter)";
@@ -1245,6 +1319,8 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	globalDataP->pluginInfo.description = pluginDescription(effectData);
 	globalDataP->nofInputs = (int)std::count_if(globalDataP->param, globalDataP->param + p,
 		[](const Parameter& param) { return param.paramType == ParamType::Layer; });
+	const PluginGlobalData& data = pluginGlobalData();
+	globalDataP->faves = filterFaves(data.faves, data.faveFilters, globalDataP, FaveMessages::kLogged);
 	return globalData;
 }
 
@@ -1364,13 +1440,16 @@ static bool isRemovablePoint(const GlobalData* globalDataP, int i)
 // gives, as G'MIC-Qt's FilterParametersWidget::setValues() (only if there is one value per
 // argument, else nothing changes) and each parameter's setValue() (FilterParameters/*Parameter.cpp)
 // apply them: an empty value ("{}", or "{}_1" with a visibility) leaves the parameter as it is,
-// whatever its type (issue #231); a value that it can't read leaves the parameter's own; an int or
+// whatever its type (issue #231); the values of a fave (fromStatus false, issue #185) are a
+// status's, but for an empty value, which they give each parameter as G'MIC-Qt's setValue() does
+// (an empty text, a bool off; the others can't read it, and keep their value); a
+// value that it can't read leaves the parameter's own; an int or
 // float is clamped to the parameter's range, as by G'MIC-Qt's spin box; a choice outside its
 // options, or a color that is not 3 or 4 values, is ignored; a bool is on for "1" only; a button
 // is left as it is. Visibilities are not applied. False if the status doesn't apply (an empty
 // status, or another number of values).
 static bool setStatusValues(const std::vector<std::string>& status, const GlobalData* globalDataP, SequenceData* sequenceDataP,
-	std::map<int, double>* exact = nullptr)
+	std::map<int, double>* exact = nullptr, bool fromStatus = true)
 {
 	if (status.empty()) return false;
 	const vector<int> args = gmicArguments(globalDataP);
@@ -1384,7 +1463,8 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 		const int i = args[a];
 		const Parameter& par = globalDataP->param[i];
 		const string& value = status[a];
-		if (value.empty()) continue; // G'MIC-Qt's status2StringList(): a null string, which setValues() skips
+		// G'MIC-Qt's status2StringList(): a null string, which setValues() skips
+		if (value.empty() && fromStatus) continue;
 		float* const fv = sequenceDataP->floatValue[i];
 		double v = 0.;
 		switch (par.paramType) {
@@ -3935,6 +4015,26 @@ static std::vector<float> downscalePlanar(const World& in, int w, int h)
 	return out;
 }
 
+// The filter parameters whose G'MIC argument differs in after and before (see
+// GmicStatusRun::changed): what G'MIC would get. The values themselves may differ without that: a
+// status often gives the values that the run got back, whose text has 8 significant digits.
+static vector<int> changedArguments(const SequenceData& before, const SequenceData& after, const GlobalData* globalDataP)
+{
+	vector<int> changed;
+	for (const int i : gmicArguments(globalDataP)) {
+		if (globalDataP->param[i].paramType == ParamType::Button) continue;
+		if (isRemovablePoint(globalDataP, i)) {
+			const float* const b = before.floatValue[i];
+			const float* const a = after.floatValue[i];
+			if (floatToString(a[0]) != floatToString(b[0]) || floatToString(a[1]) != floatToString(b[1])) changed.push_back(i);
+			if (after.floatValue[i + 1][0] != before.floatValue[i + 1][0]) changed.push_back(i + 1);
+		} else if (gmicArgument(&after, globalDataP, i) != gmicArgument(&before, globalDataP, i)) {
+			changed.push_back(i);
+		}
+	}
+	return changed;
+}
+
 // G'MIC-Qt's FilterParametersWidget::setVisibilityStates() (see GmicStatusRun::visibility), for
 // the visibility states of a status (GmicRunState::visibilities). G'MIC-Qt's parameters are the
 // filter's own, without the removable points' checkboxes, which only the plug-in has: those stay
@@ -4071,19 +4171,75 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 			std::to_string(nofArguments) + " parameters: nothing changed.";
 	}
 	if (!setStatusValues(state.status, globalDataP, sequenceDataP, &run.exact)) return run;
-	// Changed: what G'MIC would get differs. The values themselves may differ without that: a
-	// status often gives the values that the run got back, whose text has 8 significant digits.
-	for (const int i : gmicArguments(globalDataP)) {
-		if (globalDataP->param[i].paramType == ParamType::Button) continue;
-		if (isRemovablePoint(globalDataP, i)) {
-			const float* const b = before.floatValue[i];
-			const float* const a = sequenceData.floatValue[i];
-			if (floatToString(a[0]) != floatToString(b[0]) || floatToString(a[1]) != floatToString(b[1])) run.changed.push_back(i);
-			if (sequenceData.floatValue[i + 1][0] != before.floatValue[i + 1][0]) run.changed.push_back(i + 1);
-		} else if (gmicArgument(sequenceDataP, globalDataP, i) != gmicArgument(&before, globalDataP, i)) {
-			run.changed.push_back(i);
+	run.changed = changedArguments(before, sequenceData, globalDataP);
+	return run;
+}
+
+// The faves of faves (and their filters, faveFilters, see PluginGlobalData) that are the plug-in's
+// filter's, as G'MIC-Qt lists them: one per name, command and preview command (G'MIC-Qt keys its
+// faves by a hash of them: the last one wins), sorted by name, ignoring ASCII case (its Faves
+// folder); without those that don't have one value per G'MIC argument (logged: G'MIC-Qt warns,
+// and keeps the parameters' default values, FilterParametersWidget::build())
+static vector<Fave> filterFaves(const vector<Fave>& faves, const vector<int>& faveFilters, const GlobalData* globalDataP,
+	FaveMessages messages)
+{
+	vector<Fave> result;
+	const size_t nofArguments = gmicArguments(globalDataP).size();
+	for (size_t k = 0; k < faves.size() && k < faveFilters.size(); ++k) {
+		if (faveFilters[k] != globalDataP->pluginIndex) continue;
+		const Fave& fave = faves[k];
+		if (fave.values.size() != nofArguments) {
+			if (messages == FaveMessages::kLogged) {
+				gmicLog("openfx-gmic: %s: the fave \"%s\" of %s has %zu values, for %zu parameters: ignored\n", kFavesFile,
+				        fave.name.c_str(), effectDataOf(globalDataP).name.c_str(), fave.values.size(), nofArguments);
+			}
+			continue;
+		}
+		const auto same = std::find_if(result.begin(), result.end(), [&fave](const Fave& f) {
+			return f.name == fave.name && f.command == fave.command && f.previewCommand == fave.previewCommand;
+		});
+		if (same != result.end()) {
+			*same = fave;
+		} else {
+			result.push_back(fave);
 		}
 	}
+	std::stable_sort(result.begin(), result.end(), [](const Fave& a, const Fave& b) {
+		const string la = strLowercase(a.name), lb = strLowercase(b.name);
+		return la != lb ? la < lb : a.name < b.name;
+	});
+	return result;
+}
+
+std::vector<Fave> pluginReadFaves(const GlobalData& globalData)
+{
+	const vector<Fave> faves = readFaves(gmicFolder(), FaveMessages::kQuiet);
+	return filterFaves(faves, faveFilters(faves, pluginGlobalData().filters, FaveMessages::kQuiet), &globalData,
+	                   FaveMessages::kQuiet);
+}
+
+GmicStatusRun pluginApplyFave(const Fave& fave, const GlobalData& globalData, SequenceData& sequenceData)
+{
+	const GlobalData* const globalDataP = &globalData;
+	GmicStatusRun run;
+	const SequenceData before = sequenceData;
+	if (!setStatusValues(fave.values, globalDataP, &sequenceData, &run.exact, false)) return run;
+	run.changed = changedArguments(before, sequenceData, globalDataP);
+	// G'MIC-Qt's VisibilityState per value: -1 unspecified, else ParamVisibility's (an invalid one
+	// is unspecified, FilterParametersWidget::setVisibilityStates())
+	vector<std::optional<EffectParameter::Visibility>> states;
+	for (const int v : fave.visibilities) {
+		states.push_back(v >= 0 && v <= 2 ? std::optional<EffectParameter::Visibility>((EffectParameter::Visibility)v) : std::nullopt);
+	}
+	if (states.size() != fave.values.size()) {
+		// (as G'MIC-Qt's build(): the initial states)
+		if (!states.empty()) {
+			gmicLog("openfx-gmic: %s: the fave \"%s\" has %zu visibilities, for %zu parameters: the initial ones are used\n", kFavesFile,
+			        fave.name.c_str(), states.size(), fave.values.size());
+		}
+		states.clear();
+	}
+	run.visibility = statusDisplay(states, globalDataP);
 	return run;
 }
 

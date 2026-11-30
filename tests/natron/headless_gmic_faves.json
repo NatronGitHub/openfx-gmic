@@ -1,0 +1,10 @@
+[
+    {
+        "Name": "Bright",
+        "originalName": "User File Faves Edit",
+        "command": "fx_natron_faves",
+        "preview": "fx_natron_faves_preview",
+        "defaultParameters": ["0", "0.9", "8", "bright"],
+        "defaultVisibilities": [-1, -1, -1, -1]
+    }
+]

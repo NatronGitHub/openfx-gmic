@@ -101,6 +101,13 @@ struct EffectData {
 	// page with no command ("_none_" or empty main and preview commands), which passes Source through
 	std::string command;
 	std::string preview_command;
+	// the filter's name, command and preview command as G'MIC-Qt reads them from its #@gui line
+	// (FiltersModelReader.cpp: the name with its markup, a "_none_" command kept, the preview
+	// command without its preview factor, the main command if there is no comma), by which
+	// G'MIC-Qt's faves name their filter (Fave)
+	std::string guiName;
+	std::string guiCommand;
+	std::string guiPreviewCommand;
 	std::string notes;
 	bool multiLayer = false;
 	// no main command ("_none_" or empty) but a preview command: always render with the preview

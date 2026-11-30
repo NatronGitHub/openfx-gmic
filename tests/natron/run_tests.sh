@@ -62,6 +62,8 @@ for t in "$@"; do
   rm -rf "$o" && mkdir -p "$o/home/.config/gmic"
   # no user filter file but the test's own (the user's would change the plug-ins)
   [ -f "$here/$name.gmic" ] && cp "$here/$name.gmic" "$o/home/.config/gmic/gmic_ofx.gmic"
+  # and the test's G'MIC-Qt faves, if any
+  [ -f "$here/$name.json" ] && cp "$here/$name.json" "$o/home/.config/gmic/gmic_qt_faves.json"
   # the OpenFX plug-in cache is in the disk cache: shared, except with a user filter file
   cache=$out/cache
   [ -f "$here/$name.gmic" ] && cache=$o/cache
@@ -78,7 +80,7 @@ for t in "$@"; do
   if [ ${#cmd[@]} = 0 ]; then
     rc=77; echo "no display or no Natron GUI: skipped" > "$o/log.txt"
   else
-    ( cd "$o" && unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME && HOME="$o/home" OFX_PLUGIN_PATH="$plugin_path" NATRON_PLUGIN_PATH="$out/empty-natron-path" \
+    ( cd "$o" && unset XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME GMIC_PATH && HOME="$o/home" OFX_PLUGIN_PATH="$plugin_path" NATRON_PLUGIN_PATH="$out/empty-natron-path" \
         NATRON_DISK_CACHE_PATH="$cache" GMIC_TEST_OUT="$o" NATRON_GUI_TESTS=1 NATRON_TEST_TIMEOUT="$tmo" \
         timeout -s TERM -k 60 $((tmo + 60)) ${wrapper[@]+"${wrapper[@]}"} "${cmd[@]}" < /dev/null > "$o/log.txt" 2>&1 )
     rc=$?

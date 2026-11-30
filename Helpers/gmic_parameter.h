@@ -54,6 +54,9 @@
 
 #include <string>
 #include <utility>
+#include <vector>
+
+#include "gmic_faves.h"
 
 namespace gmic_ofx {
 
@@ -204,6 +207,9 @@ struct GlobalData
 	// run the filter's preview command after each user edit of its parameters, for its status
 	// (EffectData::statusOnEdit, issue #173)
 	bool statusOnEdit = false;
+	// G'MIC-Qt's faves of the filter when the plug-in was loaded (issue #185, see pluginSetup), in
+	// the order of the faves file: the options of the Fave parameter (kFaveParam)
+	std::vector<Fave> faves;
 
 	GlobalData() {
 		param[0] = Parameter("input", "Input", ParamType::Layer);
