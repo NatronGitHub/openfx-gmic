@@ -125,6 +125,17 @@ const char* const kGuiFilters =
 	"#@gui !<b><i>[ New Version Available! ]</i></b> : _none_, _none_\n"
 	"#@gui : note = note{\"A new version is available\"}\n";
 
+// The input mode declared on the filter line (issue #187): "*" (All) and "+" (Active and below)
+// make a filter with layer inputs; "+" also keeps it at 4 of them (EffectData::activeAndBelow).
+const char* const kInputModes =
+	"#@gui _<i>Layers</i>\n"
+	"#@gui Test Mode All : fx_ma, fx_ma : *\n"
+	"#@gui : X = float(1,0,2)\n"
+	"#@gui Test Mode Below : fx_mb, fx_mb(0) : +\n"
+	"#@gui : X = float(1,0,2)\n"
+	"#@gui Test Mode None : fx_mn, fx_mn\n"
+	"#@gui : X = float(1,0,2)\n";
+
 // "<name>" in <category>[, no command], or "hidden" (d null)
 std::string describe(const gmic_ofx::EffectData* d)
 {
@@ -261,6 +272,21 @@ int main()
 		const bool ok = got == c.expected;
 		if (!ok) ++failed;
 		std::printf("%s faves, %s: %s (expected %s)\n", ok ? "ok" : "FAIL", c.what, got.c_str(), c.expected);
+	}
+	// the declared input modes: the id, then multiLayer and activeAndBelow
+	const std::vector<gmic_ofx::Filter> modeFilters = gmic_ofx::gmic_parse_multi(kInputModes);
+	const struct { const char* id; bool multiLayer; bool activeAndBelow; } modeCases[] = {
+		{ "eu.gmic.TestModeAll", true, false },
+		{ "eu.gmic.TestModeBelow", true, true },
+		{ "eu.gmic.TestModeNone", false, false },
+	};
+	for (const auto& c : modeCases) {
+		const gmic_ofx::EffectData* const d = find(modeFilters, c.id);
+		const bool ok = d && d->multiLayer == c.multiLayer && d->activeAndBelow == c.activeAndBelow;
+		if (!ok) ++failed;
+		std::printf("%s %s: %s (expected multiLayer %d, activeAndBelow %d)\n", ok ? "ok" : "FAIL", c.id,
+			!d ? "hidden" : (std::string("multiLayer ") + (d->multiLayer ? "1" : "0") + ", activeAndBelow " +
+				(d->activeAndBelow ? "1" : "0")).c_str(), c.multiLayer, c.activeAndBelow);
 	}
 	// the locale: the first one with a decimal comma that the system has
 	const char* locale = nullptr;

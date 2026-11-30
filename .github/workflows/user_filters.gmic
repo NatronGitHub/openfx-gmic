@@ -377,6 +377,9 @@ fx_userfile_layer_stack :
   repeat $n if abs(i(#$>,0,0,0,0)-255*$>/16)>0.5 ok=0 fi done
   k[0] fill_color {255*$n/16},{255*$ok},0,255
 
+# the same, with G'MIC-Qt's input mode "+" (Active and below, two layers): it keeps 4 layer inputs
+#@gui User File Layer Pair : fx_userfile_layer_stack, fx_userfile_layer_stack : +
+
 # two results that G'MIC's gui_merge_layers can't merge (#260): [1] has 5 channels. Output Layer
 # Merged gives Layer 0, green, with a warning on the node
 #@gui User File Merge Fails : fx_userfile_merge_fails, fx_userfile_merge_fails

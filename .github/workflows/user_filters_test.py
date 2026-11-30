@@ -24,7 +24,8 @@ value whatever its type, also with a visibility ("{}_0", "{}_1", #231), after ed
 render, which runs its preview command first.
 User File Layer Stack gets Source and its 15 layer inputs (#187), each a solid color: its output
 shows how many images it got, and whether they came in order; with Layer -9 unconnected, it gets
-the first 9 only.
+the first 9 only. User File Layer Pair, the same filter with G'MIC-Qt's input mode "+" (Active and
+below), must have only 4 layer inputs, as before #187.
 The file also defines a command that the plug-in hot-fixes, which must be kept, with a note. Its
 User File Cpus filter fills its output with G'MIC's $_cpus, rendered without OMP_NUM_THREADS so
 that the plug-in sets it (#188): the value, printed, must be the number of CPUs (hostDemo runs one
@@ -351,15 +352,18 @@ STACK_PLUGIN = 'eu.gmic.UserFileLayerStack'
 STACK_LAYERS = 15
 
 
-def stack_inputs(unconnected=()):
+def stack_inputs(unconnected=(), layers=STACK_LAYERS):
     """hostDemo's inputs of STACK_PLUGIN: Source black, Layer -k red k/16, or none if k is in unconnected."""
     args = ['-i', 'Source=solid:0,0,0,1']
-    for k in range(1, STACK_LAYERS + 1):
+    for k in range(1, layers + 1):
         spec = 'none' if k in unconnected else 'solid:%g,0,0,1' % (k / 16.0)
         args += ['-i', 'Layer -%d=%s' % (k, spec)]
     return args
 
 
+# its 4 layer inputs (input mode "+", Active and below: the filters with layer inputs that keep 4)
+PAIR_PLUGIN = 'eu.gmic.UserFileLayerPair'
+PAIR_LAYERS = 4
 STACK_CASES = [
     ('all %d layer inputs' % STACK_LAYERS, stack_inputs(), (1.0, 1.0, 0.0)),
     ('Layer -9 unconnected', stack_inputs(unconnected=(9,)), (9 / 16.0, 1.0, 0.0)),
@@ -1396,13 +1400,34 @@ def check_status(host, plugins, work):
     return problems
 
 
+def check_inputs(pid, report, layers):
+    """Checks that a plug-in's input clips are Source and Layer -1 to Layer -layers.
+
+    Args:
+        pid: the plug-in id, for the problems.
+        report: hostDemo's parsed report.json, or None (a failed render, already a problem).
+        layers: the number of layer inputs that the plug-in must have.
+
+    Returns:
+        A list of problems, empty if the inputs are these.
+    """
+    if report is None:
+        return []
+    expected = ['Source'] + ['Layer -%d' % k for k in range(1, layers + 1)]
+    found = sorted(report.get('inputs') or {})
+    if found != sorted(expected):
+        return ['%s: input clips %s, expected %s' % (pid, found, expected)]
+    return []
+
+
 def check_layers(host, plugins, work):
-    """Renders LAYERS_PLUGIN with each Output Layer of LAYER_CASES, MERGE_FAILS_PLUGIN, and STACK_PLUGIN.
+    """Renders LAYERS_PLUGIN with each Output Layer of LAYER_CASES, and the other layer plug-ins.
 
     MERGE_FAILS_PLUGIN, whose results G'MIC can't merge, must output Layer 0 with a warning: on
     hostDemo, on the node, without the log line of a warning that the host didn't show; on
     hostDemo --ofx11, which refuses persistent messages, in that log line (#274).
     STACK_PLUGIN must get its layer inputs in order, up to the first unconnected one (STACK_CASES).
+    PAIR_PLUGIN (input mode "+") must have 4 layer inputs only, and get them in order.
 
     Args:
         host: the path of hostDemo.
@@ -1440,10 +1465,15 @@ def check_layers(host, plugins, work):
         print('Output Layer (#207, #260, #274): %d cases checked' % (len(LAYER_CASES) + 2))
     stack_problems = []
     for name, args, output in STACK_CASES:
-        found, _, _ = render_report(host, plugins, work, STACK_PLUGIN, args, output, clips=())
+        found, report, _ = render_report(host, plugins, work, STACK_PLUGIN, args, output, clips=())
         stack_problems += ['%s, %s: %s' % (STACK_PLUGIN, name, p) for p in found]
+        stack_problems += check_inputs(STACK_PLUGIN, report, STACK_LAYERS)
+    found, report, _ = render_report(host, plugins, work, PAIR_PLUGIN, stack_inputs(layers=PAIR_LAYERS),
+                                     ((PAIR_LAYERS + 1) / 16.0, 1.0, 0.0), clips=())
+    stack_problems += ['%s: %s' % (PAIR_PLUGIN, p) for p in found]
+    stack_problems += check_inputs(PAIR_PLUGIN, report, PAIR_LAYERS)
     if not stack_problems:
-        print('layer inputs (#187): %d cases checked' % len(STACK_CASES))
+        print('layer inputs (#187): %d cases checked' % (len(STACK_CASES) + 1))
     return problems + stack_problems
 
 

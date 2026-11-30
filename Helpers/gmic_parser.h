@@ -110,6 +110,9 @@ struct EffectData {
 	std::string guiPreviewCommand;
 	std::string notes;
 	bool multiLayer = false;
+	// the filter line declares G'MIC-Qt's input mode "+" (Active and below: the active layer and
+	// the one below it), e.g. Fade Layers, Blend [Fade]; also multiLayer
+	bool activeAndBelow = false;
 	// no main command ("_none_" or empty) but a preview command: always render with the preview
 	// command, as G'MIC-Qt's preview
 	bool previewOnly = false;

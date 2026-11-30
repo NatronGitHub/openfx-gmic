@@ -226,17 +226,32 @@ string homeFolder()
 // inputs in all, as openfx-misc's Switch and ContactSheet have on hosts that don't fold inputs.
 // Natron doesn't fold these: it folds only the inputs named after the first one, here Source. 4
 // before issue #187: the others come after them, so that saved projects keep their connections.
+// The filters that declare G'MIC-Qt's input mode "Active and below" (two layers) keep their 4.
 static constexpr int kNofLayerInputs = 15;
-static constexpr int kNofLayerInputsBefore187 = 4; // (also counted for every filter, below)
+static constexpr int kNofLayerInputsBefore187 = 4;
 static_assert(1 + kNofLayerInputs <= kMaxLayers, "Source and the layer inputs fit in SequenceData::inWorld");
+
+// the number of layer inputs of a filter (see kNofLayerInputs)
+static int nofLayerInputs(const EffectData& effectData)
+{
+	if (!effectData.multiLayer) return 0;
+	return effectData.activeAndBelow ? kNofLayerInputsBefore187 : kNofLayerInputs;
+}
 
 // parameters added by pluginSetup besides the filter's own: Source, 4 layer inputs (counted for
 // every filter, as before issue #187, so that the same filters fit in the table), Command, the
-// "Advanced Options" group (start and end) and its 8 parameters; for the filters with layer inputs,
-// also the other layer inputs, the "Layer Times" group (start and end), Layers from Source and the
-// time offset of each layer input
+// "Advanced Options" group (start and end) and its 8 parameters
 static constexpr int kNofExtraParams = 1 + kNofLayerInputsBefore187 + 1 + 2 + 8;
-static constexpr int kNofMultiLayerParams = (kNofLayerInputs - kNofLayerInputsBefore187) + 2 + 1 + kNofLayerInputs;
+
+// the other parameters that pluginSetup adds for a filter with layer inputs: its layer inputs past
+// the first 4, the "Layer Times" group (start and end), Layers from Source and the time offset of
+// each layer input
+static int nofMultiLayerParams(const EffectData& effectData)
+{
+	if (!effectData.multiLayer) return 0;
+	const int n = nofLayerInputs(effectData);
+	return (n - kNofLayerInputsBefore187) + 2 + 1 + n;
+}
 
 // the name of layer input k (1 to kNofLayerInputs), as G'MIC-Qt counts the layers below the active
 // one (Source, Layer 0)
@@ -915,7 +930,7 @@ PluginGlobalData loadPluginGlobalData()
 		// Leave out the few filters that do not fit (e.g. "Transfer Color [Reduced Colors]" in
 		// G'MIC 4.0.7, with several hundred parameters) instead of overflowing the table.
 		leaveOutFilters([](const EffectData& d) {
-			return (int)d.param.size() + kNofExtraParams + (d.multiLayer ? kNofMultiLayerParams : 0) > kMaxParams;
+			return (int)d.param.size() + kNofExtraParams + nofMultiLayerParams(d) > kMaxParams;
 		});
 		// The plug-ins that the user's list disables are not registered (OFX has no way to only hide
 		// them from the menus). The bundle's list enables every plug-in: it isn't read.
@@ -1207,7 +1222,8 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	globalDataP->statusOnEdit = effectData.statusOnEdit;
 
 	if (effectData.multiLayer) {
-		for (int k = 1; k <= kNofLayerInputs; ++k) {
+		const int nofLayers = nofLayerInputs(effectData);
+		for (int k = 1; k <= nofLayers; ++k) {
 			globalDataP->param[p] = Parameter(layerInputName(k), "", ParamType::Layer);
 			++p;
 		}
@@ -1219,13 +1235,13 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		globalDataP->param[p] = Parameter("Layer Times", "", ParamType::TopicStart);
 		globalDataP->param[p].flags = 1; // closed
 		++p;
-		globalDataP->param[p] = Parameter(kLayersFromSourceParam, "", ParamType::Int, 0, kNofLayerInputs, 0, 0, 0, 0, "");
+		globalDataP->param[p] = Parameter(kLayersFromSourceParam, "", ParamType::Int, 0, nofLayers, 0, 0, 0, 0, "");
 		globalDataP->param[p].flags = 1;
 		globalDataP->param[p].hint = "Number of layer inputs taken from Source instead of their own input: "
 			"Layer -1 to Layer -N are then Source at the render time plus their time offset, e.g. the "
 			"previous frames with offsets -1, -2... (set when N is raised, for offsets still at 0). 0: off.";
 		++p;
-		for (int k = 1; k <= kNofLayerInputs; ++k) {
+		for (int k = 1; k <= nofLayers; ++k) {
 			globalDataP->param[p] = Parameter(layerInputName(k) + kTimeOffsetParamSuffix, "", ParamType::Int, -1000, 1000, 0, 0, 0, 0, "");
 			globalDataP->param[p].flags = 1;
 			globalDataP->param[p].hint = "Frame offset of " + layerInputName(k) + ": its image is fetched at "

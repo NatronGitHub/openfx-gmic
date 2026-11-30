@@ -524,13 +524,10 @@ void processParam(const string& s, EffectParameter& cp)
 	}
 }
 
-// Does the filter use more than one input layer? G'MIC filters have no explicit declaration, so look
-// at the GUI text: "... layers", or a reference to a "top layer", "bottom layer", "upper layer" or
-// "lower layer" (e.g. Stylize: "Custom Style (Top Layer)", Smooth [Guided]: "Guide As = Top Layer").
-static bool usesSeveralLayers(const string& content)
+// The input mode that the filter line declares for G'MIC-Qt: "#@gui Name : cmd, preview : *" ('*',
+// All) or "+" ('+', Active and below), e.g. Align Layers, Blend [Standard], Fade Layers; or '\0'
+static char declaredInputMode(const string& content)
 {
-	// explicit input mode on the filter line: "#@gui Name : cmd, preview : *" (or "+"),
-	// e.g. Align Layers, Blend [Standard], Transfer Colors
 	const vector<string> lines = strSplit(content, '\n');
 	for (size_t i = 0; i < lines.size(); ++i) {
 		const string& l = lines[i];
@@ -548,10 +545,22 @@ static bool usesSeveralLayers(const string& content)
 		if (c2 != string::npos) {
 			const string mode = strTrim(l.substr(c2 + 1), " \t\r");
 			if (!mode.empty() && (mode[0] == '*' || mode[0] == '+')) {
-				return true;
+				return mode[0];
 			}
 		}
 		break; // only the first (filter) line declares the input mode
+	}
+	return '\0';
+}
+
+// Does the filter use more than one input layer? G'MIC filters have no explicit declaration, so look
+// at the GUI text: "... layers", or a reference to a "top layer", "bottom layer", "upper layer" or
+// "lower layer" (e.g. Stylize: "Custom Style (Top Layer)", Smooth [Guided]: "Guide As = Top Layer").
+static bool usesSeveralLayers(const string& content)
+{
+	// explicit input mode on the filter line (see declaredInputMode)
+	if (declaredInputMode(content) != '\0') {
+		return true;
 	}
 	const size_t layers = content.find(" layers");
 	if (layers != string::npos && layers > 0) {
@@ -829,6 +838,7 @@ static void gmic_parse_single(const string& content, EffectData& cd)
 		cd.param.insert(cd.param.begin() + i + 1, e);
 	}
 	cd.multiLayer = usesSeveralLayers(content);
+	cd.activeAndBelow = declaredInputMode(content) == '+';
 	// a hidden value() parameter holding a placeholder string (e.g. Shear's "place_string_here")
 	// is filled in by G'MIC-Qt from the status set by the preview command (issue #52): run the
 	// preview command first (see markPersistentFilters for the other rule)
