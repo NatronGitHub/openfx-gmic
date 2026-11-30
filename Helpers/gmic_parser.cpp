@@ -556,10 +556,11 @@ static char declaredInputMode(const string& content)
 // Does the filter use more than one input layer? G'MIC filters have no explicit declaration, so look
 // at the GUI text: "... layers", or a reference to a "top layer", "bottom layer", "upper layer" or
 // "lower layer" (e.g. Stylize: "Custom Style (Top Layer)", Smooth [Guided]: "Guide As = Top Layer").
-static bool usesSeveralLayers(const string& content)
+// (inputMode: the filter's declaredInputMode)
+static bool usesSeveralLayers(const string& content, char inputMode)
 {
-	// explicit input mode on the filter line (see declaredInputMode)
-	if (declaredInputMode(content) != '\0') {
+	// explicit input mode on the filter line
+	if (inputMode != '\0') {
 		return true;
 	}
 	const size_t layers = content.find(" layers");
@@ -837,8 +838,9 @@ static void gmic_parse_single(const string& content, EffectData& cd)
 		e.removable = cd.param[i].removable;
 		cd.param.insert(cd.param.begin() + i + 1, e);
 	}
-	cd.multiLayer = usesSeveralLayers(content);
-	cd.activeAndBelow = declaredInputMode(content) == '+';
+	const char inputMode = declaredInputMode(content);
+	cd.multiLayer = usesSeveralLayers(content, inputMode);
+	cd.activeAndBelow = inputMode == '+';
 	// a hidden value() parameter holding a placeholder string (e.g. Shear's "place_string_here")
 	// is filled in by G'MIC-Qt from the status set by the preview command (issue #52): run the
 	// preview command first (see markPersistentFilters for the other rule)
