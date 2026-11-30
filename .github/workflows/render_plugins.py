@@ -102,10 +102,11 @@ EXPECTED_FAIL = {
     'eu.gmic.Softlight': ("softlight: Select 1-2 images",
                           "test: afre_softlight takes 1 or 2 images, and gets the 16 connected inputs"),
     # its pairs of layers (Merge mode) are read at 2k, 2k+1 after the earlier pairs were merged into
-    # one image each: from 6 layers on, a pair is past the end of the stack (5 layers rendered)
+    # one image each: with 4 layers, or 6 and more, a pair is past the end of the stack (the gmic
+    # command line too; 2, 3 and 5 layers work)
     'eu.gmic.ColorizePhotographs': ("Invalid selection '[10,11]'",
                                     "fx_recolorize reads its pairs of layers past the end of the stack "
-                                    "from 6 layers on (also in G'MIC-Qt); this test connects 16"),
+                                    "with 4 layers or 6 and more (also in G'MIC-Qt); this test connects 16"),
     'eu.gmic.DOFManipulation': ("This option is available for single layer only",
                                 "test: its default input mode needs a single layer, and gets the 16 connected inputs"),
 }
