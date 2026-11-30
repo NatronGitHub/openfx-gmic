@@ -7,7 +7,9 @@
 #   GMIC_PLUGIN_DIR      the directory holding GMIC.ofx.bundle (required)
 #   NATRON_TEST_PLUGINS  more plug-in directories (colon-separated), e.g. openfx-misc's, for its
 #                        Constant generator (optional); OFX_PLUGIN_PATH is ignored: Natron gets only
-#                        these and GMIC_PLUGIN_DIR, and no other GMIC.ofx.bundle may be found
+#                        these, GMIC_PLUGIN_DIR and Natron's bundled plug-ins (not the default OpenFX
+#                        locations nor the user's Natron settings), and no other GMIC.ofx.bundle may
+#                        be found
 #   NATRON_COMMIT        the Natron commit whose Tests/gui helpers are fetched (default RB-2.6)
 #   NATRON_TEST_WRAPPER  a command to run Natron and NatronRenderer with, e.g. a debugger script (optional)
 #   OUT                  the work directory (default ./natron-tests): logs, screenshots, caches
@@ -28,10 +30,10 @@ fi
 no_skip=${NATRON_TESTS_NO_SKIP:-0}
 plugin_path=$GMIC_PLUGIN_DIR${NATRON_TEST_PLUGINS:+:$NATRON_TEST_PLUGINS}
 # another GMIC.ofx.bundle could be loaded instead of the one under test: in the other plug-in
-# directories, Natron's bundled plug-ins or the default OpenFX locations
+# directories or Natron's bundled plug-ins (Natron skips the default OpenFX locations, see
+# natron_settings below)
 IFS=: read -r -a others <<< "${NATRON_TEST_PLUGINS:-}"
-for d in ${others[@]+"${others[@]}"} "$NATRON_BIN_DIR/Plugins/OFX/Natron" "$NATRON_BIN_DIR/../Plugins/OFX/Natron" \
-    /usr/OFX/Plugins /Library/OFX/Plugins "${COMMONPROGRAMFILES:-/nonexistent}/OFX/Plugins"; do
+for d in ${others[@]+"${others[@]}"} "$NATRON_BIN_DIR/Plugins/OFX/Natron" "$NATRON_BIN_DIR/../Plugins/OFX/Natron"; do
   if [ -n "$d" ] && [ -e "$d/GMIC.ofx.bundle" ]; then
     echo "FAIL: $d/GMIC.ofx.bundle could be loaded instead of $GMIC_PLUGIN_DIR/GMIC.ofx.bundle"
     exit 1
@@ -39,6 +41,12 @@ for d in ${others[@]+"${others[@]}"} "$NATRON_BIN_DIR/Plugins/OFX/Natron" "$NATR
 done
 # shellcheck disable=SC2206  # a command and its arguments
 wrapper=(${NATRON_TEST_WRAPPER:-})
+# Natron's default settings (--test implies --no-settings; NatronRenderer would read the user's, with
+# their OpenFX plug-in paths), with its "Enable default OpenFX plugins location" preference off: no
+# plug-ins from the default OpenFX locations (/usr/OFX/Plugins, /Library/OFX/Plugins or
+# Common Files\OFX\Plugins, nor /usr/OFX/Natron, /usr/OFX/Nuke and their equivalents), which would
+# change what the tests run with, or clutter their logs with load errors (#285)
+natron_settings=(--setting useStdOFXPluginsLocation=False)
 
 # the tests and Natron's helpers in one directory, which Natron puts on sys.path
 scripts=$out/scripts
@@ -69,12 +77,12 @@ for t in "$@"; do
   [ -f "$here/$name.gmic" ] && cache=$o/cache
   start=$(date +%s)
   case "$name" in
-    headless_*) cmd=("$renderer" -t "$scripts/$name.py") ;;
+    headless_*) cmd=("$renderer" --no-settings "${natron_settings[@]}" -t "$scripts/$name.py") ;;
     *)
       if [ $gui_display = 0 ] || [ ! -x "$natron" ]; then
         cmd=()
       else
-        cmd=("$natron" --test "$scripts/$name.py")
+        cmd=("$natron" "${natron_settings[@]}" --test "$scripts/$name.py")
       fi ;;
   esac
   if [ ${#cmd[@]} = 0 ]; then
