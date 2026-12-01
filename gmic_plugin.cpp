@@ -1884,11 +1884,11 @@ static int downsampleFactorOf(const SequenceData* sequenceDataP, const GlobalDat
 }
 
 // An input's size and offset in pixels scaled by zoom (at most 1: Resize Mode "Downsample 1/N",
-// 1/N), as G'MIC-Qt scales its layers for its zoomed preview: the size rounded, at least 1 pixel
-// (issue #311: G'MIC's resize refuses 0) and at most the size (CroppedImageListProxy.cpp,
-// scaledSize); the pos(dx,dy) offset truncated (GmicProcessor::updateImageNames, clampedToInt),
-// also a negative one (a layer left of or above Source; G'MIC-Qt's pattern "pos\((\d*)..." leaves
-// a pos with a negative x unscaled).
+// 1/N; a press's preview image), as G'MIC-Qt scales its layers for its zoomed preview: the size
+// rounded, at least 1 pixel (issue #311: G'MIC's resize refuses 0) and at most the size
+// (CroppedImageListProxy.cpp, scaledSize); the pos(dx,dy) offset truncated
+// (GmicProcessor::updateImageNames, clampedToInt), also a negative one (a layer left of or above
+// Source; G'MIC-Qt's pattern "pos\((\d*)..." leaves a pos with a negative x unscaled).
 static int scaledSize(int size, double zoom)
 {
 	return (int)std::max(1., std::min(std::round(size * zoom), (double)size));
@@ -4453,8 +4453,10 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	unsigned int nofImages = gmicInputImages(sequenceDataP, globalDataP, images.data());
 	if (nofImages == 0) return run; // no Source image
 	// G'MIC-Qt's preview image: the inputs, all scaled by the same factor so that the largest one
-	// fits in kPressPreviewSize pixels (fullCommand then gives its size in _preview_width...). The
-	// status values that depend on the image size may differ slightly from a full-size run's.
+	// fits in kPressPreviewSize pixels (fullCommand then gives its size in _preview_width...), each
+	// one's offset from Source as well (issue #313), as G'MIC-Qt scales them (scaledSize,
+	// scaledOffset), and names them with it (GmicProcessor::updateImageNames). The status values
+	// that depend on the image size may differ slightly from a full-size run's.
 	SequenceData proxy = sequenceData;
 	std::vector<std::vector<float>> proxyBuffers(nofImages);
 	{
@@ -4467,17 +4469,26 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 		const int ds = downsampleFactorOf(&sequenceData, globalDataP);
 		if (extent > kPressPreviewSize * ds) {
 			const double factor = (double)kPressPreviewSize * ds / extent;
+			const World& source = sequenceData.inWorld[0];
+			const int sourceTop = source.origin_y + scaledSize(source.height, factor);
 			for (unsigned int i = 0; i < nofImages; ++i) {
 				World& w = proxy.inWorld[i];
-				const int pw = std::max(1, (int)std::lround(w.width * factor)), ph = std::max(1, (int)std::lround(w.height * factor));
+				// the offset of its top-left corner from Source's, as gmicInputName measures it
+				const int dx = w.origin_x - source.origin_x;
+				const int dy = (source.origin_y + source.height) - (w.origin_y + w.height);
+				const int pw = scaledSize(w.width, factor), ph = scaledSize(w.height, factor);
 				proxyBuffers[i] = downscalePlanar(w, pw, ph);
 				w.width = pw;
 				w.height = ph;
+				w.origin_x = source.origin_x + scaledOffset(dx, factor);
+				w.origin_y = sourceTop - scaledOffset(dy, factor) - ph;
 				w.data = proxyBuffers[i].data();
 			}
 			nofImages = gmicInputImages(&proxy, globalDataP, images.data());
 		}
 	}
+	// (issue #313) the layers' names with their pos(dx,dy), as for a render (pluginProcess)
+	nameInputImages(&proxy, globalDataP, nofImages, images.data());
 	// options of its own (and so an error message of its own): a render of the instance may run at
 	// the same time (the host calls the instance changed action from its main thread)
 	GmicInstanceData instanceData;
