@@ -53,9 +53,6 @@ POCKETFFT_PATCHES = patches/pocketfft-no-thread-local.sh
 # - cimg-same-reuse.sh: same() no longer writes its result into a live temporary, e.g.
 #   'a=1;sin(a)+same(vector36(a),vector36(a))' gave 2 (https://github.com/GreycLab/CImg/issues/512,
 #   #246)
-# - cimg-hypot-layout.sh: hypot() of 1 or 2 values doesn't overflow or underflow with CImg
-#   develop's opcode layout (does nothing with CImg 4.0.8) (https://github.com/GreycLab/CImg/issues/510,
-#   #244)
 # - cimg-fftw-no-cleanup-at-unload.sh (FFT=fftw3): no fftw_cleanup_threads() in the destructor of
 #   CImg's static FFTW3_static, run by the host's dlclose(): FFTW's worker threads were still
 #   exiting when the plug-in was unmapped (crash after the render, e.g. ABN Filigrees on Linux)
@@ -74,7 +71,7 @@ POCKETFFT_PATCHES = patches/pocketfft-no-thread-local.sh
 #   error on macOS): develop needs it too, keep it until upstream fixes it
 # G'MIC 4.0.8 has the fixes of the other patches that 4.0.7 needed (see CHANGELOG.md), and CImg's
 # pocketfft support (cimg_use_pocketfft, https://github.com/GreycLab/CImg/pull/497).
-CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth2.sh patches/cimg-log1p-peephole.sh patches/cimg-abs-peephole.sh patches/cimg-fusion-guards.sh patches/cimg-vector-assign.sh patches/cimg-same-reuse.sh patches/cimg-hypot-layout.sh patches/cimg-fftw-no-cleanup-at-unload.sh patches/cimg-msvc-snprintf.sh patches/cimg-run-realloc.sh
+CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth2.sh patches/cimg-log1p-peephole.sh patches/cimg-abs-peephole.sh patches/cimg-fusion-guards.sh patches/cimg-vector-assign.sh patches/cimg-same-reuse.sh patches/cimg-fftw-no-cleanup-at-unload.sh patches/cimg-msvc-snprintf.sh patches/cimg-run-realloc.sh
 
 # The same for gmic.cpp, applied after CIMG_PATCHES:
 # - gmic-win-thread-stack.sh: an 8 MiB stack for the threads of G'MIC's 'parallel' command on

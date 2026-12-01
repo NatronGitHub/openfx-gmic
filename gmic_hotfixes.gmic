@@ -235,46 +235,6 @@ blend alpha,0.5,1
 gt 128
 mul 255
 
-#@hotfix fx_apply_curve - bc84f280209c2719
-# gmic-community 0b7424dd (after 4.0.8) removed fx_apply_curve, _fx_apply_curve, negative and
-# transfer_colors from include/david_tschumperle.gmic, but 9 filters of other community files
-# still call them, and fail with "Unknown command": Zone System, Metallic Look, Simple Noise
-# Canvas, Make Old Squiggly, Morphology Painting, Night HDR Image Black Noise Correction
-# (fx_apply_curve), CeKoaSa 010 (transfer_colors), Test Dither Color and Chalk It Up with Invert
-# Colors on (negative). https://github.com/NatronGitHub/openfx-gmic/issues/229. The four blocks
-# restore them, as G'MIC 4.0.8's built-in standard library defines them: with 4.0.8, each is
-# that definition (the block is skipped silently).
-# Upstream: https://github.com/GreycLab/gmic-community/issues/313.
-fx_apply_curve :
-ac "_fx_apply_curve ${1-13}",$14,$15
-
-#@hotfix _fx_apply_curve - c8780b96a8cfdfcd apply_curve
-# See fx_apply_curve above.
-_fx_apply_curve :
-apply_curve $13,0,$1,${"if $2>=0 u $2,$3, else u \"\" fi"}${"if $4>=0 u $4,$5, else u \"\" fi"}${"if $6>=0 u $6,$7, else u \"\" fi"}${"if $8>=0 u $8,$9, else u \"\" fi"}${"if $10>=0 u $10,$11, else u \"\" fi"}255,$12
-
-#@hotfix negative - 1c30c3cde7cfb451
-# See fx_apply_curve above.
-negative :
-e[^-1] "Compute negative of image$?."
-v - repeat $! l[$>] - {iM} done done * -1 v +
-
-#@hotfix transfer_colors - 4bca2144105c8a74 histogram_cumul rgb2ycbcr split_opacity to_colormode to_rgb ycbcr2rgb
-# See fx_apply_curve above.
-transfer_colors : skip ${2=0}
-e[^-1] "Transfer colors of image $1 to image$?."
-v - pass$1 0 mv. 0 to_rgb[0] to_colormode[^0] {max(3,${-max_s})} c 0,255
-repeat $! l[$>] split_opacity rgb2ycbcr[0] a c done done
-l[0] s c histogram_cumul 256,1,0,255 a c * 255 done
-repeat $!-1 l[0,{$<+1}]
-if $2 repeat 3 sh[0,1] $> equalize. 256,0,255 index. ..,0,0 rm[-2,-1] done
-else repeat 2 sh[0,1] {$>+1} equalize. 256,0,255 index. ..,0,0 rm[-2,-1] done
-fi
-done done rm[0]
-repeat $! l[$>] split_opacity ycbcr2rgb[0] a c done done
-c 0,255
-v +
-
 #@hotfix _hcolor 4035fe4434fd33e6 a2732c7959ccb53d
 # Hair Locks (gtutor_hairlock) draws its hues with '360.0*(...)%1', meant as 360 times the
 # fractional part: that is what CImg 4.0.8 computes, where '%' binds tighter than '*', but CImg

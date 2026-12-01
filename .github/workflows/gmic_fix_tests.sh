@@ -69,10 +69,6 @@ check 245 "'V = f(V)' with f() reading V" "2,1,4,3" e '{A=[1,2,3,4];B=[0,1,1,0];
 check 245 "'X = sort(X)' still sorts in place" "1,2,3" e '{A=[3,1,2];A=sort(A);A}'
 # https://github.com/GreycLab/CImg/issues/512: patches/cimg-same-reuse.sh
 check 246 "same() doesn't overwrite a live temporary" "1.8414709848078965" e '{a=1;sin(a)+same(vector36(a),vector36(a))}'
-# https://github.com/GreycLab/CImg/issues/510: patches/cimg-hypot-layout.sh (the bug is only in CImg
-# develop: on 4.0.8 the patch does nothing, and the checks pass without it)
-check 244 "hypot() doesn't overflow" "1.414213562373095e+200" e '{hypot(1e200,1e200)}'
-check 244 "hypot() doesn't underflow" "1.414213562373095e-200" e '{hypot(1e-200,1e-200)}'
 # a run() that re-allocates the image list of a fill/eval of an image: an error, not a write into
 # the freed image (with the bug, the writes were lost: 7).
 # https://github.com/GreycLab/gmic/issues/231: patches/cimg-run-realloc.sh
@@ -93,14 +89,6 @@ check 243 "eval without a selection may still re-allocate the image list" "41" \
   100,100 eval "for(k=0,k<40,++k,run('1x1'))" e '$!'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
-# https://github.com/GreycLab/gmic-community/issues/313: the hot fixes fx_apply_curve,
-# _fx_apply_curve, negative and transfer_colors (the bug is only in gmic-community after 4.0.8:
-# on 4.0.8 the fixes are not applied, and the checks only matter in the G'MIC develop job)
-check 229 "Zone System (fx_apply_curve)" "ok" 64,64,1,3,"x*4" fx_zonesystem 1,10,1,1,0,255,0 e ok
-check 229 "Test Dither Color (negative)" "ok" 64,64,1,3,"x*4" samj_test_Dither_Color 2,0,230,230,150,0,0 e ok
-check 229 "CeKoaSa 010 (transfer_colors)" "ok" 64,64,1,3,"x*4" samj_CeKoaSa_010 30,10,0.1,2,10 e ok
-check 229 "Chalk It Up with Invert Colors on (negative)" "ok" \
-  64,64,1,3,"x*4" samj_chalkitup 5,2.5,1.5,50,1,5,5,1,0,7,0.8,1.9,7,0 e ok
 # a constant hue of 90 degrees: more green than red (with the bug, a hue under 1 degree: red).
 # https://github.com/GreycLab/gmic-community/issues/314: the hot fix _hcolor (the bug is only with
 # CImg develop's precedence of '%'; the fix gives the same hues on 4.0.8)
