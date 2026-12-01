@@ -422,6 +422,28 @@ def _outputs_written(d):
     return bool(files) and all(os.path.exists(os.path.join(d, f)) for f in files)
 
 
+def render_env(plugins, work):
+    """The environment of a render: os.environ, with OFX_PLUGIN_PATH and HOME set.
+
+    The home folder (Windows: USERPROFILE), where filters with an empty folder parameter write
+    their files (e.g. Valeur Moyenne LCH), is in the work directory; so is G'MIC's folder
+    (gmic::path_rc(): HOME's .config/gmic, without GMIC_PATH and XDG_CONFIG_HOME), except on
+    Windows, where it is the runner's %APPDATA%/gmic (APPDATA is not changed).
+
+    Args:
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory (its home is HOME and USERPROFILE).
+
+    Returns:
+        A dict of the environment variables.
+    """
+    home = os.path.join(work, 'home')
+    env = dict(os.environ, OFX_PLUGIN_PATH=plugins, HOME=home, USERPROFILE=home)
+    for var in ('GMIC_PATH', 'XDG_CONFIG_HOME'):
+        env.pop(var, None)
+    return env
+
+
 def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, frame='0', extra_env=None,
            expected_log=(), case=None):
     """Renders a plug-in at frame 0 with hostDemo, in its own directory, and checks the render.
@@ -456,14 +478,7 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
            '--report', 'report.json']
     for c in clips:
         cmd += ['-i', c + '=file:../input.pfm']
-    # the home folder (Windows: USERPROFILE), where filters with an empty folder parameter write
-    # their files (e.g. Valeur Moyenne LCH), is in the work directory; so is G'MIC's folder
-    # (gmic::path_rc(): HOME's .config/gmic, without GMIC_PATH and XDG_CONFIG_HOME), except on
-    # Windows, where it is the runner's %APPDATA%/gmic (APPDATA is not changed)
-    home = os.path.join(work, 'home')
-    env = dict(os.environ, OFX_PLUGIN_PATH=plugins, HOME=home, USERPROFILE=home)
-    for var in ('GMIC_PATH', 'XDG_CONFIG_HOME'):
-        env.pop(var, None)
+    env = render_env(plugins, work)
     # extra_env: variables to set, or to remove (None), for this render only
     for name, value in (extra_env or {}).items():
         if value is None:

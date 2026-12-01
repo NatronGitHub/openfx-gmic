@@ -124,7 +124,9 @@ endif()
 # --host <build dir> [--config <config>] reads it). Off, openfx's HostSupport isn't even
 # configured. (As a subproject, openfx builds for CMAKE_OSX_ARCHITECTURES as given, the default
 # being the build machine's architecture, like the plug-in.) Also the regression tests of
-# tests/regression, run by ctest (see the end of this file).
+# tests/regression, run by ctest (see the end of this file). With openfx's -DOFX_PYTHON_BINDINGS=ON
+# (needs nanobind; NumPy to run it), also its HostSupport Python bindings, the ofxh module
+# (<build>/openfx/HostSupport/python), for user_filters_test.py --ofxh.
 option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and tests/regression (ctest)" OFF)
 if(GMIC_BUILD_TESTS)
   set(OFX_BUILD_HOSTSUPPORT ON)
@@ -133,6 +135,9 @@ endif()
 add_subdirectory(openfx EXCLUDE_FROM_ALL)
 if(GMIC_BUILD_TESTS)
   add_custom_target(gmic_test_host ALL DEPENDS hostDemo)
+  if(TARGET ofxh)
+    add_dependencies(gmic_test_host ofxh)
+  endif()
   if(_multi_config)
     file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/hostDemo-path-$<CONFIG>.txt" CONTENT "$<TARGET_FILE:hostDemo>\n")
   else()

@@ -683,8 +683,8 @@ private:
 	OFX::StringParam* _pointsFromSource = nullptr;
 	std::vector<std::optional<OfxPointD>> _pointFromSource; // per _gd.param
 	bool _statusRunning = false; // a run for the status is going on (see runStatus)
-	// a user edit of the filter's parameters, or of Source, asks for a run for the status at the
-	// end of its instance changed bracket (see endChanged), at the time of the edit
+	// a user edit of the filter's parameters, or of its inputs, asks for a run for the status at
+	// the end of its instance changed bracket (see endChanged), at the time of the edit
 	bool _statusPending = false;
 	double _statusTime = 0.;
 	// the presses made during a run (see runStatus): (push button, time), run after it, in order
@@ -1445,22 +1445,29 @@ void GMICEffect::pointChangedByUser(int i, double time, bool moveToSource)
 	}
 }
 
-// Source connected or changed by the user: point defaults within it, then a run for the status
-// (see endChanged)
+// An input connected, disconnected or changed by the user (kOfxTypeClip, kOfxChangeUserEdited):
+// Source moves the point defaults within it. Source, or a layer input that the filter gets (with
+// Inputs not at Active, issue #304), then runs the status (see endChanged), so that the values it
+// gives come from the inputs the filter now gets, as in G'MIC-Qt, whose preview reads the layers
+// again at each run; not while Source is disconnected (the run needs it). A host that connects the
+// clips of a loaded project after kOfxActionCreateInstance gives kOfxChangePluginEdited (Natron;
+// upstream openfx main's kOfxActionInstanceChanged), which keeps the loaded values; a host that
+// gives kOfxChangeUserEdited there (as main's kOfxActionCreateInstance says, and OFX 1.5.1, where
+// loading values is a user edit) may get a run per connected input at load, with the same values.
 void GMICEffect::changedClip(const OFX::InstanceChangedArgs& args, const std::string& clipName)
 {
-	if (args.reason == OFX::eChangeUserEdit && clipName == inputName(0)) {
-		pointsMoveToSource(args.time, -1);
-		if (_gd.statusOnEdit && _inputs[0]->isConnected()) { // (not when it is disconnected)
-			_statusPending = true;
-			_statusTime = args.time;
-		}
+	if (args.reason != OFX::eChangeUserEdit || clipName == kOfxImageEffectOutputClipName) return;
+	const bool source = clipName == inputName(0);
+	if (source) pointsMoveToSource(args.time, -1);
+	if (_gd.statusOnEdit && (source || layersUsed()) && _inputs[0]->isConnected()) {
+		_statusPending = true;
+		_statusTime = args.time;
 	}
 }
 
 // The end of a bracket of instance changed actions (kOfxActionEndInstanceChanged; Natron makes one
 // per edit, also for the steps of a slider drag that it groups): if the bracket had a user edit
-// of the filter's parameters or of Source (see changedParam, changedClip), G'MIC-Qt's run of the
+// of the filter's parameters or of its inputs (see changedParam, changedClip), G'MIC-Qt's run of the
 // preview command after a change (issue #173, see runStatus), once. Not in render, where an
 // effect may not set its parameters. During a run, the host may process its events and so make
 // other brackets: an edit then runs again once the run is over.
@@ -1736,12 +1743,12 @@ void GMICEffect::predictionLimitUpdateEnabled()
 // same is not set. The run's image is discarded: a button whose filter sets no status does
 // nothing. From the instance changed action, the only place besides interacts where an effect may
 // set its parameters; the host's GUI waits for the run, which the user can cancel.
-// The same run follows each user edit of a statusOnEdit filter's parameters or of its Source
-// (no button, issue #173, see endChanged), as G'MIC-Qt's preview, or its "GUI dynamism" run when
-// the preview is off, after each change: it sets the values that the status gives, without an
-// undo step of their own (an undo of the user's edit is a user edit, which runs the status again),
-// and, on Natron, the visibilities (applyStatusVisibility). Its errors are logged only, as the
-// render reports them.
+// The same run follows each user edit of a statusOnEdit filter's parameters or of its inputs (no
+// button, issues #173 and #304, see changedClip and endChanged), as G'MIC-Qt's preview, or its
+// "GUI dynamism" run when the preview is off, after each change: it sets the values that the
+// status gives, without an undo step of their own (an undo of the user's edit is a user edit,
+// which runs the status again), and, on Natron, the visibilities (applyStatusVisibility). Its
+// errors are logged only, as the render reports them.
 void GMICEffect::runStatus(double time, std::optional<int> button)
 {
 	const bool press = button.has_value();

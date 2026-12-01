@@ -25,7 +25,10 @@ render, which runs its preview command first.
 User File Layer Stack gets Source and its 15 layer inputs (#187), each a solid color: its output
 shows how many images it got, and whether they came in order; with Layer -9 unconnected, it gets
 the first 9 only. User File Layer Pair, the same filter with G'MIC-Qt's input mode "+" (Active and
-below), must have only 4 layer inputs, as before #187.
+below), must have only 4 layer inputs, as before #187. With --ofxh (openfx's HostSupport Python
+bindings), User File Layer Status, whose status counts the images it gets, must run its status
+after a user connects or disconnects a layer input that it gets, as after a change of Source
+(#304): hostDemo can't change a clip, clip_changes_host.py does.
 The file also defines a command that the plug-in hot-fixes, which must be kept, with a note. Its
 User File Cpus filter fills its output with G'MIC's $_cpus, rendered without OMP_NUM_THREADS so
 that the plug-in sets it (#188): the value, printed, must be the number of CPUs (hostDemo runs one
@@ -382,6 +385,23 @@ INPUTS_CASES = [
     ('"*", Active, Layers from Source 15', STACK_PLUGIN, STACK_LAYERS,
      ['-s', 'Inputs=0', '-s', 'Layers from Source=15'], True, (1 / 16.0, 1.0, 1 / 16.0)),
     ('"+", Active', PAIR_PLUGIN, PAIR_LAYERS, ['-s', 'Inputs=0'], True, (1 / 16.0, 1.0, 1 / 16.0)),
+]
+# (#304) the filter whose status gives Count the number of images it gets, after changes of its
+# inputs made by clip_changes_host.py, from Source alone: (change, [Count after it, the runs for
+# the status that it made]). A user's connection or disconnection of a layer input runs the
+# status, as a change of Source does (#173); a host's own (kOfxChangePluginEdited, a project
+# load) doesn't; with Inputs at Active, the filter gets Source alone, and a layer input's change
+# runs nothing. A user's change of Inputs runs it (#289).
+LAYER_STATUS_PLUGIN = 'eu.gmic.UserFileLayerStatus'
+LAYER_STATUS_STEPS = [
+    (['connect', 'Layer -1', 'user'], [2, 1]),
+    (['connect', 'Layer -2', 'user'], [3, 1]),
+    (['disconnect', 'Layer -1', 'user'], [1, 1]),  # (an unconnected input ends the stack)
+    (['connect', 'Layer -1', 'plugin'], [1, 0]),
+    (['set', 'Inputs', 0], [1, 1]),  # Active
+    (['disconnect', 'Layer -2', 'user'], [1, 0]),
+    (['set', 'Inputs', 1], [2, 1]),  # All
+    (['connect', 'Source', 'user'], [2, 1]),  # (Source changed)
 ]
 
 
@@ -1595,6 +1615,44 @@ def check_layers(host, plugins, work):
     return problems + stack_problems + inputs_problems
 
 
+def check_clip_changes(plugins, work, ofxh_dir):
+    """Changes the inputs of LAYER_STATUS_PLUGIN as a user does, and checks its status runs (#304).
+
+    hostDemo never tells the plug-in about a change of a clip: clip_changes_host.py does, on the
+    ofxh module.
+
+    Args:
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+        ofxh_dir: the directory of the ofxh module.
+
+    Returns:
+        A list of problems, empty if each change of LAYER_STATUS_STEPS gave its Count and runs.
+    """
+    env = render_plugins.render_env(plugins, work)
+    env['PYTHONPATH'] = os.pathsep.join(p for p in (ofxh_dir, env.get('PYTHONPATH')) if p)
+    env['OMP_NUM_THREADS'] = os.environ.get('OMP_NUM_THREADS', '2')
+    steps = [step for step, _ in LAYER_STATUS_STEPS]
+    cmd = [sys.executable, os.path.join(HERE, 'clip_changes_host.py'), plugins, LAYER_STATUS_PLUGIN,
+           'Count', json.dumps(steps)]
+    try:
+        p = subprocess.run(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return ['%s: clip changes: timeout after %ds' % (LAYER_STATUS_PLUGIN, TIMEOUT)]
+    if p.returncode != 0:
+        return ['%s: clip changes: exit status %d: %s'
+                % (LAYER_STATUS_PLUGIN, p.returncode, p.stderr.decode('utf-8', 'replace')[-2000:])]
+    results = json.loads(p.stdout.decode('utf-8').splitlines()[-1])
+    problems = ['%s, after %s: [Count, runs] %r, expected %r' % (LAYER_STATUS_PLUGIN, step, got, expected)
+                for (step, expected), got in zip(LAYER_STATUS_STEPS, results) if got != expected]
+    if len(results) != len(LAYER_STATUS_STEPS):
+        problems.append('%s: %d results for %d changes' % (LAYER_STATUS_PLUGIN, len(results), len(LAYER_STATUS_STEPS)))
+    if not problems:
+        print('status after clip changes (#304): %d changes checked' % len(LAYER_STATUS_STEPS))
+    return problems
+
+
 def check_render_color(render, expected):
     """Checks that every pixel of a render's output has the expected RGBA value.
 
@@ -1947,10 +2005,7 @@ def describe(host, plugins, work, pid, extra_env=None):
     d = render_plugins.work_dir(work, pid + '.describe')
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
-    home = os.path.join(work, 'home')
-    env = dict(os.environ, OFX_PLUGIN_PATH=plugins, HOME=home, USERPROFILE=home)
-    for var in ('GMIC_PATH', 'XDG_CONFIG_HOME'):
-        env.pop(var, None)
+    env = render_plugins.render_env(plugins, work)
     env.update(extra_env or {})
     cmd = [host, '--no-std-paths', '--no-cache', '--quiet', '-p', pid, '--describe', 'describe.json']
     try:
@@ -2095,7 +2150,7 @@ def check_gmic_path(host, plugins, work):
     return problems
 
 
-def run_test(host, plugins, stdlib, runs, work, name):
+def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     """Runs both renders of the test (see the module docstring).
 
     Args:
@@ -2105,6 +2160,7 @@ def run_test(host, plugins, stdlib, runs, work, name):
         runs: the number of renders of each plug-in with each file.
         work: the work directory.
         name: the name of the filter file (see install_user_file()).
+        ofxh_dir: the directory of the ofxh module, for check_clip_changes(); None to skip it.
 
     Returns:
         True if the test passed.
@@ -2122,6 +2178,10 @@ def run_test(host, plugins, stdlib, runs, work, name):
     problems += check_buttons(host, plugins, work)
     problems += check_status(host, plugins, work)
     problems += check_layers(host, plugins, work)
+    if ofxh_dir:
+        problems += check_clip_changes(plugins, work, ofxh_dir)
+    else:
+        print('status after clip changes (#304): not checked (no --ofxh)')
     problems += check_sequence(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
         problems.append("no note that the file's own definition of 'star_tone' is kept")
@@ -2178,6 +2238,9 @@ def main():
     parser.add_argument('--user-source', action='store_true',
                         help='install the file as the user source ~/.gmic, read after the '
                              'built-in filters, not as gmic_ofx.gmic')
+    parser.add_argument('--ofxh',
+                        help='the directory of the ofxh module (openfx built with '
+                             '-DOFX_PYTHON_BINDINGS=ON), for the status after clip changes (#304)')
     args = parser.parse_args()
     if args.update_file and args.user_source:
         parser.error('--update-file and --user-source are exclusive')
@@ -2207,7 +2270,8 @@ def main():
     else:
         work = tempfile.mkdtemp(prefix='user_filters.')
     try:
-        passed = run_test(host, os.path.abspath(args.plugins), args.stdlib, args.runs, work, name)
+        passed = run_test(host, os.path.abspath(args.plugins), args.stdlib, args.runs, work, name,
+                          args.ofxh and os.path.abspath(args.ofxh))
     finally:
         if not args.work:
             shutil.rmtree(work, ignore_errors=True)
