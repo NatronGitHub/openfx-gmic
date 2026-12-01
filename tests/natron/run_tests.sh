@@ -7,7 +7,7 @@
 #   GMIC_PLUGIN_DIR      the directory holding GMIC.ofx.bundle (required)
 #   NATRON_TEST_PLUGINS  more plug-in directories (colon-separated), e.g. openfx-misc's, for its
 #                        Constant generator (optional); OFX_PLUGIN_PATH is ignored: Natron gets only
-#                        these, GMIC_PLUGIN_DIR and Natron's bundled plug-ins (not the default OpenFX
+#                        these and GMIC_PLUGIN_DIR (not its bundled plug-ins, the default OpenFX
 #                        locations nor the user's Natron settings), and no other GMIC.ofx.bundle may
 #                        be found
 #   NATRON_COMMIT        the Natron commit whose Tests/gui helpers are fetched (default RB-2.6)
@@ -30,10 +30,10 @@ fi
 no_skip=${NATRON_TESTS_NO_SKIP:-0}
 plugin_path=$GMIC_PLUGIN_DIR${NATRON_TEST_PLUGINS:+:$NATRON_TEST_PLUGINS}
 # another GMIC.ofx.bundle could be loaded instead of the one under test: in the other plug-in
-# directories or Natron's bundled plug-ins (Natron skips the default OpenFX locations, see
+# directories (Natron skips its bundled plug-ins and the default OpenFX locations, see
 # natron_settings below)
 IFS=: read -r -a others <<< "${NATRON_TEST_PLUGINS:-}"
-for d in ${others[@]+"${others[@]}"} "$NATRON_BIN_DIR/Plugins/OFX/Natron" "$NATRON_BIN_DIR/../Plugins/OFX/Natron"; do
+for d in ${others[@]+"${others[@]}"}; do
   if [ -n "$d" ] && [ -e "$d/GMIC.ofx.bundle" ]; then
     echo "FAIL: $d/GMIC.ofx.bundle could be loaded instead of $GMIC_PLUGIN_DIR/GMIC.ofx.bundle"
     exit 1
@@ -45,8 +45,11 @@ wrapper=(${NATRON_TEST_WRAPPER:-})
 # their OpenFX plug-in paths), with its "Enable default OpenFX plugins location" preference off: no
 # plug-ins from the default OpenFX locations (/usr/OFX/Plugins, /Library/OFX/Plugins or
 # Common Files\OFX\Plugins, nor /usr/OFX/Natron, /usr/OFX/Nuke and their equivalents), which would
-# change what the tests run with, or clutter their logs with load errors (#285)
-natron_settings=(--setting useStdOFXPluginsLocation=False)
+# change what the tests run with, or clutter their logs with load errors (#285); and its "Use
+# bundled plug-ins" preference off: not the plug-ins bundled with Natron, e.g. another
+# GMIC.ofx.bundle, in ../Plugins/OFX/Natron from the directory of the Natron binary with its
+# symbolic links resolved (#298)
+natron_settings=(--setting useStdOFXPluginsLocation=False --setting useBundledPlugins=False)
 
 # the tests and Natron's helpers in one directory, which Natron puts on sys.path
 scripts=$out/scripts
