@@ -1870,6 +1870,27 @@ enum class GmicRun
 	kPress,
 };
 
+// the Resize Mode of a render (kResizeModeFixed...)
+static int resizeModeOf(const SequenceData* sequenceDataP, const GlobalData* globalDataP)
+{
+	return (int)sequenceDataP->floatValue[PARAM_RESIZE][0];
+}
+
+// N for Resize Mode "Downsample 1/N" (2, 4, 8 or 16: modes 2 to 5), 1 for the other modes
+static int downsampleFactorOf(const SequenceData* sequenceDataP, const GlobalData* globalDataP)
+{
+	const int mode = resizeModeOf(sequenceDataP, globalDataP);
+	return mode >= 2 ? 1 << (mode - 1) : 1;
+}
+
+// An input's size in pixels scaled by zoom (at most 1: Resize Mode "Downsample 1/N", 1/N), as
+// G'MIC-Qt scales its layers for its zoomed preview: rounded, at least 1 pixel (issue #311: G'MIC's
+// resize refuses 0) and at most the size (CroppedImageListProxy.cpp, scaledSize).
+static int scaledSize(int size, double zoom)
+{
+	return (int)std::max(1., std::min(std::round(size * zoom), (double)size));
+}
+
 // G'MIC-Qt's default preview timeout, in seconds (Settings::previewTimeout()), given to the filters
 // in _preview_timeout for a press (kPress)
 static const int kPreviewTimeout = 16;
@@ -1986,11 +2007,10 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	// _persistent is not in the command line: the filters that need it run their preview command
 	// first, which sets it for the main command (see pluginProcess).
 	int extentW = 0, extentH = 0;
-	const float dsMode = sequenceDataP->floatValue[PARAM_RESIZE][0];
-	if (dsMode >= 2.f) {
-		const int ds = (int)pow(2.f, dsMode - 1.f);
-		extentW = sequenceDataP->inWorld[0].width / ds;
-		extentH = sequenceDataP->inWorld[0].height / ds;
+	const int ds = downsampleFactorOf(sequenceDataP, globalDataP);
+	if (ds > 1) {
+		extentW = scaledSize(sequenceDataP->inWorld[0].width, 1. / ds);
+		extentH = scaledSize(sequenceDataP->inWorld[0].height, 1. / ds);
 	} else {
 		for (unsigned int i = 0; i < nofImages; ++i) {
 			extentW = std::max(extentW, sequenceDataP->inWorld[i].width);
@@ -2020,17 +2040,15 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 		// multi-resolution, whose output keeps Source's size: the result is resized to it, as
 		// before. The gray or RGB results whose
 		// size differs from the processed input get an opaque alpha (see kOpaqueResizedCommand).
-		float ds = sequenceDataP->floatValue[PARAM_RESIZE][0];
 		string processedSize = std::to_string(sequenceDataP->inWorld[0].width) + "," + std::to_string(sequenceDataP->inWorld[0].height);
-		if (ds >= 2.f) {
-			ds = pow(2.f, ds - 1.f);
-			const string dsSize = std::to_string(sequenceDataP->inWorld[0].width / (int)ds) + "," + std::to_string(sequenceDataP->inWorld[0].height / (int)ds);
+		if (ds > 1) {
+			const string dsSize = std::to_string(extentW) + "," + std::to_string(extentH);
 			cmd = " -resize " + dsSize + " " + cmd;
 			processedSize = dsSize;
 		}
 		if (render) {
 			cmd += " -_openfx_gmic_opaque_resized " + processedSize;
-			if (ds >= 2.f || !hostSupportsMultiResolution()) {
+			if (ds > 1 || !hostSupportsMultiResolution()) {
 				cmd += " -resize " + std::to_string(sequenceDataP->inWorld[0].width) + "," + std::to_string(sequenceDataP->inWorld[0].height);
 			}
 		}
@@ -2751,12 +2769,6 @@ void pluginOutputLayerChanged(GmicInstanceData& instanceData, int outputLayer)
 static long long frameNumberOf(const SequenceData* sequenceDataP)
 {
 	return (long long)std::floor(sequenceDataP->frameTime - sequenceDataP->frameRangeStart + 0.5);
-}
-
-// the Resize Mode of a render (kResizeModeFixed...)
-static int resizeModeOf(const SequenceData* sequenceDataP, const GlobalData* globalDataP)
-{
-	return (int)sequenceDataP->floatValue[PARAM_RESIZE][0];
 }
 
 // The result that a render outputs, among nofImages > 0 results. Output Layer: 0 is Merged (a
@@ -4436,8 +4448,7 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 		}
 		// Resize Mode "Downsample 1/N" divides the size again (fullCommand): at most
 		// kPressPreviewSize in all
-		const float dsMode = sequenceData.floatValue[PARAM_RESIZE][0];
-		const int ds = (dsMode >= 2.f) ? (int)pow(2.f, dsMode - 1.f) : 1;
+		const int ds = downsampleFactorOf(&sequenceData, globalDataP);
 		if (extent > kPressPreviewSize * ds) {
 			const double factor = (double)kPressPreviewSize * ds / extent;
 			for (unsigned int i = 0; i < nofImages; ++i) {
