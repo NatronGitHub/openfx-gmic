@@ -370,12 +370,12 @@ fx_userfile_layers :
 # the layer inputs (#187): a filter for several layers (input mode "*"), whose output is the number
 # of images it gets over 16 (red), and 255 (green) if image [k] has the red value 255*k/16 (the test
 # gives Layer -k k/16, and Source 0), else 0: every layer input is there, in order. 16: Source and
-# the 15 layer inputs (user_filters_test.py's STACK_LAYERS)
+# the 15 layer inputs (user_filters_test.py's STACK_LAYERS). Blue: $_input_layers over 16 (#286)
 #@gui User File Layer Stack : fx_userfile_layer_stack, fx_userfile_layer_stack : *
 fx_userfile_layer_stack :
   n=$! ok=1
   repeat $n if abs(i(#$>,0,0,0,0)-255*$>/16)>0.5 ok=0 fi done
-  k[0] fill_color {255*$n/16},{255*$ok},0,255
+  k[0] fill_color {255*$n/16},{255*$ok},{255*0$_input_layers/16},255
 
 # the same, with G'MIC-Qt's input mode "+" (Active and below, two layers): it keeps 4 layer inputs
 #@gui User File Layer Pair : fx_userfile_layer_stack, fx_userfile_layer_stack : +

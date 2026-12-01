@@ -361,10 +361,12 @@ LAYER_CASES = [
 # (#187) the filter that counts its layers (its .gmic definition has the same 16), with Source and
 # Layer -1 to Layer -15 connected, Layer -k to a solid red k/16: (case, the inputs, the RGB value of
 # its output): red, the number of images over 16; green, 1 if they came in order. An unconnected
-# input ends the stack; with Layers from Source, every layer is Source.
+# input ends the stack; with Layers from Source, every layer is Source. Blue: $_input_layers over
+# 16 (#286), 2 (All) for input mode "*".
 STACK_PLUGIN = 'eu.gmic.UserFileLayerStack'
 STACK_LAYERS = 15
-# the same filter with input mode "+" (Active and below): the filters with layer inputs that keep 4
+# the same filter with input mode "+" (Active and below): the filters with layer inputs that keep 4,
+# and get $_input_layers 3 (#286)
 PAIR_PLUGIN = 'eu.gmic.UserFileLayerPair'
 PAIR_LAYERS = 4
 
@@ -387,13 +389,13 @@ def stack_inputs(unconnected=(), layers=STACK_LAYERS):
 
 
 STACK_CASES = [
-    ('all %d layer inputs' % STACK_LAYERS, stack_inputs(), (1.0, 1.0, 0.0)),
-    ('Layer -9 unconnected', stack_inputs(unconnected=(9,)), (9 / 16.0, 1.0, 0.0)),
+    ('all %d layer inputs' % STACK_LAYERS, stack_inputs(), (1.0, 1.0, 2 / 16.0)),
+    ('Layer -9 unconnected', stack_inputs(unconnected=(9,)), (9 / 16.0, 1.0, 2 / 16.0)),
     # Layer Times: no layer input connected, every layer from Source (black): 16 images only if all
     # 15 come from Source (5 if it stopped at 4), not in order (whatever their time offsets: -1 to
     # -15 if hostDemo's -s is a user edit, else 0; Source is the same at every frame)
     ('Layers from Source 15', stack_inputs(unconnected=range(1, STACK_LAYERS + 1)) +
-     ['-s', 'Layers from Source=15'], (1.0, 0.0, 0.0)),
+     ['-s', 'Layers from Source=15'], (1.0, 0.0, 2 / 16.0)),
 ]
 # (#260) results that G'MIC can't merge: Merged gives Layer 0 (green), with this warning on the node
 MERGE_FAILS_PLUGIN = 'eu.gmic.UserFileMergeFails'
@@ -1535,7 +1537,7 @@ def check_layers(host, plugins, work):
         stack_problems += ['%s, %s: %s' % (STACK_PLUGIN, name, p) for p in found]
         stack_problems += check_inputs(STACK_PLUGIN, report, STACK_LAYERS)
     found, report, _ = render_report(host, plugins, work, PAIR_PLUGIN, stack_inputs(layers=PAIR_LAYERS),
-                                     ((PAIR_LAYERS + 1) / 16.0, 1.0, 0.0), clips=())
+                                     ((PAIR_LAYERS + 1) / 16.0, 1.0, 3 / 16.0), clips=())
     stack_problems += ['%s: %s' % (PAIR_PLUGIN, p) for p in found]
     stack_problems += check_inputs(PAIR_PLUGIN, report, PAIR_LAYERS)
     if not stack_problems:
@@ -1698,7 +1700,7 @@ def check_no_temporal_access(host, plugins, work):
     args = stack_inputs() + ['-s', 'Layer -1 Time Offset=1']
     for env, needed, warned in ((TEMPORAL_ACCESS_OFF, [[0.0, 0.0]], True), (None, [[1.0, 1.0]], False)):
         name = '%s, Layer -1 Time Offset 1%s' % (STACK_PLUGIN, ', OFX_GMIC_TEMPORAL_ACCESS=0' if env else '')
-        found, report, _ = render_report(host, plugins, work, STACK_PLUGIN, args, (1.0, 1.0, 0.0),
+        found, report, _ = render_report(host, plugins, work, STACK_PLUGIN, args, (1.0, 1.0, 2 / 16.0),
                                          extra_env=env, clips=())
         problems += ['%s: %s' % (name, p) for p in found]
         if report is None:

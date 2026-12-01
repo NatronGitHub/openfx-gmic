@@ -238,6 +238,15 @@ static int nofLayerInputs(const EffectData& effectData)
 	return effectData.activeAndBelow ? kNofLayerInputsBefore187 : kNofLayerInputs;
 }
 
+// G'MIC-Qt's InputMode (GmicQt.h) that the filter gets as $_input_layers (issue #286): 1 (Active)
+// for a filter with Source only, 3 (ActiveAndBelow) for a filter that declares it ("+"), 2 (All)
+// for the other filters with layer inputs
+static int inputLayersMode(const EffectData& effectData)
+{
+	if (!effectData.multiLayer) return 1;
+	return effectData.activeAndBelow ? 3 : 2;
+}
+
 // parameters added by pluginSetup besides the filter's own: Source, 4 layer inputs (counted for
 // every filter, as before issue #187, so that the same filters fit in the table), Command, the
 // "Advanced Options" group (start and end) and its 8 parameters
@@ -1906,9 +1915,9 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	//     Array [Random] [Jumble by Px]'s main command, through its preview command, then crops to
 	//     the preview area ('$_host'!='$cli' is always true when _host is defined), i.e. the whole
 	//     image here.
-	//   - _input_layers: G'MIC-Qt's InputMode (GmicQt.h) that matches the inputs: 1 (Active:
-	//     Source only), or 3 (ActiveAndBelow: Source, then the layer inputs, see Output Layer) for
-	//     the filters with layer inputs.
+	//   - _input_layers: G'MIC-Qt's InputMode (GmicQt.h) that matches the inputs (issue #286, see
+	//     inputLayersMode): 1 (Active: Source only), 2 (All: Source, then the layer inputs) or 3
+	//     (ActiveAndBelow, for the filters that declare it).
 	//   - _output_mode: G'MIC-Qt's OutputMode, 0 (InPlace, its default) for every Output Layer:
 	//     with 1 (NewLayers), filters such as Bokeh, Lens Flare or Pixel Stretch return only their
 	//     effect layer, for the host to composite over the input, which an OFX output doesn't do.
@@ -1938,8 +1947,7 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 		}
 	}
 	const string W = std::to_string(extentW), H = std::to_string(extentH);
-	const bool layerInputs = effectDataOf(globalDataP).multiLayer;
-	string env = "_host=ofx _input_layers=" + string(layerInputs ? "3" : "1") +
+	string env = "_host=ofx _input_layers=" + std::to_string(inputLayersMode(effectDataOf(globalDataP))) +
 		" _output_mode=0" +
 		" _output_messages=" + std::to_string(outputMessageMode(verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]))) + " ";
 	env += "_preview_x0=0 _preview_y0=0 _preview_x1=" + std::to_string(extentW - 1) + " _preview_y1=" + std::to_string(extentH - 1) + " ";
