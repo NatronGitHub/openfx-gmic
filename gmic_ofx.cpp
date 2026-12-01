@@ -65,6 +65,9 @@
 using gmic_ofx::DisplayStatus;
 using gmic_ofx::Fave;
 using gmic_ofx::GlobalData;
+using gmic_ofx::kInputsActive;
+using gmic_ofx::kInputsParam;
+using gmic_ofx::kLayerTimesGroup;
 using gmic_ofx::kLayersFromSourceParam;
 using gmic_ofx::kMaxLayers;
 using gmic_ofx::kParamFlagsColorRGBA;
@@ -610,7 +613,10 @@ private:
 	void failUnlessAborted() const;
 	InputsResult fetchInputs(double time, SequenceData& sd, GmicInputs& in) const;
 	void fetchParamValues(SequenceData& sd, const OfxRectI& rect, double par, double t, const OfxPointD& renderScale) const;
+	LayerTimes layerTimesOfAll(double t) const;
 	LayerTimes layerTimesAt(double t) const;
+	bool layersUsed() const;
+	void inputsUpdateVisibility();
 	double inputTime(const LayerTimes& lt, int i, double t) const;
 	double runTime(double t) const;
 	void setFrameTimes(SequenceData& sd, double t) const;
@@ -662,6 +668,9 @@ private:
 	OFX::ChoiceParam* _fave;
 	// the filter's faves: the options of _fave after the first one (see favesUpdateOptions)
 	std::vector<Fave> _faves;
+	// Inputs (see layersUsed) and the Layer Times group, NULL for plug-ins without layer inputs
+	OFX::ChoiceParam* _inputsChoice = nullptr;
+	OFX::GroupParam* _layerTimesGroup = nullptr;
 	// layer times (see layerTimesAt), NULL for plug-ins without them
 	OFX::IntParam* _layersFromSource = nullptr;
 	int _lastLayersFromSource = 0; // its value at the previous change (see changedParam)
@@ -744,7 +753,9 @@ GMICEffect::GMICEffect(OfxImageEffectHandle handle, const GlobalData& globalData
 	if (hasPoints(_gd)) {
 		_pointsFromSource = fetchStringParam(kPointsFromSourceParam);
 	}
-	if (hasLayerTimes(_gd)) {
+	if (hasLayerTimes(_gd)) { // (the plug-ins with layer inputs)
+		_inputsChoice = fetchChoiceParam(kInputsParam);
+		_layerTimesGroup = fetchGroupParam(kLayerTimesGroup);
 		_layersFromSource = fetchIntParam(kLayersFromSourceParam);
 		_layersFromSource->getValue(_lastLayersFromSource);
 		for (size_t l = 1; l < _inputs.size() && l < kMaxLayers; l++) {
@@ -756,6 +767,7 @@ GMICEffect::GMICEffect(OfxImageEffectHandle handle, const GlobalData& globalData
 		_outputOffset = fetchIntParam(kOutputOffsetParam);
 	}
 	statusDisplayFromHost();
+	inputsUpdateVisibility();
 	pointsUpdateEnabled(-1);
 	draftModeUpdateEnabled();
 	predictionLimitUpdateEnabled();
@@ -897,9 +909,32 @@ void GMICEffect::fetchParamValues(SequenceData& sd, const OfxRectI& dstRect, dou
 	}
 }
 
-// the layer times of an instance at time t: offsets 0 and every input from its own clip if the
-// plug-in has no layer times
-LayerTimes GMICEffect::layerTimesAt(double t) const
+// Does the filter get the layer inputs (issue #289)? Not with Inputs at Active, G'MIC-Qt's "Input
+// layers" Active: then Source alone, whatever is connected to the layer inputs. (Not animated.)
+bool GMICEffect::layersUsed() const
+{
+	return _inputsChoice && _inputsChoice->getValue() != kInputsActive;
+}
+
+// While the filter doesn't get the layer inputs (layersUsed), the Layer Times group is hidden, and
+// the layer inputs too on Natron, whose clips have a secret property (an extension: Natron hides
+// the input arrow, and a connected input stays connected). Other hosts ignore it and show every
+// input.
+void GMICEffect::inputsUpdateVisibility()
+{
+	if (!_inputsChoice) return;
+	const bool used = layersUsed();
+#ifdef OFX_EXTENSIONS_NATRON
+	for (size_t l = 1; l < _inputs.size(); ++l) {
+		_inputs[l]->setIsSecret(!used);
+	}
+#endif
+	if (_layerTimesGroup) _layerTimesGroup->setIsSecret(!used);
+}
+
+// the layer times of an instance at time t, for all its inputs: offsets 0 and every input from its
+// own clip if the plug-in has no layer times
+LayerTimes GMICEffect::layerTimesOfAll(double t) const
 {
 	LayerTimes lt;
 	lt.nofInputs = std::min(_gd.nofInputs, kMaxLayers);
@@ -919,6 +954,15 @@ LayerTimes GMICEffect::layerTimesAt(double t) const
 			}
 		}
 	}
+	return lt;
+}
+
+// the layer times of the inputs that the filter gets at time t (getFramesNeeded,
+// getRegionsOfInterest, render): only Source (nofInputs 1) with Inputs at Active (layersUsed)
+LayerTimes GMICEffect::layerTimesAt(double t) const
+{
+	LayerTimes lt = layerTimesOfAll(t);
+	if (_inputsChoice && !layersUsed()) lt.nofInputs = 1;
 	return lt;
 }
 
@@ -1109,7 +1153,7 @@ void GMICEffect::getRegionsOfInterest(const OFX::RegionsOfInterestArguments& arg
 	const double runT = runTime(args.time);
 	const LayerTimes lt = layerTimesAt(runT);
 	std::vector<std::optional<OfxRectD>> roi((size_t)n);
-	for (int i = 0; i < n; ++i) {
+	for (int i = 0; i < lt.nofInputs; ++i) {
 		const int c = lt.clipIndex(i);
 		OFX::Clip* clip = _inputs[c];
 		const double t = inputTime(lt, i, runT);
@@ -1125,9 +1169,9 @@ void GMICEffect::getRegionsOfInterest(const OFX::RegionsOfInterestArguments& arg
 		}
 	}
 	for (int c = 0; c < n; ++c) {
-		if (lt.fromSource[c]) {
-			// a layer clip not used (its layer comes from Source): an empty region, so that the host
-			// doesn't render it (e.g. Natron skips the inputs with an empty RoI)
+		if (lt.fromSource[c] || c >= lt.nofInputs) {
+			// a layer clip not used (its layer comes from Source, or Inputs is Active): an empty
+			// region, so that the host doesn't render it (e.g. Natron skips the inputs with an empty RoI)
 			roi[c] = OfxRectD{ 0., 0., 0., 0. };
 		}
 		if (roi[c]) {
@@ -1149,7 +1193,7 @@ void GMICEffect::getFramesNeeded(const OFX::FramesNeededArguments& args, OFX::Fr
 	const LayerTimes lt = layerTimesAt(runT);
 	const int n = std::min((int)_inputs.size(), kMaxLayers);
 	std::vector<std::vector<double>> times((size_t)n);
-	for (int i = 0; i < n; ++i) {
+	for (int i = 0; i < lt.nofInputs; ++i) { // (only Source with Inputs at Active)
 		std::vector<double>& f = times[lt.clipIndex(i)];
 		const double t = inputTime(lt, i, runT);
 		if (std::find(f.begin(), f.end(), t) == f.end()) {
@@ -1157,8 +1201,9 @@ void GMICEffect::getFramesNeeded(const OFX::FramesNeededArguments& args, OFX::Fr
 		}
 	}
 	for (int c = 0; c < n; ++c) {
-		// a clip whose frames all come from Source: the run time (the default for the plug-ins
-		// without a sequence; an empty range can't be given), it isn't fetched and its RoI is empty
+		// a clip whose frames all come from Source, or not used (Inputs at Active): the run time (the
+		// default for the plug-ins without a sequence; an empty range can't be given), it isn't
+		// fetched and its RoI is empty
 		// (getRegionsOfInterest)
 		if (times[c].empty()) times[c].push_back(runT);
 		std::sort(times[c].begin(), times[c].end());
@@ -1284,7 +1329,7 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 		const int previous = _lastLayersFromSource;
 		_layersFromSource->getValue(_lastLayersFromSource);
 		if (args.reason == OFX::eChangeUserEdit && _lastLayersFromSource > previous) {
-			const LayerTimes lt = layerTimesAt(args.time);
+			const LayerTimes lt = layerTimesOfAll(args.time); // (also while Inputs is Active)
 			int k = 0;
 			for (int i = 1; i < lt.nofInputs; i++) {
 				if (!_timeOffset[i]) continue;
@@ -1293,6 +1338,16 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 					_timeOffset[i]->setValue(-k);
 				}
 			}
+		}
+	}
+
+	// Inputs changed in any way (issue #289): the layer inputs shown or hidden; by the user, a run
+	// for the status (see endChanged), as G'MIC-Qt's preview after a change of the input mode
+	if (paramName == kInputsParam) {
+		inputsUpdateVisibility();
+		if (args.reason == OFX::eChangeUserEdit && _gd.statusOnEdit) {
+			_statusPending = true;
+			_statusTime = args.time;
 		}
 	}
 
@@ -1953,7 +2008,7 @@ InputsResult GMICEffect::fetchInputs(double time, SequenceData& sd, GmicInputs& 
 	const double runT = sd.time;
 
 	const LayerTimes layerTimes = layerTimesAt(runT);
-	const int nofInputs = std::min((int)_inputs.size(), kMaxLayers);
+	const int nofInputs = layerTimes.nofInputs; // (only Source with Inputs at Active)
 	in.images.clear();
 	in.images.resize((size_t)nofInputs);
 	in.buffers.clear();

@@ -81,6 +81,15 @@ constexpr int kParamFlagsColorRGBA = 4;
 // layer inputs are taken from Source instead of their own clip
 constexpr const char* kLayersFromSourceParam = "Layers from Source";
 constexpr const char* kTimeOffsetParamSuffix = " Time Offset";
+// The Inputs choice of the filters with layer inputs (issue #289), G'MIC-Qt's "Input layers":
+// option kInputsActive passes Source alone (the layer inputs and the layer times are ignored);
+// option kInputsLayers, All (or Active and below, for the filters that declare it), passes Source
+// and the layer inputs. At Active, the group of the layer times is hidden, and on Natron the layer
+// inputs too
+constexpr const char* kInputsParam = "Inputs";
+constexpr int kInputsActive = 0;
+constexpr int kInputsLayers = 1;
+constexpr const char* kLayerTimesGroup = "Layer Times";
 
 enum class ParamType
 {
@@ -215,6 +224,9 @@ struct GlobalData
 	// run the filter's preview command after each user edit of its parameters, for its status
 	// (EffectData::statusOnEdit, issue #173)
 	bool statusOnEdit = false;
+	// the index of the Inputs parameter (kInputsParam, issue #289) in param, -1 for a plug-in
+	// without layer inputs
+	int inputsParam = -1;
 	// G'MIC-Qt's faves of the filter when the plug-in was loaded (issue #185, see pluginSetup), in
 	// the order of the faves file: the options of the Fave parameter (kFaveParam)
 	std::vector<Fave> faves;

@@ -369,6 +369,20 @@ STACK_LAYERS = 15
 # and get $_input_layers 3 (#286)
 PAIR_PLUGIN = 'eu.gmic.UserFileLayerPair'
 PAIR_LAYERS = 4
+# the same filter with no input mode, whose Inputs defaults to Active (#289)
+DEFAULT_PLUGIN = 'eu.gmic.UserFileLayerDefault'
+# (#289) Inputs, with every layer input connected: (case, plug-in, its number of layer inputs, the
+# hostDemo arguments, whether Inputs is Active, the RGB value of the output). Active (option 0)
+# gives Source alone, and $_input_layers 1, also with Layers from Source; the other option gives
+# the layers, and $_input_layers 2 (All) or 3 (Active and below).
+INPUTS_CASES = [
+    ('no input mode, default Active', DEFAULT_PLUGIN, STACK_LAYERS, [], True, (1 / 16.0, 1.0, 1 / 16.0)),
+    ('no input mode, All', DEFAULT_PLUGIN, STACK_LAYERS, ['-s', 'Inputs=1'], False, (1.0, 1.0, 2 / 16.0)),
+    ('"*", Active', STACK_PLUGIN, STACK_LAYERS, ['-s', 'Inputs=0'], True, (1 / 16.0, 1.0, 1 / 16.0)),
+    ('"*", Active, Layers from Source 15', STACK_PLUGIN, STACK_LAYERS,
+     ['-s', 'Inputs=0', '-s', 'Layers from Source=15'], True, (1 / 16.0, 1.0, 1 / 16.0)),
+    ('"+", Active', PAIR_PLUGIN, PAIR_LAYERS, ['-s', 'Inputs=0'], True, (1 / 16.0, 1.0, 1 / 16.0)),
+]
 
 
 def stack_inputs(unconnected=(), layers=STACK_LAYERS):
@@ -1488,6 +1502,30 @@ def check_inputs(pid, report, layers):
     return []
 
 
+def check_active_inputs(pid, report):
+    """Checks that Inputs at Active (#289) leaves the layer inputs out of a render.
+
+    Args:
+        pid: the plug-in id, for the problems.
+        report: hostDemo's parsed report.json, or None (a failed render, already a problem).
+
+    Returns:
+        A list of problems, empty if every layer clip got an empty region of interest and the
+        Layer Times group was hidden.
+    """
+    if report is None:
+        return []
+    problems = []
+    for render in report.get('renders') or []:
+        clips = (render.get('regionsOfInterest') or {}).get('clips') or {}
+        asked = sorted(c for c, roi in clips.items() if c.startswith('Layer ') and roi != [0, 0, 0, 0])
+        if asked:
+            problems.append('%s: regions of interest asked of %s at Active' % (pid, ', '.join(asked)))
+    if not ((report.get('params') or {}).get('Layer Times') or {}).get('secret'):
+        problems.append('%s: the Layer Times group is not hidden at Active' % pid)
+    return problems
+
+
 def check_layers(host, plugins, work):
     """Renders LAYERS_PLUGIN with each Output Layer of LAYER_CASES, and the other layer plug-ins.
 
@@ -1495,7 +1533,9 @@ def check_layers(host, plugins, work):
     hostDemo, on the node, without the log line of a warning that the host didn't show; on
     hostDemo --ofx11, which refuses persistent messages, in that log line (#274).
     STACK_PLUGIN must get its layer inputs in order, up to the first unconnected one (STACK_CASES).
-    PAIR_PLUGIN (input mode "+") must have 4 layer inputs only, and get them in order.
+    PAIR_PLUGIN (input mode "+") must have 4 layer inputs only, and get them in order. Inputs at
+    Active must give Source alone, ask nothing of the layer clips and hide Layer Times, the other
+    option must give the layers (INPUTS_CASES).
 
     Args:
         host: the path of hostDemo.
@@ -1542,7 +1582,17 @@ def check_layers(host, plugins, work):
     stack_problems += check_inputs(PAIR_PLUGIN, report, PAIR_LAYERS)
     if not stack_problems:
         print('layer inputs (#187): %d cases checked' % (len(STACK_CASES) + 1))
-    return problems + stack_problems
+    inputs_problems = []
+    for name, pid, layers, args, active, output in INPUTS_CASES:
+        found, report, _ = render_report(host, plugins, work, pid, stack_inputs(layers=layers) + args, output,
+                                         clips=())
+        found += check_inputs(pid, report, layers)
+        if active:
+            found += check_active_inputs(pid, report)
+        inputs_problems += ['%s, Inputs %s: %s' % (pid, name, p) for p in found]
+    if not inputs_problems:
+        print('Inputs (#289): %d cases checked' % len(INPUTS_CASES))
+    return problems + stack_problems + inputs_problems
 
 
 def check_render_color(render, expected):

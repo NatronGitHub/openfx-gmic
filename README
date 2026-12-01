@@ -400,6 +400,21 @@ position (the plug-in supports OpenFX multi-resolution); a layer input elsewhere
 its offset from Source as its pos(x,y), as in G'MIC-Qt. On hosts without multi-resolution, the
 output always has Source's size, and Fixed and Dynamic resize the result to it, as before.
 
+Layer inputs (issues #187, #289): the filters that use several layers in G'MIC-Qt have input
+clips Layer -1 to Layer -15 after Source (Layer -1 to Layer -4 for the filters that declare
+G'MIC-Qt's "Active and below" input mode), the layers below the active one, which is Source. Their
+Inputs parameter is G'MIC-Qt's "Input layers": Active passes Source alone, and ignores the layer
+inputs; All (Active and below for those filters) passes Source and the layer inputs, up to the
+first unconnected one. The filter gets the choice as $_input_layers (1, 2 or 3, as in G'MIC-Qt).
+Inputs defaults to Active, as in G'MIC-Qt, for the filters that declare no input mode (the
+plug-in gives them layer inputs because their parameters or notes mention other layers), and to
+All or Active and below for the filters that declare it. Active also ignores the layer times
+(Layers from Source and the time offsets), and hides their group; on Natron, it hides the layer
+inputs too: a connected layer input stays connected, but its arrow is hidden. Other hosts show
+every input. A project saved before Inputs existed loads with its default: on a filter with no
+declared input mode, connected layer inputs and Layers from Source are then ignored, on every
+host, until Inputs is set to All.
+
 Several results (issue #207): filters such as Light Leaks or Rooster make several layers, which
 GIMP composites after G'MIC-Qt's Apply. Output Layer (in Advanced Options) picks the output:
 Merged, the default, is that composite (each result's mode, opacity and position, as G'MIC's

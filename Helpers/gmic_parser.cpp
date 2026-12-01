@@ -841,6 +841,7 @@ static void gmic_parse_single(const string& content, EffectData& cd)
 	const char inputMode = declaredInputMode(content);
 	cd.multiLayer = usesSeveralLayers(content, inputMode);
 	cd.activeAndBelow = inputMode == '+';
+	cd.declaredAll = inputMode == '*';
 	// a hidden value() parameter holding a placeholder string (e.g. Shear's "place_string_here")
 	// is filled in by G'MIC-Qt from the status set by the preview command (issue #52): run the
 	// preview command first (see markPersistentFilters for the other rule)
