@@ -208,7 +208,8 @@ plug-ins"): a cached list of plug-ins numbers them as the old filter list did.
 
 As in G'MIC-Qt, the user sources are read after these filters (after the file above, or the
 built-in ones): $GMIC_PATH/.gmic (Windows: %GMIC_PATH%\user.gmic) if GMIC_PATH is set, then
-~/.gmic (Windows: %USERPROFILE%\user.gmic), which G'MIC's command line also loads. Their
+~/.gmic (Windows: %USERPROFILE%\user.gmic), which G'MIC's command line also loads, unless it is
+the same file (e.g. GMIC_PATH is the home folder, in any form). Their
 filters are added in their own folders under G'MIC (each file's folders start again from the
 top), and their commands are passed to G'MIC on every render, after those of the file above,
 which they replace (~/.gmic's come last). Each may hold filters, commands or both. They are read

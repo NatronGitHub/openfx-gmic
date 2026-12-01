@@ -123,6 +123,8 @@ with a log line.
 Then GMIC_PATH moves G'MIC's folder (#206): the filters of $GMIC_PATH/gmic_ofx.gmic and of the user
 source $GMIC_PATH/.gmic must render, with a command that ~/.gmic, read after it, replaces, and the
 user file in ~/.config/gmic must not be read.
+With GMIC_PATH the home folder followed by a separator, or by a separator and ".", ~/.gmic must
+be read once (#308): its filter User Gmic Path Home renders, and has no duplicate plug-in.
 
 usage: user_filters_test.py --host <hostDemo, or the CMake build directory> [--config <config>]
                             --plugins <dir with GMIC.ofx.bundle>
@@ -588,6 +590,16 @@ GMIC_PATH_EXPECTED = {
     'eu.gmic.UserGmicPathFile': (0.0, 0.0, 1.0),
     'eu.gmic.UserGmicPathSource': (0.0, 1.0, 0.0),
 }
+# (#308) a user source in the home folder, with GMIC_PATH the home folder in other forms (each
+# suffix after it): read once, so that its filter is one plug-in, not two (the second one would be
+# HOME_FILTER_PLUGIN + '2')
+HOME_FILTER_SOURCE = '''#@gui User Gmic Path Home : fx_gmic_path_home, fx_gmic_path_home
+fx_gmic_path_home :
+  fill_color 255,255,0
+'''
+HOME_FILTER_PLUGIN = 'eu.gmic.UserGmicPathHome'
+HOME_FILTER_EXPECTED = (1.0, 1.0, 0.0)
+HOME_FORMS = (os.sep, os.sep + '.')
 
 # (#255) a sequence generator, rendered in the general context (the time domain) at Log Verbosity
 # Level 1, so that its runs on the test's input echo SEQUENCE_RUN; frame k of its sequence is
@@ -2160,6 +2172,41 @@ def check_gmic_path(host, plugins, work):
     if not problems:
         print('GMIC_PATH (#206): G\'MIC\'s folder and its user source, %d filters rendered'
               % len(GMIC_PATH_EXPECTED))
+    return problems + check_gmic_path_home(host, plugins, work)
+
+
+def check_gmic_path_home(host, plugins, work):
+    """Renders the filter of HOME_FILTER_SOURCE with GMIC_PATH the home folder (#308).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the filter is one plug-in for each of HOME_FORMS.
+    """
+    home = os.path.join(work, 'home')
+    home_source = os.path.join(home, 'user.gmic' if os.name == 'nt' else '.gmic')
+    with open(home_source, 'w', encoding='utf-8', newline='') as f:
+        f.write(HOME_FILTER_SOURCE)
+    problems = []
+    try:
+        for form in HOME_FORMS:
+            env = {'GMIC_PATH': home + form}
+            name = '%s with GMIC_PATH=<home>%s' % (HOME_FILTER_PLUGIN, form)
+            found, _, _ = render_report(host, plugins, work, HOME_FILTER_PLUGIN, [], HOME_FILTER_EXPECTED,
+                                        extra_env=env)
+            problems += ['%s: %s' % (name, p) for p in found]
+            duplicate = HOME_FILTER_PLUGIN + '2'
+            result = render_plugins.render(host, [], plugins, work, TIMEOUT, (duplicate, CONTEXT, ['Source']),
+                                           extra_env=env)
+            if not result.problem:
+                problems.append('%s: %s rendered: the user source was read twice' % (name, duplicate))
+    finally:
+        os.remove(home_source)
+    if not problems:
+        print('GMIC_PATH (#308): the home folder\'s user source read once, %d forms' % len(HOME_FORMS))
     return problems
 
 

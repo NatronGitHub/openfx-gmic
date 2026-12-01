@@ -15,8 +15,7 @@
 // narrow ofstream, which can't represent every path (e.g. a non-ASCII one on Windows): the tool
 // runs in the output's directory and gives the list (and the folder that HOME, APPDATA and
 // USERPROFILE name) relative ASCII names, then renames the list to the output.
-// Windows: UTF-16 paths (wmain; MinGW links it with -municode). No std::filesystem, which macOS
-// only has from 10.15 (the plug-in may target older versions).
+// Windows: UTF-16 paths (wmain; MinGW links it with -municode).
 #ifdef _WIN32
 #include <direct.h>
 #include <windows.h>
