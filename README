@@ -464,9 +464,10 @@ Inputs at other frames (issue #292): the sequence generators read Source at thei
 the layer time offsets of the multi-layer filters read a layer at the frame rendered plus its
 offset. Both need the host's OpenFX temporal clip access (Natron has it). On a host without it,
 the plug-in reads no input at another frame, which OpenFX requires: a sequence generator's
-renders fail, with an error on the node, and the layer time offsets are ignored (every layer at
-the frame rendered), with a warning on the node when one isn't 0 (both in the log, on a host
-without persistent messages).
+renders fail, with an error on the node, without running its length measure, its size prediction
+or its inputs (issue #302: its frame range is Source's), and the layer time offsets are ignored
+(every layer at the frame rendered), with a warning on the node when one isn't 0 (both in the log,
+on a host without persistent messages).
 
 A render can be aborted while G'MIC runs. The filters that report their progress to G'MIC (with
 its progress command; most filters don't) show it in the host's progress bar, e.g. Natron's

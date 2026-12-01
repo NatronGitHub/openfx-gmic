@@ -622,6 +622,8 @@ private:
 	void setFrameTimes(SequenceData& sd, double t) const;
 	std::optional<unsigned int> sequenceLength(LengthRun lengthRun) const;
 	bool outsideSequence(double t) const;
+	bool cantRenderOnHost() const;
+	bool runsNoFilter(double t) const { return cantRenderOnHost() || outsideSequence(t); }
 	struct PredictionValues;
 	PredictionValues predictionValues(const OfxRectD& sourceRod, double time, const OfxPointD& renderScale) const;
 	// the layer input clips' parameter names, in order (the first one is Source)
@@ -1021,9 +1023,10 @@ bool GMICEffect::getRegionOfDefinition(const OFX::RegionOfDefinitionArguments& a
 	rod = *sourceRod;
 	// (a host without multi-resolution keeps the output at Source's size: no probe, see
 	// pluginKeepsResultSize)
-	// (a sequence generator's frame outside its sequence, transparent black: no probe either)
+	// (a sequence generator's frame outside its sequence, transparent black, or on a host where its
+	// render fails: no probe either, see runsNoFilter)
 	if (pluginKeepsResultSize() && !pluginPassesSourceThrough(_gd) && source->isConnected() && !isEmpty(*sourceRod) &&
-		_resizeMode->getValueAtTime(t) == kResizeModeDynamic && !outsideSequence(args.time)) {
+		_resizeMode->getValueAtTime(t) == kResizeModeDynamic && !runsNoFilter(args.time)) {
 		try {
 			if (const std::optional<OfxRectD> result = resultRoD(*sourceRod, args.time, args.renderScale)) {
 				rod = *result;
@@ -1144,9 +1147,10 @@ void GMICEffect::getRegionsOfInterest(const OFX::RegionsOfInterestArguments& arg
 	// shows part of the image (issue #2)
 	// With layer times, the region of definition of each frame fetched (see render): the union of
 	// them for Source, whose frames may also be layers. A sequence generator's at its Input Frame,
-	// and none outside its sequence (outsideSequence: the render fetches no input).
+	// and none outside its sequence or on a host where its render fails (runsNoFilter: the render
+	// fetches no input).
 	const int n = std::min((int)_inputs.size(), kMaxLayers);
-	if (outsideSequence(args.time)) {
+	if (runsNoFilter(args.time)) {
 		for (int c = 0; c < n; ++c) rois.setRegionOfInterest(*_inputs[c], OfxRectD{ 0., 0., 0., 0. });
 		return;
 	}
@@ -1216,10 +1220,10 @@ void GMICEffect::getFramesNeeded(const OFX::FramesNeededArguments& args, OFX::Fr
 // the frame range of Source (the host's default if it can't be read); only called in the general
 // context. A sequence generator with Output Layer "Frame" (issue #255): its sequence, from Input
 // Frame + Output Offset, for as many frames as it has results (sequenceLength); Source's if that
-// isn't known.
+// isn't known, or on a host where its render fails (cantRenderOnHost: no length run).
 bool GMICEffect::getTimeDomain(OfxRangeD& range)
 {
-	if (_inputFrame && _outputLayer->getValue() == kOutputLayerFrame) {
+	if (_inputFrame && _outputLayer->getValue() == kOutputLayerFrame && !cantRenderOnHost()) {
 		std::optional<unsigned int> n;
 		try {
 			n = sequenceLength(LengthRun::Measure);
@@ -1274,6 +1278,16 @@ bool GMICEffect::outsideSequence(double t) const
 	} catch (const std::exception&) { // (a host query that failed: maybe inside)
 		return false;
 	}
+}
+
+// Is the plug-in a sequence generator on a host without temporal clip access (issue #292)? Its
+// renders then fail, with an error (see render), so the other actions do no work for them (issue
+// #302): Source's frame range without the length run (getTimeDomain), Source's region of
+// definition without the size prediction, and an empty region of interest (runsNoFilter), as
+// outside the sequence.
+bool GMICEffect::cantRenderOnHost() const
+{
+	return _inputFrame != nullptr && !hostHasTemporalClipAccess();
 }
 
 // Premultiplication (issue #43). G'MIC filters work on straight (unpremultiplied) colours: premultiplied
@@ -2121,7 +2135,7 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 	// a sequence generator on a host without temporal clip access (issue #292): it can't get Source
 	// at its Input Frame, the render fails, with an error on the node (on a host without persistent
 	// messages, in the log, since a modal message would interrupt every render, as showRenderWarning)
-	if (_inputFrame && !hostHasTemporalClipAccess()) {
+	if (cantRenderOnHost()) {
 		if (setPersistentMessage(OFX::Message::eMessageError, "", kNoTemporalAccessSequenceError) == OFX::Message::eMessageReplyFailed) {
 			gmicLog("openfx-gmic: %s: at frame %g: error (the host shows no persistent message): %s\n",
 				_gd.pluginInfo.name.c_str(), time, kNoTemporalAccessSequenceError);

@@ -84,11 +84,13 @@ plug-in's length run and size probes, which write into temporary folders and rem
 press of User File Folder Export's button must export into its Folder.
 With OFX_GMIC_TEMPORAL_ACCESS=0 (a test aid of the plug-in: it then acts as on a host without
 temporal clip access, #292), a render of User File Sequence must fail, with an error on the node,
-or in the log on hostDemo --ofx11, which refuses persistent messages; User File Layer Stack, with
-a time offset on Layer -1, must need that layer at the frame rendered, with a warning on the
-node; without it, the same Layer Stack render must need Layer -1 at its offset, without the
-warning. With Frames animated (3 at Input Frame, 2 and 1 at frames 2 and 3), User File Sequence
-must run with the parameters at Input Frame (frames 2 and 3 of its 3 results).
+or in the log on hostDemo --ofx11, which refuses persistent messages, and without the work for
+it (#302): the time domain must be Source's (no length run) and the region of interest of Source
+empty; User File Layer Stack, with a time offset on Layer -1, must need that layer at the frame
+rendered, with a warning on the node; without it, the same Layer Stack render must need Layer -1
+at its offset, without the warning. With Frames animated (3 at Input Frame, 2 and 1 at frames 2
+and 3), User File Sequence must run with the parameters at Input Frame (frames 2 and 3 of its 3
+results).
 User File Slow is slower than the plug-in's 10 s prediction budget: rendered at frames 0 and 1,
 its prediction must time out once, the second query must not try again, and both outputs have Source's size (about 35 s).
 User File Probe Fails fails on the plug-in's probes, User File Probe Slow is slow (11 s) only on
@@ -685,6 +687,9 @@ TRANSPARENT_BLACK = (0.0, 0.0, 0.0, 0.0)
 TEMPORAL_ACCESS_OFF = {'OFX_GMIC_TEMPORAL_ACCESS': '0'}
 NO_TEMPORAL_ACCESS_WARNING = "This host can't give the inputs at other frames"
 NO_TEMPORAL_ACCESS_ERROR = "a sequence generator, which runs on Source at Input Frame, can't render on this host"
+# (#302) hostDemo's frame range of an input clip (MyClipInstance::getFrameRange), Source's time
+# domain
+HOST_DEMO_FRAME_RANGE = [0, 25]
 # (the plug-in's log, #274) a render error that the host didn't show
 UNSHOWN_ERROR = 'error (the host shows no persistent message): '
 # (#255) SEQUENCE_PLUGIN's Frames animated: 3 results at Input Frame (1), 2 at frame 2, 1 at frame 3
@@ -1909,9 +1914,8 @@ def check_sequence_render(render, input_frame, k):
     needed = frames_needed(render, 'Source')
     if needed != [[input_frame, input_frame]]:
         problems.append('Source needed at %s, expected at frame %d' % (needed, input_frame))
-    # (#293) outside the sequence, no region of Source: hostDemo's rectangle is [x1, y1, x2, y2]
-    roi = ((render.get('regionsOfInterest') or {}).get('clips') or {}).get('Source') or []
-    empty = len(roi) == 4 and (roi[2] <= roi[0] or roi[3] <= roi[1])
+    # (#293) outside the sequence, no region of Source
+    roi, empty = region_of_interest(render, 'Source')
     if empty != (k is None):
         problems.append('region of interest of Source %s, expected %s'
                         % (roi, 'empty' if k is None else 'not empty'))
@@ -1924,6 +1928,15 @@ def frames_needed(render, clip):
     return ((render.get('framesNeeded') or {}).get('clips') or {}).get(clip)
 
 
+def region_of_interest(render, clip):
+    """The region of interest of a clip in a render of a parsed report.json, and if it is empty.
+
+    hostDemo's rectangle is [x1, y1, x2, y2]; a missing one is [], not empty.
+    """
+    roi = ((render.get('regionsOfInterest') or {}).get('clips') or {}).get(clip) or []
+    return roi, len(roi) == 4 and (roi[2] <= roi[0] or roi[3] <= roi[1])
+
+
 def has_message(report, text):
     """Does a parsed report.json have a message (on the node) with this text?"""
     return any(text in (m.get('text') or '') for m in (report or {}).get('messages') or [])
@@ -1934,13 +1947,15 @@ def check_no_temporal_access(host, plugins, work):
 
     With TEMPORAL_ACCESS_OFF, a render of SEQUENCE_PLUGIN must fail (an error exit, not a crash)
     with NO_TEMPORAL_ACCESS_ERROR on the node, or on hostDemo --ofx11, which refuses persistent
-    messages, in the log (UNSHOWN_ERROR); STACK_PLUGIN with Layer -1 at a time offset of 1 must
-    need that layer at the frame rendered, with NO_TEMPORAL_ACCESS_WARNING on the node; raising
-    Layers from Source must keep the offset that the user gave a layer, which the host ignores
-    (#307). Without TEMPORAL_ACCESS_OFF, STACK_PLUGIN must need Layer -1 at frame 1, without the
-    warning, and SEQUENCE_PLUGIN with SEQUENCE_ANIMATED_FRAMES must run with the parameters at
-    Input Frame: frames 2 and 3 are frames 1 and 2 of its 3 results (at the frame rendered, frame
-    3 would be past its 1 result, transparent black).
+    messages, in the log (UNSHOWN_ERROR), without the length run or a region of Source (#302:
+    Source's time domain, HOST_DEMO_FRAME_RANGE, and an empty region of interest); STACK_PLUGIN
+    with Layer -1 at a time offset of 1 must need that layer at the frame rendered, with
+    NO_TEMPORAL_ACCESS_WARNING on the node; raising Layers from Source must keep the offset that
+    the user gave a layer, which the host ignores (#307). Without TEMPORAL_ACCESS_OFF, STACK_PLUGIN
+    must need Layer -1 at frame 1, without the warning, and SEQUENCE_PLUGIN with
+    SEQUENCE_ANIMATED_FRAMES must run with the parameters at Input Frame: frames 2 and 3 are frames
+    1 and 2 of its 3 results (at the frame rendered, frame 3 would be past its 1 result,
+    transparent black).
 
     Args:
         host: the path of hostDemo.
@@ -1973,6 +1988,19 @@ def check_no_temporal_access(host, plugins, work):
             continue
         if not has_message(report, NO_TEMPORAL_ACCESS_ERROR):
             problems.append('%s: no error with %r on the node' % (name, NO_TEMPORAL_ACCESS_ERROR))
+        # (#302) no work for a render that fails: no length run (Source's time domain, not the
+        # sequence's), and no region of Source (the size prediction is skipped with it, see
+        # GMICEffect::runsNoFilter)
+        time_domain = (report.get('timeDomain') or {}).get('range')
+        if time_domain != HOST_DEMO_FRAME_RANGE:
+            problems.append("%s: time domain %s, expected Source's, %s"
+                            % (name, time_domain, HOST_DEMO_FRAME_RANGE))
+        if not report.get('renders'):
+            problems.append('%s: no render in the report' % name)
+        for render in report.get('renders') or []:
+            roi, empty = region_of_interest(render, 'Source')
+            if not empty:
+                problems.append('%s: region of interest of Source %s, expected empty' % (name, roi))
     # (Layer -1 one frame later; hostDemo's inputs are the same at every frame)
     args = stack_inputs() + ['-s', 'Layer -1 Time Offset=1']
     for env, needed, warned in ((TEMPORAL_ACCESS_OFF, [[0.0, 0.0]], True), (None, [[1.0, 1.0]], False)):
