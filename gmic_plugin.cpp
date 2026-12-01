@@ -120,6 +120,7 @@ using namespace gmic_ofx;
 #include <chrono>
 #include <condition_variable>
 #include <exception>
+#include <filesystem>
 #include <mutex>
 #if defined(cimg_use_fftw3) && !defined(cimg_use_fftw3_singlethread)
 #include <fftw3.h>
@@ -170,19 +171,49 @@ struct FileCloser
 using UniqueFile = std::unique_ptr<std::FILE, FileCloser>;
 }
 
+#ifdef _WIN32
+// The UTF-16 form of the UTF-8 path, empty if it is empty or not valid UTF-8: fopen,
+// std::ifstream and a std::filesystem::path made from a narrow string read it in the ANSI code
+// page, which may not have every character of it (issue #201).
+static std::wstring utf8ToWide(const string& path)
+{
+	const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
+	if (size <= 1) return std::wstring();
+	std::wstring wide(static_cast<size_t>(size), L'\0');
+	if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, wide.data(), size) != size) return std::wstring();
+	wide.resize(static_cast<size_t>(size) - 1); // (without the terminating null)
+	return wide;
+}
+#endif
+
 // Opens the file "path" (UTF-8) for reading, as binary (null if it can't): on Windows with
-// _wfopen, since fopen and std::ifstream read a narrow path in the ANSI code page (issue #201).
+// _wfopen (see utf8ToWide).
 static UniqueFile openUtf8FileForReading(const string& path)
 {
 #ifdef _WIN32
-	const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
-	if (size <= 1) return UniqueFile();
-	std::wstring wide(static_cast<size_t>(size), L'\0');
-	if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, wide.data(), size) != size) return UniqueFile();
+	const std::wstring wide = utf8ToWide(path);
+	if (wide.empty()) return UniqueFile();
 	return UniqueFile(_wfopen(wide.c_str(), L"rb"));
 #else
 	return UniqueFile(std::fopen(path.c_str(), "rb"));
 #endif
+}
+
+// Are the files a and b (UTF-8 paths) the same file? The same path, or both exist and are the same
+// file (std::filesystem::equivalent: the same device and inode, on Windows the same volume and
+// file index), e.g. through a symbolic link, "." or a doubled separator (issue #308).
+static bool isSameFile(const string& a, const string& b)
+{
+	if (a == b) return true;
+#ifdef _WIN32
+	const std::filesystem::path pathA(utf8ToWide(a)), pathB(utf8ToWide(b));
+#else
+	const std::filesystem::path pathA(a), pathB(b);
+#endif
+	if (pathA.empty() || pathB.empty()) return false;
+	std::error_code error;
+	const bool same = std::filesystem::equivalent(pathA, pathB, error);
+	return !error && same;
 }
 
 // The contents of a file (its path in UTF-8), or an empty string if it can't be read (missing, a
@@ -769,16 +800,21 @@ static FilterFile loadUpdateFile()
 }
 
 // The user source in folder (UTF-8, empty: none): its path, folder/.gmic (Windows:
-// folder\user.gmic), and contents, an empty content if it is missing or CImg-compressed (only
-// G'MIC could read it).
-static FilterFile loadUserSourceIn(const string& folder)
+// folder\user.gmic; without the folder's trailing separators), and contents, an empty content if it
+// is missing or CImg-compressed (only G'MIC could read it).
+static FilterFile loadUserSourceIn(string folder)
 {
-	if (folder.empty()) return FilterFile();
 #ifdef _WIN32
-	FilterFile file{folder + "\\user.gmic", string()};
+	const char* const kSeparators = "/\\";
+	const char* const kName = "\\user.gmic";
 #else
-	FilterFile file{folder + "/.gmic", string()};
+	const char* const kSeparators = "/";
+	const char* const kName = "/.gmic";
 #endif
+	if (folder.empty()) return FilterFile();
+	const size_t end = folder.find_last_not_of(kSeparators);
+	folder.erase(end == string::npos ? 0 : end + 1); // (the root "/": empty, the file is "/.gmic")
+	FilterFile file{folder + kName, string()};
 	file.content = loadStringFromFile(file.path);
 	if (isCompressed(file)) return FilterFile();
 	return file;
@@ -788,8 +824,8 @@ static FilterFile loadUserSourceIn(const string& folder)
 // after the standard library or the update file, Updater::buildFullStdlib): $GMIC_PATH/.gmic
 // (Windows: %GMIC_PATH%\user.gmic) when GMIC_PATH is set, then ~/.gmic (Windows:
 // %USERPROFILE%\user.gmic), also the file of custom commands that G'MIC's command line loads
-// (gmic::path_user). The second is left out when it is the same path as the first. Only those
-// with a content.
+// (gmic::path_user). The second is left out when it is the same file as the first (isSameFile),
+// so that its filters are not declared twice (issue #308). Only those with a content.
 static vector<FilterFile> loadUserSources()
 {
 #ifdef _WIN32
@@ -801,7 +837,7 @@ static vector<FilterFile> loadUserSources()
 	vector<FilterFile> sources;
 	for (const string& folder : { gmicPath, homeFolder() }) {
 		FilterFile file = loadUserSourceIn(folder);
-		if (file.content.empty() || (!sources.empty() && sources.back().path == file.path)) continue;
+		if (file.content.empty() || (!sources.empty() && isSameFile(sources.back().path, file.path))) continue;
 		sources.push_back(std::move(file));
 	}
 	return sources;
