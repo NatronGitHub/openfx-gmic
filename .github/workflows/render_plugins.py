@@ -104,17 +104,14 @@ EXPECTED_FAIL = {
                           "plug-in (hosts that connect Source at creation): point defaults outside the input"),
     # no file by default: its Filename (filein()) is empty
     'eu.gmic.ImportData': ("Unknown filename", "imports a file chosen by the user, none by default"),
-    # filters for 1 or 2 layers, which get the 15 layer inputs that this test connects
-    'eu.gmic.Softlight': ("softlight: Select 1-2 images",
-                          "test: afre_softlight takes 1 or 2 images, and gets the 16 connected inputs"),
-    # its pairs of layers (Merge mode) are read at 2k, 2k+1 after the earlier pairs were merged into
-    # one image each: with 4 layers, or 6 and more, a pair is past the end of the stack (the gmic
-    # command line too; 2, 3 and 5 layers work)
-    'eu.gmic.ColorizePhotographs': ("Invalid selection '[10,11]'",
-                                    "fx_recolorize reads its pairs of layers past the end of the stack "
-                                    "with 4 layers or 6 and more (also in G'MIC-Qt); this test connects 16"),
-    'eu.gmic.DOFManipulation': ("This option is available for single layer only",
-                                "test: its default input mode needs a single layer, and gets the 16 connected inputs"),
+    # filters for two layers or more that declare no input mode: their Inputs defaults to Active, as
+    # in G'MIC-Qt (#289), where they fail the same way until the user picks All
+    'eu.gmic.CLUTfromAfterBeforeLayers': ("At least two input layers are needed to run this filter",
+                                          "filter: needs 2 layers, and Inputs defaults to Active (Source alone)"),
+    'eu.gmic.FourierPictureWatermark': ("Invalid selection [1] (not in range -1...0)",
+                                        "filter: needs 2 layers, and Inputs defaults to Active (Source alone)"),
+    'eu.gmic.Stylize': ("At least two layers are required in this mode",
+                        "filter: its default mode needs 2 layers, and Inputs defaults to Active (Source alone)"),
 }
 # Plug-ins whose output has NaN values with their default parameters, as seen with G'MIC 4.0.8 in
 # the full Linux run (--subset all): what is known. The counts are the same in every run (6 runs

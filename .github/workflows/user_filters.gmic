@@ -380,6 +380,11 @@ fx_userfile_layer_stack :
 # the same, with G'MIC-Qt's input mode "+" (Active and below, two layers): it keeps 4 layer inputs
 #@gui User File Layer Pair : fx_userfile_layer_stack, fx_userfile_layer_stack : +
 
+# the same, with no input mode: the parser's text rules give it layer inputs ("another layer"), and
+# its Inputs parameter defaults to Active, as G'MIC-Qt's default (#289): Source alone
+#@gui User File Layer Default : fx_userfile_layer_stack, fx_userfile_layer_stack
+#@gui : note = note("Uses another layer.")
+
 # two results that G'MIC's gui_merge_layers can't merge (#260): [1] has 5 channels. Output Layer
 # Merged gives Layer 0, green, with a warning on the node
 #@gui User File Merge Fails : fx_userfile_merge_fails, fx_userfile_merge_fails

@@ -239,11 +239,11 @@ static int nofLayerInputs(const EffectData& effectData)
 }
 
 // G'MIC-Qt's InputMode (GmicQt.h) that the filter gets as $_input_layers (issue #286): 1 (Active)
-// for a filter with Source only, 3 (ActiveAndBelow) for a filter that declares it ("+"), 2 (All)
-// for the other filters with layer inputs
-static int inputLayersMode(const EffectData& effectData)
+// for a filter with Source only or with Inputs at Active (inputsChoice, issue #289), else 3
+// (ActiveAndBelow) for a filter that declares it ("+"), 2 (All) for the other filters
+static int inputLayersMode(const EffectData& effectData, int inputsChoice)
 {
-	if (!effectData.multiLayer) return 1;
+	if (!effectData.multiLayer || inputsChoice == kInputsActive) return 1;
 	return effectData.activeAndBelow ? 3 : 2;
 }
 
@@ -253,13 +253,13 @@ static int inputLayersMode(const EffectData& effectData)
 static constexpr int kNofExtraParams = 1 + kNofLayerInputsBefore187 + 1 + 2 + 8;
 
 // the other parameters that pluginSetup adds for a filter with layer inputs: its layer inputs past
-// the first 4, the "Layer Times" group (start and end), Layers from Source and the time offset of
-// each layer input
+// the first 4, Inputs, the "Layer Times" group (start and end), Layers from Source and the time
+// offset of each layer input
 static int nofMultiLayerParams(const EffectData& effectData)
 {
 	if (!effectData.multiLayer) return 0;
 	const int n = nofLayerInputs(effectData);
-	return (n - kNofLayerInputsBefore187) + 2 + 1 + n;
+	return (n - kNofLayerInputsBefore187) + 1 + 2 + 1 + n;
 }
 
 // the name of layer input k (1 to kNofLayerInputs), as G'MIC-Qt counts the layers below the active
@@ -1047,7 +1047,7 @@ static string layerTimesNote(const EffectData& effectData)
 	return "\n\nLayer Times (closed group below): if this filter treats its layers as successive frames, set "
 		"Layers from Source to the number of frames to get the previous frames of Source (Layer -1, Layer -2... "
 		"at the time offsets -1, -2... set by default), or connect other clips to the layer inputs and set their "
-		"time offsets.";
+		"time offsets. Both need Inputs (above) at All (or Active and below): Active gives the filter Source alone.";
 }
 
 // Help note on the sequence generators (issue #255)
@@ -1126,7 +1126,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		// a filter parameter must not reuse the name of a parameter added below (none does in
 		// G'MIC 4.0.7, but a clash would make the host reject the duplicate parameter)
 		static const vector<string> reservedNames = [] {
-			vector<string> names = { "Layer Times", kLayersFromSourceParam, "Command", "Advanced Options",
+			vector<string> names = { kInputsParam, kLayerTimesGroup, kLayersFromSourceParam, "Command", "Advanced Options",
 				kOutputLayerParam, "Resize Mode", kPredictionLimitParam, "Ignore Alpha", kDraftModeParam,
 				"Global Random Seed", kAnimateSeedParam, "Log Verbosity", kFaveParam };
 			for (int k = 1; k <= kNofLayerInputs; ++k) {
@@ -1260,12 +1260,27 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			globalDataP->param[p] = Parameter(layerInputName(k), "", ParamType::Layer);
 			++p;
 		}
+		// Inputs (issue #289), G'MIC-Qt's "Input layers": Active by default, as G'MIC-Qt's default
+		// for a filter that declares no input mode (those that the parser's text rules find), the
+		// layers for those that declare them ("*" All, "+" Active and below). Saved projects
+		// without it get its default. A choice is not animated (see describeInContext).
+		const bool layersByDefault = effectData.declaredAll || effectData.activeAndBelow;
+		globalDataP->inputsParam = p;
+		globalDataP->param[p] = Parameter(kInputsParam, "", ParamType::Select, 0, kInputsLayers,
+			(float)(layersByDefault ? kInputsLayers : kInputsActive), 0, 0, 0,
+			effectData.activeAndBelow ? "Active|Active and below" : "Active|All");
+		globalDataP->param[p].hint = effectData.activeAndBelow ?
+			"The images that the filter gets, as G'MIC-Qt's Input layers. Active: Source alone (the layer inputs are "
+			"ignored, and hidden on Natron). Active and below: Source, then the layer inputs." :
+			"The images that the filter gets, as G'MIC-Qt's Input layers. Active: Source alone (the layer inputs are "
+			"ignored, and hidden on Natron). All: Source, then the layer inputs, up to the first unconnected one.";
+		++p;
 		// Layer times (issue #63). Placed before Command, so that the PARAM_* indices of the
 		// trailing parameters don't change. The defaults (no layer from Source, offsets 0) give the
 		// behaviour of the plug-ins without these parameters, also for the saved projects, which
 		// don't store them. Not animated: the frames needed are given to the host for a render time.
 		// Integer parameters with flags 1 are not animated (see describeInContext).
-		globalDataP->param[p] = Parameter("Layer Times", "", ParamType::TopicStart);
+		globalDataP->param[p] = Parameter(kLayerTimesGroup, "", ParamType::TopicStart);
 		globalDataP->param[p].flags = 1; // closed
 		++p;
 		globalDataP->param[p] = Parameter(kLayersFromSourceParam, "", ParamType::Int, 0, nofLayers, 0, 0, 0, 0, "");
@@ -1281,7 +1296,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 				"the render time plus this offset (-1: the previous frame). Source is always at the render time.";
 			++p;
 		}
-		globalDataP->param[p] = Parameter("Layer Times", "", ParamType::TopicEnd);
+		globalDataP->param[p] = Parameter(kLayerTimesGroup, "", ParamType::TopicEnd);
 		++p;
 	}
 	if (effectData.sequence) {
@@ -1947,7 +1962,9 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 		}
 	}
 	const string W = std::to_string(extentW), H = std::to_string(extentH);
-	string env = "_host=ofx _input_layers=" + std::to_string(inputLayersMode(effectDataOf(globalDataP))) +
+	const int inputs = globalDataP->inputsParam;
+	const int inputsChoice = inputs < 0 ? kInputsActive : (int)sequenceDataP->floatValue[inputs][0];
+	string env = "_host=ofx _input_layers=" + std::to_string(inputLayersMode(effectDataOf(globalDataP), inputsChoice)) +
 		" _output_mode=0" +
 		" _output_messages=" + std::to_string(outputMessageMode(verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]))) + " ";
 	env += "_preview_x0=0 _preview_y0=0 _preview_x1=" + std::to_string(extentW - 1) + " _preview_y1=" + std::to_string(extentH - 1) + " ";

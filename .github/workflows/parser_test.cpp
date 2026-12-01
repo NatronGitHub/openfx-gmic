@@ -127,6 +127,7 @@ const char* const kGuiFilters =
 
 // The input mode declared on the filter line (issue #187): "*" (All) and "+" (Active and below)
 // make a filter with layer inputs; "+" also keeps it at 4 of them (EffectData::activeAndBelow).
+// Both make their Inputs parameter default to the layers (EffectData::declaredAll, issue #289).
 const char* const kInputModes =
 	"#@gui _<i>Layers</i>\n"
 	"#@gui Test Mode All : fx_ma, fx_ma : *\n"
@@ -273,20 +274,22 @@ int main()
 		if (!ok) ++failed;
 		std::printf("%s faves, %s: %s (expected %s)\n", ok ? "ok" : "FAIL", c.what, got.c_str(), c.expected);
 	}
-	// the declared input modes: the id, then multiLayer and activeAndBelow
+	// the declared input modes: the id, then multiLayer, activeAndBelow and declaredAll
 	const std::vector<gmic_ofx::Filter> modeFilters = gmic_ofx::gmic_parse_multi(kInputModes);
-	const struct { const char* id; bool multiLayer; bool activeAndBelow; } modeCases[] = {
-		{ "eu.gmic.TestModeAll", true, false },
-		{ "eu.gmic.TestModeBelow", true, true },
-		{ "eu.gmic.TestModeNone", false, false },
+	const struct { const char* id; bool multiLayer; bool activeAndBelow; bool declaredAll; } modeCases[] = {
+		{ "eu.gmic.TestModeAll", true, false, true },
+		{ "eu.gmic.TestModeBelow", true, true, false },
+		{ "eu.gmic.TestModeNone", false, false, false },
 	};
 	for (const auto& c : modeCases) {
 		const gmic_ofx::EffectData* const d = find(modeFilters, c.id);
-		const bool ok = d && d->multiLayer == c.multiLayer && d->activeAndBelow == c.activeAndBelow;
+		const bool ok = d && d->multiLayer == c.multiLayer && d->activeAndBelow == c.activeAndBelow &&
+			d->declaredAll == c.declaredAll;
 		if (!ok) ++failed;
-		std::printf("%s %s: %s (expected multiLayer %d, activeAndBelow %d)\n", ok ? "ok" : "FAIL", c.id,
+		std::printf("%s %s: %s (expected multiLayer %d, activeAndBelow %d, declaredAll %d)\n", ok ? "ok" : "FAIL", c.id,
 			!d ? "hidden" : (std::string("multiLayer ") + (d->multiLayer ? "1" : "0") + ", activeAndBelow " +
-				(d->activeAndBelow ? "1" : "0")).c_str(), c.multiLayer, c.activeAndBelow);
+				(d->activeAndBelow ? "1" : "0") + ", declaredAll " + (d->declaredAll ? "1" : "0")).c_str(),
+			c.multiLayer, c.activeAndBelow, c.declaredAll);
 	}
 	// the locale: the first one with a decimal comma that the system has
 	const char* locale = nullptr;
