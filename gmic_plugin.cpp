@@ -121,6 +121,7 @@ using namespace gmic_ofx;
 #include <condition_variable>
 #include <exception>
 #include <filesystem>
+#include <random>
 #include <mutex>
 #if defined(cimg_use_fftw3) && !defined(cimg_use_fftw3_singlethread)
 #include <fftw3.h>
@@ -1681,6 +1682,72 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 	return true;
 }
 
+// Is parameter i a folder() (the flags that pluginSetup gives it)?
+static bool isFolderParam(const GlobalData* globalDataP, int i)
+{
+	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == 3;
+}
+
+// The plug-in's own runs of a filter don't write into the user's folders (issue #291, maintainer's
+// decision): the size prediction's probes and the sequence's length run (probeRun), and the runs
+// of the preview command for its status (before a render's main command, and after an edit,
+// pluginRunStatus), whose images are not the render's. Not the press of a push button: as a click
+// in G'MIC-Qt, it may export into the folder that the user chose (e.g. Reverse Engineer Gradient
+// Map's Export Gradient). While one runs, every folder()
+// parameter is a new temporary folder (sequenceData.scratchFolder), removed with what the run
+// wrote into it; only a render's command gets the folders that the user chose (e.g. the Output
+// Folder of 3D Elevation [Animated], whose Output as Files writes its frames there). Nothing for a
+// filter without a folder() parameter. If the folder can't be made, its path is passed anyway, so
+// that a write fails rather than go into the user's folder.
+class ScratchFolders
+{
+public:
+	ScratchFolders(SequenceData& sequenceData, const GlobalData* globalDataP)
+		: _sequenceData(sequenceData)
+	{
+		bool hasFolder = false;
+		for (int i = 0; i < globalDataP->nofParams && !hasFolder; ++i) hasFolder = isFolderParam(globalDataP, i);
+		if (!hasFolder || !sequenceData.scratchFolder.empty()) return; // (none, or an outer run's)
+		std::error_code ec;
+		const std::filesystem::path tmp = std::filesystem::temp_directory_path(ec);
+		static std::atomic<unsigned long> counter{ 0 };
+		static const unsigned long seed = std::random_device{}();
+		// (a new name until one is free: another process may have the same seed)
+		for (int attempt = 0; attempt < 100 && !ec && !_made; ++attempt) {
+			_path = tmp / ("openfx-gmic-" + std::to_string(seed) + "-" + std::to_string(counter++));
+			_made = std::filesystem::create_directory(_path, ec) && !ec;
+		}
+		_active = true;
+		if (!_made) {
+			gmicLog("openfx-gmic: could not make a temporary folder for the folder parameters of a measuring run\n");
+			// (a relative path in no folder: a write there fails)
+			_sequenceData.scratchFolder = "openfx-gmic-no-temporary-folder/none";
+			return;
+		}
+		const auto u8 = _path.u8string(); // (std::u8string in C++20)
+		string path(u8.begin(), u8.end());
+		std::replace(path.begin(), path.end(), '\\', '/');
+		_sequenceData.scratchFolder = path;
+	}
+	~ScratchFolders()
+	{
+		if (!_active) return;
+		_sequenceData.scratchFolder.clear();
+		if (!_made) return;
+		std::error_code ec;
+		std::filesystem::remove_all(_path, ec); // (noexcept with ec)
+		if (ec) gmicLog("openfx-gmic: could not remove the temporary folder of a measuring run (%s)\n", ec.message().c_str());
+	}
+	ScratchFolders(const ScratchFolders&) = delete;
+	ScratchFolders& operator=(const ScratchFolders&) = delete;
+
+private:
+	SequenceData& _sequenceData;
+	std::filesystem::path _path;
+	bool _made = false; // _path was made (and is removed)
+	bool _active = false; // this object set _sequenceData.scratchFolder
+};
+
 // The G'MIC argument of filter parameter i (isGmicArgument), from its value in sequenceData.
 static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* globalDataP, int i)
 {
@@ -1696,9 +1763,13 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 		return floatToString(fv[0]);
 	case ParamType::Text: {
 		string text = sequenceDataP->textValue[i];
+		// a folder() in one of the plug-in's own runs: their temporary folder (ScratchFolders)
+		if (isFolderParam(globalDataP, i) && !sequenceDataP->scratchFolder.empty()) {
+			return quotedArgument(globalDataP, i, sequenceDataP->scratchFolder);
+		}
 		// an empty folder() is the home folder, as in G'MIC-Qt (FolderParameter::setValue(), with
 		// Settings' FolderParameterDefaultValue): Qt gives it with '/'. Empty if there is none.
-		if (par.flags == 3 && text.empty()) {
+		if (isFolderParam(globalDataP, i) && text.empty()) {
 			text = homeFolder();
 			std::replace(text.begin(), text.end(), '\\', '/');
 		}
@@ -3179,6 +3250,8 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 	} store{ key, result };
 	SequenceData* const sequenceDataP = &probe;
 	const EffectData& effectData = effectDataOf(globalDataP);
+	// (after the key, made with the user's folders: the probe's own)
+	const ScratchFolders scratch(probe, globalDataP);
 	try {
 		// opaque, not uniform: filters that crop a uniform border (autocrop) or the transparent
 		// parts would find no or a smaller image on blank or transparent inputs
@@ -4100,10 +4173,14 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		string previewError; // the preview run's error, if it failed
 		bool previewDone = false;
 		if (previewFirst) {
-			const string previewCmd = threads + fullCommand(sequenceDataP, globalDataP, instanceDataP, nofImages, GmicRun::kPreviewState, customCommands);
-			hostProgress.setRange(0., 0.5);
-			const GmicCall call = previewStateCall(previewCmd, &nofImages, images, maxImages, &instanceDataP->options(), &state);
-			result = gmicCallAbortable(effect, hostProgress, call, &aborted);
+			// (its results are discarded: the folders of its own, see ScratchFolders)
+			{
+				const ScratchFolders scratch(sequenceData, globalDataP);
+				const string previewCmd = threads + fullCommand(sequenceDataP, globalDataP, instanceDataP, nofImages, GmicRun::kPreviewState, customCommands);
+				hostProgress.setRange(0., 0.5);
+				const GmicCall call = previewStateCall(previewCmd, &nofImages, images, maxImages, &instanceDataP->options(), &state);
+				result = gmicCallAbortable(effect, hostProgress, call, &aborted);
+			}
 			previewDone = result == 0;
 			if (!previewDone && !aborted) {
 				previewError = instanceDataP->options().error_message_buffer;
@@ -4499,6 +4576,14 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	GmicRunState state;
 	{
 		const RunningRender running; // for gmicThreadsPrefix
+		// (after an edit: a run for the status, with folders of its own; a press keeps the user's,
+		// see ScratchFolders)
+		bool pressed = false;
+		for (int i = 0; i < globalDataP->nofParams && !pressed; ++i) {
+			pressed = globalDataP->param[i].paramType == ParamType::Button && proxy.floatValue[i][0] != 0.f;
+		}
+		std::optional<ScratchFolders> scratch;
+		if (!pressed) scratch.emplace(proxy, globalDataP);
 		const string cmd = gmicThreadsPrefix() +
 			fullCommand(&proxy, globalDataP, &instanceData, nofImages, GmicRun::kPress, customCommands);
 		// (the user's Cancel stops the run: see HostProgress)
