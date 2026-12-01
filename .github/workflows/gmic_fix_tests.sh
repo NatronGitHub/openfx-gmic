@@ -93,7 +93,8 @@ check 243 "eval without a selection may still re-allocate the image list" "41" \
 # https://github.com/GreycLab/gmic-community/issues/314: the hot fix _hcolor (the bug is only with
 # CImg develop's precedence of '%'; the fix gives the same hues on 4.0.8)
 check 234 "Hair Locks' hues (_hcolor)" "1" 64,64,1,3 _hcolor 90,0.9,0.5,0,1,1,1 s c e '{ia#1>ia#0}'
-# https://github.com/GreycLab/gmic-community/issues/316: the hot fix fx_jpeg_preview
+# https://github.com/GreycLab/gmic-community/issues/316: the hot fix fx_jpeg_preview (4.0.8;
+# gmic-community master has the fix)
 check 239 "JPEG Encoder's status" "{80}{21}{8}{8}{16}{16}{16}{16}{1}{1}_2{2}_2{3}_2{4}_2{5}_2{6}_2" \
   96,80,1,3,x fx_jpeg_preview 80,21,8,8,16,16,16,16,1,1,2,3,4,5,6 e '${}'
 # https://github.com/GreycLab/gmic-community/issues/317: the hot fixes fx_tk_animateobject and
@@ -103,7 +104,7 @@ check 240 "Object Animation (fx_zoom)" "ok" \
 check 240 "Pixel Denoise, Hybrid Median without parallel processing" "ok" \
   128,128,1,3,"[x*2,y*2,(x+y)]" noise 20 iain_pixel_denoise_p 1,1,11,0,0 e ok
 # Mixer [PCA]'s status: one {...} group per value, no value without braces ('...{0}1{8,...').
-# https://github.com/GreycLab/gmic/issues/230: the hot fixes fx_mix_pca (4.0.8 and develop)
+# https://github.com/GreycLab/gmic/issues/230: the hot fix fx_mix_pca (4.0.8; develop has the fix)
 check 242 "Mixer [PCA]'s status" '!~\}[-0-9.]+\{' \
   128,128,1,3,"[x*2,y*2,(x+y)]" fx_mix_pca 0,0,0,0,0,0,0,0,0,0,0,0,1,-1,0,0,50,50 e '${}'
 # https://github.com/GreycLab/gmic-community/issues/318: the hot fixes gcd_boxfilter_local and
