@@ -3968,9 +3968,9 @@ static RenderPrediction renderPrediction(const SequenceData& sequenceData, const
 }
 
 // Issue #228: a render's result geometry g, kept as the prediction of p's values and input sizes if
-// that prediction failed or ran out of time (as Upscale [Solver2x]'s probe, which fails on the
-// probe's gradient, or slow generators such as Nonscape - Woods): the next queries of the region
-// of definition with them get it (the other frames, unless the values change with the frame)
+// that prediction failed or ran out of time (a filter that fails on the probe's gradient, or a
+// slow generator such as Nonscape - Woods): the next queries of the region of definition with
+// them get it (the other frames, unless the values change with the frame)
 static void rememberRenderedGeometry(const RenderPrediction& p, const ResultGeometry& g) noexcept
 {
 	if (!p.failed) return;

@@ -127,4 +127,17 @@ check 77 "Heart Tone on a 64x64 image (iain_hearttone)" "64,64,1,0,255,0" \
   64,64,1,3,"x*4" iain_hearttone 100,0 e "$two_levels"
 check 77 "Star Tone on a 64x64 image (star_tone)" "64,64,1,0,255,0" \
   64,64,1,3,"x*4" star_tone 100 e "$two_levels"
+# Colorize [Photographs] with two pairs of layers: Merge leaves one image per pair, Split two, and
+# Split colorizes each pair on its own (with the bug, Merge fails with "Invalid selection '[2,3]'",
+# and Split fails on pairs of different sizes, as it takes [1,2] for the second pair).
+# https://github.com/GreycLab/gmic/issues/234: the hot fix fx_recolorize
+check 290 "Colorize [Photographs], Merge with 4 layers (fx_recolorize)" "2" \
+  repeat 4 64,64,1,3,'128+x' done fx_recolorize 2,0.2,0 e '$!'
+check 290 "Colorize [Photographs], Split with pairs of different sizes (fx_recolorize)" "4,32,32" \
+  64,64,1,3,x 64,64,1,3,[255,0,0] 32,32,1,3,y 32,32,1,3,[0,80,255] fx_recolorize 2,0.2,1 e '$!,{w#2},{w#3}'
+# Upscale [Solver2x] on an image with a single vertical edge: twice its size, no NaN (with the
+# bug: "Command 'gcd_solve_kernel': mask image is empty").
+# https://github.com/GreycLab/gmic-community/issues/319: the hot fix gcd_upscale_solver2x
+check 276 "Upscale [Solver2x] on a single vertical edge (gcd_upscale_solver2x)" "128,128,0" \
+  64,64,1,3,'x<32?0:255' gcd_upscale_solver2x 4 e '{w},{h},{isnan(is)}'
 exit $status

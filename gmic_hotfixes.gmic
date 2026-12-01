@@ -584,3 +584,70 @@ y1 = y + K;
 add.. $av
 done done rm.
 
+#@hotfix fx_recolorize fcdc583edbb2eb6f ef2fd342dfd2530f
+# Colorize [Photographs] selects its pairs of layers with the Merge and Split formulas swapped:
+# Merge leaves one image per pair, so that pair k is then at [k,k+1], and Split two, at
+# [2k,2k+1]. Merge fails with 4 layers, or 6 and more ("Invalid selection"), and Split colorizes
+# the wrong layers from the second pair on. https://github.com/NatronGitHub/openfx-gmic/issues/290.
+# From the built-in standard library (the same in 4.0.8 and develop); fix: the two selections
+# swapped.
+# Upstream: https://github.com/GreycLab/gmic/issues/234.
+fx_recolorize :
+repeat int($!/2) {
+if $3 s:=2*$>,2*$>+1 else s:=$>,$>+1 fi
+l[$s] { rv[0,1]
+channels[0] 0 to_rgb..
+to_rgba. split_opacity. !=. 0
+srgb2rgb[-3,-2] rgb2lab8[-3,-2] channels... 0 channels.. 1,2
++.. 1 *.. . +gradient_norm... *. -1 watershed... . rm. -.. 1
++diffusiontensors... $2,1,0.5,0.5 ==.. 0 *. .. rm..
+smooth.. .,{$1*80},0.8,60 rm.
+a[-2,-1] c lab82rgb. rgb2srgb.
+if $3 rgb2hsv. s. c i[2] 100%,100%,1,1,1 i[3] 100%,100%,1,2,0 a[0-2] c a[^0] c hsv2rgb rv fi
+}
+}
+
+#@hotfix gcd_upscale_solver2x 59a28ceb1a794d85 87ce55b6fc8eb412
+# Upscale [Solver2x] fails with "mask image is empty" on an image whose edges all have one
+# direction (e.g. a single vertical edge, or the plug-in's probe gradient): it solves one kernel
+# per direction up to the largest one, and a direction that no pixel has gives an empty mask.
+# https://github.com/NatronGitHub/openfx-gmic/issues/276.
+# From include/andy_kelday.gmic (gmic-community) of G'MIC 4.0.8; fix: upstream's, any kernel for
+# an unused direction (it is never applied). Fixed in gmic-community master (the same
+# definition): remove this block at the next bump.
+# Upstream: https://github.com/GreycLab/gmic-community/issues/319.
+gcd_upscale_solver2x : skip ${1=4},${2=0}
+foreach {
+nm:=n m:=[im,iM]
++z[0] 0,0,{floor([w,h]/2)*2-1} => crop
++r. 50%,50%,100%,100%,2 ri. .. => dnup
+rv[-2,-1]
++r[0] 100%,100%,100%,1,2
+(0,-0.25,-0.25;0.25,0,-0.25;0.25,0.25,0)
++convolve.. . mirror.. x convolve... ..
+rm.. atan2.. . rm.
+/. {pi/2} round. 1 mod. 4 -. {im} D:=iM+1 => dirs
++r[dirs] [crop],[crop],[crop],100%,0 => cdirs
+r[dnup,crop] 100%,100%,100%,1,2
+repeat $D {
+progress {100*$>/$D}
++eq[cdirs] $>
+if iM +gcd_solve_kernel[dnup] [crop],$1,[-1] else {2*$1+1},{2*$1+1} fi
+rm..
+}
+rm[dnup,crop,cdirs]
+if $2 k[-$D--1] return fi
+i[1] [0] =>[1] small
+r[0,dirs] 200%,200%,100%,100%,1
+i[1] [0] =>[1] target
+repeat $D {
++convolve[0] [-{$<+1}]
++eq[dirs] $>
+j[target] ..,0,0,0,0,1,.
+rm[-2,-1]
+}
+k[small,target]
++ri[target] [small],2 sub. [small]
+ri. [target] sub[target,-1] rm[small]
+k[target] c $m => $nm
+}
