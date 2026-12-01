@@ -1767,11 +1767,12 @@ def check_no_temporal_access(host, plugins, work):
     With TEMPORAL_ACCESS_OFF, a render of SEQUENCE_PLUGIN must fail (an error exit, not a crash)
     with NO_TEMPORAL_ACCESS_ERROR on the node, or on hostDemo --ofx11, which refuses persistent
     messages, in the log (UNSHOWN_ERROR); STACK_PLUGIN with Layer -1 at a time offset of 1 must
-    need that layer at the frame rendered, with NO_TEMPORAL_ACCESS_WARNING on the node. Without
-    TEMPORAL_ACCESS_OFF, STACK_PLUGIN must need Layer -1 at frame 1, without the warning, and
-    SEQUENCE_PLUGIN with SEQUENCE_ANIMATED_FRAMES must run with the parameters at Input Frame:
-    frames 2 and 3 are frames 1 and 2 of its 3 results (at the frame rendered, frame 3 would be
-    past its 1 result, transparent black).
+    need that layer at the frame rendered, with NO_TEMPORAL_ACCESS_WARNING on the node; raising
+    Layers from Source must keep the offset that the user gave a layer, which the host ignores
+    (#307). Without TEMPORAL_ACCESS_OFF, STACK_PLUGIN must need Layer -1 at frame 1, without the
+    warning, and SEQUENCE_PLUGIN with SEQUENCE_ANIMATED_FRAMES must run with the parameters at
+    Input Frame: frames 2 and 3 are frames 1 and 2 of its 3 results (at the frame rendered, frame
+    3 would be past its 1 result, transparent black).
 
     Args:
         host: the path of hostDemo.
@@ -1820,6 +1821,18 @@ def check_no_temporal_access(host, plugins, work):
         if has_message(report, NO_TEMPORAL_ACCESS_WARNING) != warned:
             problems.append('%s: %s warning with %r on the node'
                             % (name, 'no' if warned else 'a', NO_TEMPORAL_ACCESS_WARNING))
+    # (#307) Layers from Source raised to 2 keeps the offset that the user gave Layer -1, which
+    # the host ignores, and gives Layer -2, still at 0, the previous frames (-2), as with access
+    args = stack_inputs() + ['-s', 'Layer -1 Time Offset=-3', '-s', 'Layers from Source=2']
+    name = '%s, Layer -1 Time Offset -3, Layers from Source 2, OFX_GMIC_TEMPORAL_ACCESS=0' % STACK_PLUGIN
+    found, report, _ = render_report(host, plugins, work, STACK_PLUGIN, args, (1.0, 0.0, 2 / 16.0),
+                                     extra_env=TEMPORAL_ACCESS_OFF, clips=())
+    problems += ['%s: %s' % (name, p) for p in found]
+    params = (report or {}).get('params') or {}
+    for param, expected in (('Layer -1 Time Offset', -3), ('Layer -2 Time Offset', -2)):
+        value = (params.get(param) or {}).get('value')
+        if report is not None and value != expected:
+            problems.append('%s: %s is %r, expected %r' % (name, param, value, expected))
     name = '%s, Frames animated' % SEQUENCE_PLUGIN
     result = render_plugins.render(host, SEQUENCE_ARGS + SEQUENCE_ANIMATED_FRAMES, plugins, work, TIMEOUT,
                                    (SEQUENCE_PLUGIN, GENERAL_CONTEXT, ['Source']), frame='2,3')
@@ -1834,7 +1847,7 @@ def check_no_temporal_access(host, plugins, work):
             for render in at_t:
                 problems += ['%s, frame %d: %s' % (name, t, p) for p in check_render_color(render, color)]
     if not problems:
-        print('no temporal clip access (#292): 5 cases checked')
+        print('no temporal clip access (#292, #307): 6 cases checked')
     return problems
 
 

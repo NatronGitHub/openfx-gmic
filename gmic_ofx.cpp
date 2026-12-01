@@ -1324,7 +1324,8 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 	// Layers from Source raised by the user: give the layers it adds whose offset is still 0 the
 	// previous frames (Layer -k at -k), a frame window instead of copies of the current frame. Not
 	// when it is lowered or changed otherwise (undo, redo, reset, project load, a script): its value is
-	// tracked on every change. Natron reports some internal edits as user edits.
+	// tracked on every change. Natron reports some internal edits as user edits. The offset is the
+	// parameter's own, also on a host without temporal clip access, which ignores it (issue #307).
 	if (_layersFromSource && paramName == kLayersFromSourceParam) {
 		const int previous = _lastLayersFromSource;
 		_layersFromSource->getValue(_lastLayersFromSource);
@@ -1334,7 +1335,7 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 			for (int i = 1; i < lt.nofInputs; i++) {
 				if (!_timeOffset[i]) continue;
 				++k;
-				if (k > previous && lt.fromSource[i] && lt.offset[i] == 0) {
+				if (k > previous && lt.fromSource[i] && lt.offset[i] == 0 && !lt.offsetIgnored[i]) {
 					_timeOffset[i]->setValue(-k);
 				}
 			}
