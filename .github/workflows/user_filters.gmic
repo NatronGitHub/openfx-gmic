@@ -398,6 +398,15 @@ fx_userfile_layer_status_preview :
   u "{"$!"}"
   k[0]
 
+# (#310) where Layer -1 is, relative to Source (input mode "*", rendered with Inputs at All): red,
+# 0.5 + its pos x over twice Source's width; green, 0.5 + its pos y over twice Source's height (so
+# that a negative pos gives no negative color); blue, its width over Source's width
+#@gui User File Layer Place : fx_userfile_layer_place, fx_userfile_layer_place : *
+fx_userfile_layer_place :
+  pos=${gui_layer_pos[1]}
+  r={255*(0.5+arg0(0,$pos)/(2*w#0))} g={255*(0.5+arg0(1,$pos)/(2*h#0))} b={255*w#1/w#0}
+  k[0] fill_color $r,$g,$b,255
+
 # two results that G'MIC's gui_merge_layers can't merge (#260): [1] has 5 channels. Output Layer
 # Merged gives Layer 0, green, with a warning on the node
 #@gui User File Merge Fails : fx_userfile_merge_fails, fx_userfile_merge_fails

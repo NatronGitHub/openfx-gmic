@@ -29,8 +29,11 @@ below), must have only 4 layer inputs, as before #187. With --ofxh (openfx's Hos
 bindings), User File Layer Status, whose status counts the images it gets, must run its status
 after a user connects or disconnects a layer input that it gets, as after a change of Source
 (#304): hostDemo can't change a clip, clip_changes_host.py does.
-User File Larger must render with Downsample 1/16 on Sources fewer than 16 pixels high or wide,
-which the filter gets at least 1 pixel high and wide (#311).
+User File Layer Place shows where Layer -1, smaller than Source and elsewhere, is relative to
+Source: the same with Resize Mode Dynamic, Downsample 1/2 and Downsample 1/4, which divide each
+input's size and position by N (#310). User File Larger must render with Downsample 1/16 on
+Sources fewer than 16 pixels high or wide, which the filter gets at least 1 pixel high and wide
+(#311).
 The file also defines a command that the plug-in hot-fixes, which must be kept, with a note. Its
 User File Cpus filter fills its output with G'MIC's $_cpus, rendered without OMP_NUM_THREADS so
 that the plug-in sets it (#188): the value, printed, must be the number of CPUs (hostDemo runs one
@@ -408,11 +411,42 @@ LAYER_STATUS_STEPS = [
     (['connect', 'Source', 'user'], [2, 1]),  # (Source changed)
 ]
 
+# (#310) the filter that shows where Layer -1 is relative to Source (0.5 + pos x and y over twice
+# Source's size, width over Source's width), with Layer -1 a PLACE_LAYER_SIZE image at each position of
+# PLACE_CASES (hostDemo's pixels from the bottom-left corner: 60 pixels from the top of the
+# 160x120 Source), the other layer inputs unconnected, and Inputs at All (#289): with Resize Mode
+# Dynamic and every "Downsample 1/N" whose sizes and offsets are exact (each input and its pos
+# divided by N, also a negative pos), the same output
+PLACE_PLUGIN = 'eu.gmic.UserFileLayerPlace'
+PLACE_LAYER_FILE = 'place-layer.pfm'  # (in the work directory)
+PLACE_LAYER_SIZE = (40, 30)
+# (each case: its position, and the output; the second one left of Source, 16 pixels)
+PLACE_CASES = [((16, 30), (0.5 + 16 / 320.0, 0.5 + 60 / 240.0, 40 / 160.0)),
+               ((-16, 30), (0.5 - 16 / 320.0, 0.5 + 60 / 240.0, 40 / 160.0))]
+PLACE_RESIZE_MODES = {'Dynamic': 1, 'Downsample 1/2': 2, 'Downsample 1/4': 3}
 # (#311) Sources fewer than 16 pixels high, or wide and high (canonical sizes; hostDemo makes them),
 # rendered by User File Larger with Downsample 1/16: the filter gets at least 1x1 pixel, and the
 # output is its red result resized to Source's size
 SMALL_SOURCES = ['rod:0,0,1920,12', 'rod:0,0,10,10']
 DOWNSAMPLE_16 = 5
+
+
+def layer_inputs(name, at):
+    """hostDemo's arguments of PLACE_PLUGIN: Layer -1 and Inputs at All.
+
+    Args:
+        name: the file of Layer -1, in the work directory.
+        at: its position, hostDemo's pixels from Source's bottom-left corner.
+
+    Returns:
+        The -i and -s arguments: Layer -1 the file at that position, the other layer inputs
+        unconnected, and Inputs at All (#289), so that the filter gets Layer -1.
+    """
+    # (hostDemo runs in a directory of the work directory, see render_plugins.work_dir)
+    args = ['-i', 'Layer -1=file:../%s@%d,%d' % ((name,) + tuple(at)), '-s', 'Inputs=1']
+    for k in range(2, STACK_LAYERS + 1):
+        args += ['-i', 'Layer -%d=none' % k]
+    return args
 
 
 def stack_inputs(unconnected=(), layers=STACK_LAYERS):
@@ -1674,7 +1708,7 @@ def check_clip_changes(plugins, work, ofxh_dir):
 
 
 def check_downsample(host, plugins, work):
-    """Renders with Resize Mode "Downsample 1/N" Sources smaller than N pixels (#311).
+    """Renders layers elsewhere than Source (#310) and small Sources (#311) with Downsample 1/N.
 
     Args:
         host: the path of hostDemo.
@@ -1685,6 +1719,12 @@ def check_downsample(host, plugins, work):
         A list of problems, empty if every render gave its output.
     """
     problems = []
+    for at, expected in PLACE_CASES:
+        inputs = layer_inputs(PLACE_LAYER_FILE, at)
+        for name, mode in sorted(PLACE_RESIZE_MODES.items()):
+            found, _, _ = render_report(host, plugins, work, PLACE_PLUGIN,
+                                        inputs + ['-s', 'Resize Mode=%d' % mode], expected)
+            problems += ['%s, Layer -1 at %s, %s: %s' % (PLACE_PLUGIN, at, name, p) for p in found]
     pid = 'eu.gmic.UserFileLarger'
     for source in SMALL_SOURCES:
         found, _, _ = render_report(host, plugins, work, pid,
@@ -1692,7 +1732,8 @@ def check_downsample(host, plugins, work):
                                     (1.0, 0.0, 0.0), clips=())
         problems += ['%s, Source %s, Downsample 1/16: %s' % (pid, source, p) for p in found]
     if not problems:
-        print('Downsample 1/N (#311): %d cases checked' % len(SMALL_SOURCES))
+        print('Downsample 1/N (#310, #311): %d cases checked'
+              % (len(PLACE_CASES) * len(PLACE_RESIZE_MODES) + len(SMALL_SOURCES)))
     return problems
 
 
@@ -2257,6 +2298,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
         True if the test passed.
     """
     render_plugins.write_input(os.path.join(work, 'input.pfm'))
+    render_plugins.write_input(os.path.join(work, PLACE_LAYER_FILE), *PLACE_LAYER_SIZE)
     with open(os.path.join(HERE, 'user_filters.gmic'), encoding='latin-1') as f:
         user_file = f.read()
 
