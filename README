@@ -4,7 +4,7 @@ openfx-gmic: G'MIC filters as OpenFX plug-ins
 openfx-gmic makes the filters of G'MIC (https://gmic.eu), an open-source image processing
 framework, available as OpenFX plug-ins, mainly for Natron (https://natrongithub.github.io).
 A single GMIC.ofx bundle registers one plug-in per filter of the G'MIC standard library and its
-community filters: 1208 plug-ins with G'MIC 4.0.8 (815 in COMMERCIAL builds). Changes since
+community filters: 1218 plug-ins with G'MIC 4.0.8 (815 in COMMERCIAL builds). Changes since
 Natron 2.5 are in CHANGELOG.md.
 
 It was written by Tobias Fleischer (reduxFX Productions, https://www.reduxfx.com), and is now
@@ -230,10 +230,16 @@ Filters that can't work in an OpenFX host are hidden only by generic rules on th
 that wait for keys in a window), never by name: as in G'MIC-Qt, the others are shown. Some of them write
 files on every render: e.g. Intarsia writes an HTML page and PNG images into its Output Directory,
 which is empty by default, i.e. the home folder, as in G'MIC-Qt (an empty folder parameter is the
-home folder), so set it first.
+home folder), so set it first. Only renders and the press of a push button (as a click in
+G'MIC-Qt, e.g. Reverse Engineer Gradient Map's Export Gradient) write into the folders that the
+user chose: in the plug-in's other runs of a filter (the size prediction's probes, the sequence's
+length run, and the runs of the preview command for its status), every folder parameter is a
+temporary folder, removed afterwards (issue #291).
 The parser also leaves out, before these rules, the interactive filters ("[interactive]" in their
 definition: they open a display window, which a host's render can't have). The filters of the
-Sequences folders are sequence generators (see "Rendering").
+Sequences folders are sequence generators (see "Rendering"); the rule on batch converters (a file
+or folder parameter, with "frames" or "video" in a name) doesn't apply to them, since they make
+their frames from the input.
 
 As in G'MIC-Qt, each page of G'MIC's About folder is a plug-in of its own, in the G'MIC/About
 menu group. A page with no command (About G'MIC, Privacy Notice, Release Notes, Tribute to
@@ -428,12 +434,13 @@ play them over time. If gui_merge_layers fails on the results (e.g. a result wit
 channels, or a layer name it can't read), Merged outputs Layer 0, with a warning on the node.
 
 Sequence generators (issue #255): the filters of G'MIC's Sequences folders (3D Text Pointcloud,
-3D Tiles, Edges on Fire, Lava Lamp, Moiré Animation, Object Animation, Spatial Transition) make an
-animation from one image, which G'MIC-Qt gives as layers. The plug-in runs such a filter once, on
-Source (and its layer inputs) at the Input Frame, with its parameters' values at that frame, and
-outputs its results as a sequence: with Output Layer "Frame", their default, result k is frame
-Input Frame + Output Offset + k, and the output is transparent black before and after the
-sequence. Both parameters (in the Sequence group) can't be animated. In the general context (e.g.
+3D Tiles, Edges on Fire, Lava Lamp, Moiré Animation, Object Animation, Spatial Transition, and the
+ten [Animated] filters, issue #291) make an animation from one image, which G'MIC-Qt gives as
+layers. The plug-in runs such a filter once, on Source (and its layer inputs) at the Input Frame,
+with its parameters' values at that frame, and outputs its results as a sequence: with Output
+Layer "Frame", their default, result k is frame Input Frame + Output Offset + k, and the output
+is transparent black before and after the sequence. Both parameters (in the Sequence group) can't
+be animated. In the general context (e.g.
 Natron), the node's frame range is the sequence's: its length, which depends on the parameters (e.g. Frames), is measured by one run of
 the filter on a small probe image, kept until the parameters or the inputs' sizes change. The
 results are kept as those of Output Layer "Frame", within the same memory budget
@@ -443,6 +450,15 @@ has no way to say that a filter can make one frame alone, so the plug-in always 
 The frames before the sequence, and after it once its length has been measured (in the general
 context), don't run the filter, its size prediction or its inputs (issue #293): the host needn't
 render the inputs for them.
+The [Animated] filters (3D Elevation, 3D Extrusion, 3D Image Object, B&W Pencil, B&W Stencil,
+Cartoon, Edges, Lissajous, Rodilius, Soft Glow) animate a filter's parameters from their starting
+to their ending values. "Output (as) Frames", on by default, gives the frames. "Output (as)
+Files", off by default, also saves them as PNG files into Output Folder (the home folder when it
+is empty, as in G'MIC-Qt), on every render that runs the filter (a frame outside the sequence runs
+nothing); the plug-in's measuring runs (the sequence's length, and the result's size with Resize
+Mode Dynamic) save theirs into a temporary folder, which they remove (see "Filters"). With Output
+(as) Frames off, the filter gives no frames: the output is Source, or with Output (as) Files on,
+the render fails (G'MIC's result is empty) once the files are saved.
 
 Inputs at other frames (issue #292): the sequence generators read Source at their Input Frame, and
 the layer time offsets of the multi-layer filters read a layer at the frame rendered plus its

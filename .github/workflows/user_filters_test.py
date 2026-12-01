@@ -78,6 +78,10 @@ only, and output frame k of the sequence, transparent black before and after it,
 need no region of Source (#293); the filter must run on the input once (the other frames come
 from the kept results), or, with its results not kept (OFX_GMIC_FRAME_CACHE_MB=0), once per frame
 of the sequence (not after its end, whose length the time domain measured, #293).
+User File Sequence Files saves its frames into its Output Folder (#291): rendered on a large
+Source, the folder must hold only the render's frames, at the output's size, not those of the
+plug-in's length run and size probes, which write into temporary folders and remove them; the
+press of User File Folder Export's button must export into its Folder.
 With OFX_GMIC_TEMPORAL_ACCESS=0 (a test aid of the plug-in: it then acts as on a host without
 temporal clip access, #292), a render of User File Sequence must fail, with an error on the node,
 or in the log on hostDemo --ofx11, which refuses persistent messages; User File Layer Stack, with
@@ -664,6 +668,13 @@ HOME_FORMS = (os.sep, os.sep + '.')
 # Level 1, so that its runs on the test's input echo SEQUENCE_RUN; frame k of its sequence is
 # SEQUENCE_COLOR(k)
 SEQUENCE_PLUGIN = 'eu.gmic.UserFileSequence'
+# (#291) a sequence generator that saves its frames into its Output Folder (see
+# check_scratch_folders)
+SEQUENCE_FILES_PLUGIN = 'eu.gmic.UserFileSequenceFiles'
+# (#291) exports into its Folder when its Export button is pressed (see check_scratch_folders)
+FOLDER_EXPORT_PLUGIN = 'eu.gmic.UserFileFolderExport'
+# (#291) the start of the name of the plug-in's temporary folders (ScratchFolders)
+SCRATCH_PREFIX = 'openfx-gmic-'
 SEQUENCE_RUN = 'openfx_test_sequence_run'
 SEQUENCE_ARGS = ['-s', 'Log Verbosity=1']
 GENERAL_CONTEXT = render_plugins.GENERAL_CONTEXT
@@ -1774,6 +1785,62 @@ def check_render_color(render, expected):
             if abs(lows[c] - value) > TOLERANCE or abs(highs[c] - value) > TOLERANCE]
 
 
+def check_scratch_folders(host, plugins, work):
+    """Checks which runs of a filter write into its folder() parameters' folders (#291).
+
+    SEQUENCE_FILES_PLUGIN, which saves its frames into its Output Folder, rendered on the large
+    Source: the plug-in's own runs, the sequence's length run and the size prediction's probes (on
+    smaller images), must write into temporary folders of their own, which they remove, so the
+    Output Folder must hold only the render's frames, at the output's size, and the temporary
+    directory (TMPDIR, TMP, TEMP) no folder of the plug-in's (SCRATCH_PREFIX). The press of
+    FOLDER_EXPORT_PLUGIN's Export button, whose run exports a file, must write into its Folder,
+    as a click does in G'MIC-Qt.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if both cases were right.
+    """
+    problems = []
+    cases = (
+        (SEQUENCE_FILES_PLUGIN, 'Output Folder', LARGE_SOURCE_ARGS, GENERAL_CONTEXT, []),
+        (FOLDER_EXPORT_PLUGIN, 'Folder', ['-s', 'Export'], CONTEXT, ['Source']),
+    )
+    for pid, param, args, context, clips in cases:
+        name = '%s, %s set' % (pid, param)
+        folder = tempfile.mkdtemp(prefix='folder.', dir=work)
+        tmp = tempfile.mkdtemp(prefix='tmp.', dir=work)
+        try:
+            result = render_plugins.render(host, ['-s', '%s=%s' % (param, folder)] + args, plugins, work,
+                                           TIMEOUT, (pid, context, clips), frame='1',
+                                           extra_env={'TMPDIR': tmp, 'TMP': tmp, 'TEMP': tmp})
+            if result.problem:
+                problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+                continue
+            if pid == SEQUENCE_FILES_PLUGIN:
+                renders = (result.report or {}).get('renders') or []
+                output = (renders[0].get('output') or {}) if renders else {}
+                expected = sorted('openfx_test_%dx%d_%d.cimg' % (output.get('w') or 0, output.get('h') or 0, k)
+                                  for k in range(2))
+            else:
+                expected = ['openfx_test_export.cimg']
+            found = sorted(os.listdir(folder))
+            if found != expected:
+                problems.append('%s: the folder has %s, expected %s' % (name, found, expected))
+            left = sorted(f for f in os.listdir(tmp) if f.startswith(SCRATCH_PREFIX))
+            if left:
+                problems.append('%s: left in the temporary directory: %s' % (name, left))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+            shutil.rmtree(tmp, ignore_errors=True)
+    if not problems:
+        print('folder parameters (#291): %d cases checked' % len(cases))
+    return problems
+
+
 def check_sequence(host, plugins, work):
     """Renders SEQUENCE_PLUGIN, a sequence generator, with each case of SEQUENCE_CASES (#255).
 
@@ -2335,6 +2402,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
         print('status after clip changes (#304): not checked (no --ofxh)')
     problems += check_downsample(host, plugins, work)
     problems += check_sequence(host, plugins, work)
+    problems += check_scratch_folders(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
         problems.append("no note that the file's own definition of 'star_tone' is kept")
     if name == USER_FILE:

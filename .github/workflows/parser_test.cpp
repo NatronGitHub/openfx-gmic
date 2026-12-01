@@ -104,8 +104,11 @@ const char* const kValueFilter =
 // other than G'MIC's Sequences convention): the pages of an About folder are filters of a folder
 // like any other; a filter with "[interactive]" in any of its lines is left out, also in a Various
 // folder; an "[Animated]" filter outside the Sequences folders is shown, and the filters of the
-// Sequences folders are sequence generators (issue #255); the page that G'MIC's update_deprecate adds to an outdated update file
-// is shown, as in G'MIC-Qt, with no command; names are not abbreviated.
+// Sequences folders are sequence generators (issue #255); a folder() parameter with "Frames" in a
+// parameter name hides a filter (issue #64), but not in a Sequences folder (issue #291: G'MIC's
+// [Animated] filters, which may also save their frames into a folder); the page that G'MIC's
+// update_deprecate adds to an outdated update file is shown, as in G'MIC-Qt, with no command; names
+// are not abbreviated.
 const char* const kGuiFilters =
 	"#@gui <i>About</i>\n"
 	"#@gui Test About Page : _none_, _none_\n"
@@ -118,9 +121,17 @@ const char* const kGuiFilters =
 	"#@gui _<i>Rendering</i>\n"
 	"#@gui Test Anim [Animated] : fx_tz, fx_tz\n"
 	"#@gui : Z = float(1,0,2)\n"
+	"#@gui Test Frames Folder : fx_tu, fx_tu\n"
+	"#@gui : Frames = int(10,2,100)\n"
+	"#@gui : Output Folder = folder()\n"
 	"#@gui _<b>Sequences</b>\n"
 	"#@gui Test Sequence : fx_ty, fx_ty\n"
 	"#@gui : Frames = int(10,2,100)\n"
+	"#@gui Test Sequence Files [Animated] : fx_tt, fx_tt\n"
+	"#@gui : Frames = _int(10,2,100)\n"
+	"#@gui : Output as Frames = _bool(1)\n"
+	"#@gui : Output as Files = _bool()\n"
+	"#@gui : Output Folder = _folder()\n"
 	"#@gui ________\n"
 	"#@gui !<b><i>[ New Version Available! ]</i></b> : _none_, _none_\n"
 	"#@gui : note = note{\"A new version is available\"}\n";
@@ -223,7 +234,9 @@ int main()
 		{ "eu.gmic.TestVarious", "hidden" },
 		{ "eu.gmic.TestinverseName", "\"G'MIC Test inverse Name\" in G'MIC/Various" },
 		{ "eu.gmic.TestAnimAnimated", "\"G'MIC Test Anim Animated\" in G'MIC/Rendering" },
+		{ "eu.gmic.TestFramesFolder", "hidden" },
 		{ "eu.gmic.TestSequence", "\"G'MIC Test Sequence\" in G'MIC/Sequences, sequence" },
+		{ "eu.gmic.TestSequenceFilesAnimated", "\"G'MIC Test Sequence Files Animated\" in G'MIC/Sequences, sequence" },
 		{ "eu.gmic.NewVersionAvailable", "\"G'MIC New Version Available!\" in G'MIC, no command" },
 	};
 	for (const auto& c : guiCases) {

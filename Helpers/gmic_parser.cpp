@@ -1558,6 +1558,10 @@ static bool writesGmicChosenFile(const vector<string>& items)
 // preview command of a preview-only filter, called "main" here):
 // - a parameter that reads files or folders (file(), filein(), folder()) together with the word
 //   "video" or "frame(s)" in the filter name or a parameter name: Stereo Video, 3D Video Conversion;
+//   but not in a Sequences folder (issue #291), whose filters make their frames from the input and
+//   are sequence generators (EffectData::sequence): there "frames" is their output, and a file or
+//   folder parameter is theirs too (e.g. 3D Elevation [Animated]'s Output Folder, where Output as
+//   Files, off by default, also saves the frames);
 // - the main command, its helper "_<main>" (G'MIC's naming convention), or a command that the main
 //   command calls and that the library doesn't document (no "#@cli" line; one level), writes a file
 //   into G'MIC's folders or at a path that a command computes (writesGmicChosenFile): e.g. Layers
@@ -1614,7 +1618,7 @@ static void hideBatchFilters(const CommandFile& file, vector<Filter>& filters)
 			readsFiles = readsFiles || t == "file" || t == "filein" || t == "folder";
 			frames = frames || namesFrames(cd.param[j].name);
 		}
-		if ((readsFiles && frames) || hidden.count(cd.command)) {
+		if ((readsFiles && frames && !cd.sequence) || hidden.count(cd.command)) {
 			filters.erase(filters.begin() + (ptrdiff_t)i);
 		}
 	}
