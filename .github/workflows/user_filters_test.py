@@ -16,6 +16,9 @@ Channels returns 5 channels, which must fail the render (#206). User File Button
 Status Visibility have push buttons (#174): renders get 0 for them, and a press (hostDemo's -s
 <button>, an instance changed action) runs the preview command once with 1, whose status sets
 parameter values, which the report's params then show, also as a key of an animated parameter.
+User File Press Place's press must give the pos(x,y) and size of Layer -1, smaller than Source
+and elsewhere, on the press's image: as it is, and on a large Source scaled down with Source, as
+G'MIC-Qt's preview image (#313).
 User File Status Edit sets a status after each edit (hostDemo's -s name=value, #173): the plug-in
 runs the preview command at the end of the edit, and sets the values and, with
 OFX_GMIC_TEST_STATUS_VISIBILITY=1 (as on Natron), the secret and enabled flags that it gives.
@@ -432,7 +435,7 @@ DOWNSAMPLE_16 = 5
 
 
 def layer_inputs(name, at):
-    """hostDemo's arguments of PLACE_PLUGIN: Layer -1 and Inputs at All.
+    """hostDemo's arguments of PLACE_PLUGIN or PRESS_PLACE_PLUGIN: Layer -1 and Inputs at All.
 
     Args:
         name: the file of Layer -1, in the work directory.
@@ -528,6 +531,12 @@ class StatusCase(collections.namedtuple(
     """
 
 
+# (#313) User File Press Place's Layer -1: a PRESS_LAYER_SIZE file at PRESS_LAYER_AT (hostDemo's
+# pixels from the bottom-left corner of the 1800x1080-pixel LARGE_SOURCE)
+PRESS_PLACE_PLUGIN = 'eu.gmic.UserFilePressPlace'
+PRESS_LAYER_FILE = 'press-layer.pfm'  # (in the work directory)
+PRESS_LAYER_SIZE = (450, 225)
+PRESS_LAYER_AT = (450, 180)
 SPOT = 'spot'  # User File Button's point: at 60%, 40% of the 160x120 input (y down in G'MIC)
 BUTTON_CASES = (
     # a value of each type, past a separator; the render gets 0 for the button (green)
@@ -556,6 +565,14 @@ BUTTON_CASES = (
                {'Width': 512, 'Height': 307}, {}, {}, True, {'Exact': 0.3}),
     ButtonCase('eu.gmic.UserFilePressSize', 'Size', ['-s', 'Resize Mode=2'], (0.0, 0.0, 1.0),
                {'Width': 512, 'Height': 307}, {}, {}, True),
+    # (#313) the press's image has Layer -1 at its offset from Source: on the 160x120 input, as it
+    # is (PLACE_LAYER_FILE, see check_downsample); on that large image, Layer -1 (450x225 pixels,
+    # 450 pixels right of Source's top-left corner and 675 down) is scaled by the same 512/1800 as
+    # Source, its offset as well (as G'MIC-Qt: truncated, here exact)
+    ButtonCase(PRESS_PLACE_PLUGIN, 'Place', layer_inputs(PLACE_LAYER_FILE, PLACE_CASES[0][0]), (0.0, 0.0, 1.0),
+               {'X': 16, 'Y': 60, 'Width': 40, 'Height': 30}, {}, {}),
+    ButtonCase(PRESS_PLACE_PLUGIN, 'Place', layer_inputs(PRESS_LAYER_FILE, PRESS_LAYER_AT), (0.0, 0.0, 1.0),
+               {'X': 128, 'Y': 192, 'Width': 128, 'Height': 64}, {}, {}, True),
 )
 USER_FILE = 'gmic_ofx.gmic'  # (install_user_file): the user filter file
 # G'MIC-Qt's faves (#185, check_faves): the faves file, in G'MIC's folder, and its faves. Warm and
@@ -2299,6 +2316,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     """
     render_plugins.write_input(os.path.join(work, 'input.pfm'))
     render_plugins.write_input(os.path.join(work, PLACE_LAYER_FILE), *PLACE_LAYER_SIZE)
+    render_plugins.write_input(os.path.join(work, PRESS_LAYER_FILE), *PRESS_LAYER_SIZE)
     with open(os.path.join(HERE, 'user_filters.gmic'), encoding='latin-1') as f:
         user_file = f.read()
 
