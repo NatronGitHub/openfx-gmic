@@ -1417,8 +1417,8 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	globalDataP->param[p].hint = "Dynamic: the output has the result's size and position, e.g. larger for a frame or a rotation, "
 		"smaller for a crop, as in G'MIC-Qt; a result that the filter doesn't place keeps Source's bottom-left corner. "
 		"Fixed (Inplace): the output keeps Source's size; a result of another size is placed as with Dynamic, then "
-		"cropped or padded. Downsample 1/N: the filter runs on Source downsampled N times, faster, "
-		"and the result is resized to Source's size.";
+		"cropped or padded. Downsample 1/N: the filter runs on the inputs downsampled N times, faster, "
+		"each keeping its place relative to Source, and the result is resized to Source's size.";
 	++p;
 	// (issue #228) not animated: the region of definition action reads it at its own time
 	globalDataP->param[p] = Parameter(kPredictionLimitParam, "", ParamType::Float, 0, 3600, 0, 0, 0, 0, "");
@@ -1883,12 +1883,19 @@ static int downsampleFactorOf(const SequenceData* sequenceDataP, const GlobalDat
 	return mode >= 2 ? 1 << (mode - 1) : 1;
 }
 
-// An input's size in pixels scaled by zoom (at most 1: Resize Mode "Downsample 1/N", 1/N), as
-// G'MIC-Qt scales its layers for its zoomed preview: rounded, at least 1 pixel (issue #311: G'MIC's
-// resize refuses 0) and at most the size (CroppedImageListProxy.cpp, scaledSize).
+// An input's size and offset in pixels scaled by zoom (at most 1: Resize Mode "Downsample 1/N",
+// 1/N), as G'MIC-Qt scales its layers for its zoomed preview: the size rounded, at least 1 pixel
+// (issue #311: G'MIC's resize refuses 0) and at most the size (CroppedImageListProxy.cpp,
+// scaledSize); the pos(dx,dy) offset truncated (GmicProcessor::updateImageNames, clampedToInt),
+// also a negative one (a layer left of or above Source; G'MIC-Qt's pattern "pos\((\d*)..." leaves
+// a pos with a negative x unscaled).
 static int scaledSize(int size, double zoom)
 {
 	return (int)std::max(1., std::min(std::round(size * zoom), (double)size));
+}
+static int scaledOffset(int offset, double zoom)
+{
+	return (int)(offset * zoom);
 }
 
 // G'MIC-Qt's default preview timeout, in seconds (Settings::previewTimeout()), given to the filters
@@ -1979,8 +1986,7 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	
 	// Variables that G'MIC-Qt defines for the filters (GmicProcessor.cpp, HeadlessProcessor.cpp,
 	// FilterThread.cpp), with the whole image as the preview area. Its size is the largest input
-	// size, as G'MIC-Qt's LayersExtentProxy::getExtent() (all the inputs have the size of the
-	// first one if the Resize Mode downsamples them).
+	// size, as G'MIC-Qt's LayersExtentProxy::getExtent(), downsampled with the inputs (below).
 	// - On every run, as G'MIC-Qt (also the run of the preview command before the main command,
 	//   GmicRun::kPreviewState, which also gets the same image names, see pluginProcess):
 	//   - _host, G'MIC-Qt's host short name: the stdlib compares it with "cli" or "paintdotnet".
@@ -2006,16 +2012,25 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	// inputs and so these sizes are at that scale, as in G'MIC-Qt's zoomed preview.
 	// _persistent is not in the command line: the filters that need it run their preview command
 	// first, which sets it for the main command (see pluginProcess).
-	int extentW = 0, extentH = 0;
+	// Resize Mode "Downsample 1/N" runs the filter on the inputs downsampled N times (issue #310):
+	// each one's own size divided by N (scaledSize), and its pos(dx,dy) as well
+	// (gmicInputName), so that it keeps its place relative to Source, as in G'MIC-Qt's zoomed
+	// preview. An empty input stays empty.
 	const int ds = downsampleFactorOf(sequenceDataP, globalDataP);
-	if (ds > 1) {
-		extentW = scaledSize(sequenceDataP->inWorld[0].width, 1. / ds);
-		extentH = scaledSize(sequenceDataP->inWorld[0].height, 1. / ds);
-	} else {
-		for (unsigned int i = 0; i < nofImages; ++i) {
-			extentW = std::max(extentW, sequenceDataP->inWorld[i].width);
-			extentH = std::max(extentH, sequenceDataP->inWorld[i].height);
+	string downsample; // the resize of each input
+	string processedSize = std::to_string(sequenceDataP->inWorld[0].width) + "," + std::to_string(sequenceDataP->inWorld[0].height); // as the filter gets it
+	int extentW = 0, extentH = 0;
+	for (unsigned int i = 0; i < nofImages; ++i) {
+		const World& in = sequenceDataP->inWorld[i];
+		int w = in.width, h = in.height;
+		if (ds > 1 && w > 0 && h > 0) {
+			w = scaledSize(w, 1. / ds);
+			h = scaledSize(h, 1. / ds);
+			downsample += " -resize[" + std::to_string(i) + "] " + std::to_string(w) + "," + std::to_string(h);
 		}
+		if (i == 0) processedSize = std::to_string(w) + "," + std::to_string(h);
+		extentW = std::max(extentW, w);
+		extentH = std::max(extentH, h);
 	}
 	const string W = std::to_string(extentW), H = std::to_string(extentH);
 	const int inputs = globalDataP->inputsParam;
@@ -2040,12 +2055,7 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 		// multi-resolution, whose output keeps Source's size: the result is resized to it, as
 		// before. The gray or RGB results whose
 		// size differs from the processed input get an opaque alpha (see kOpaqueResizedCommand).
-		string processedSize = std::to_string(sequenceDataP->inWorld[0].width) + "," + std::to_string(sequenceDataP->inWorld[0].height);
-		if (ds > 1) {
-			const string dsSize = std::to_string(extentW) + "," + std::to_string(extentH);
-			cmd = " -resize " + dsSize + " " + cmd;
-			processedSize = dsSize;
-		}
+		cmd = downsample + " " + cmd;
 		if (render) {
 			cmd += " -_openfx_gmic_opaque_resized " + processedSize;
 			if (ds > 1 || !hostSupportsMultiResolution()) {
@@ -2862,13 +2872,18 @@ bool pluginKeepsResultSize()
 // G'MIC's name of input image i: gmicImageName, with pos(dx,dy), the offset of its top-left corner
 // from Source's (x to the right, y down), as G'MIC-Qt's GIMP host names each layer with its
 // offset (host_gimp.cpp). Source and the inputs at its corner are pos(0,0).
-static string gmicInputName(const SequenceData* sequenceDataP, unsigned int i)
+static string gmicInputName(const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int i)
 {
 	const World& in = sequenceDataP->inWorld[i];
 	const World& source = sequenceDataP->inWorld[0];
 	string name = gmicImageName(in.name);
-	const int dx = in.origin_x - source.origin_x;
-	const int dy = (source.origin_y + source.height) - (in.origin_y + in.height);
+	int dx = in.origin_x - source.origin_x;
+	int dy = (source.origin_y + source.height) - (in.origin_y + in.height);
+	const int ds = downsampleFactorOf(sequenceDataP, globalDataP);
+	if (ds > 1) { // (issue #310, see fullCommand)
+		dx = scaledOffset(dx, 1. / ds);
+		dy = scaledOffset(dy, 1. / ds);
+	}
 	if (dx != 0 || dy != 0) {
 		name.replace(0, std::string("pos(0,0)").size(), "pos(" + std::to_string(dx) + "," + std::to_string(dy) + ")");
 	}
@@ -2876,10 +2891,11 @@ static string gmicInputName(const SequenceData* sequenceDataP, unsigned int i)
 }
 
 // the names of the input images[0..nofImages-1] of a run (see gmicInputName)
-static void nameInputImages(const SequenceData* sequenceDataP, unsigned int nofImages, gmic_interface_image* images)
+static void nameInputImages(const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int nofImages,
+                            gmic_interface_image* images)
 {
 	for (unsigned int i = 0; i < nofImages; i++) {
-		const string name = gmicInputName(sequenceDataP, i);
+		const string name = gmicInputName(sequenceDataP, globalDataP, i);
 		strncpy(images[i].name, name.c_str(), sizeof(images[i].name) - 1);
 		images[i].name[sizeof(images[i].name) - 1] = '\0';
 	}
@@ -3193,7 +3209,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 			images[i].format = E_FORMAT_FLOAT;
 			images[i].is_interleaved = false;
 		}
-		nameInputImages(sequenceDataP, nofImages, images);
+		nameInputImages(sequenceDataP, globalDataP, nofImages, images);
 		// its own G'MIC options: a render of the same instance may run at the same time
 		GmicInstanceData instance;
 		instance.options().no_inplace_processing = true;
@@ -3292,7 +3308,7 @@ static string probeKey(SequenceData& probe, const GlobalData* globalDataP, unsig
 	instance.options().custom_commands = NULL;
 	for (unsigned int i = 0; i < nofImages; i++) {
 		const World& in = sequenceDataP->inWorld[i];
-		key += '\n' + gmicInputName(sequenceDataP, i) + ' ' + std::to_string(in.width) + 'x' + std::to_string(in.height);
+		key += '\n' + gmicInputName(sequenceDataP, globalDataP, i) + ' ' + std::to_string(in.width) + 'x' + std::to_string(in.height);
 	}
 	return key;
 }
@@ -4021,7 +4037,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	const bool previewFirst = !preview && effectData.previewFirst;
 	// the names of the inputs: layer inputs elsewhere than Source (multi-resolution) are at their
 	// pos(dx,dy) from it (see gmicInputName)
-	nameInputImages(sequenceDataP, nofImages, images);
+	nameInputImages(sequenceDataP, globalDataP, nofImages, images);
 	// the custom commands, set in the options by fullCommand(): must stay valid until the G'MIC calls return
 	string customCommands;
 	// customCommands goes out of scope: reset the pointer on return, also when G'MIC throws
