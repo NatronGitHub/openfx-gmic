@@ -4,9 +4,11 @@
 Each plug-in is rendered at frame 0 with its default parameters, on a small fixed test input
 (160x120 float RGB with gradients, stripes and a rectangle: every input clip, the extra layers
 included, gets the same image), in its own directory, which keeps the host's output (hostDemo.log),
-with a timeout. The test fails on any load, describe, instance or render error, and on a missing
-output (a crash is reported as "at exit" when hostDemo had written report.json and the outputs),
-and on NaN pixels in an output, except for the plug-ins of KNOWN_NAN. A few plug-ins are skipped
+with a timeout. A plug-in with layer inputs is rendered in each case of LAYER_CASES (#287): Source
+alone, Source and Layer -1, and every input connected. The test fails on any load, describe,
+instance or render error, and on a missing output (a crash is reported as "at exit" when hostDemo
+had written report.json and the outputs), and on NaN pixels in an output, except for the plug-ins
+of KNOWN_NAN. A few plug-ins are skipped
 (SKIP), are expected to fail with a given error (EXPECTED_FAIL), or have a longer timeout
 (TIMEOUT), with the reason; the test also fails when an expected failure renders (XPASS), when a
 plug-in of KNOWN_NAN renders without NaN (with --subset all; a warning otherwise), or when fewer
@@ -86,10 +88,22 @@ SKIP = {
     'eu.gmic.ReverseEngineerGradientMap': "export-only (G'MIC-Qt's Export button): fails on purpose with "
                                           "'This filter does nothing on host!'",
 }
+# The renders of the plug-ins with layer inputs (#287): (case, the number of layer inputs connected
+# after Source, None for all of them, the hostDemo arguments). Source alone keeps the defaults
+# (Inputs at Active, #289, or at the layers for the filters that declare them); the others set
+# Inputs to its second option (Inputs=1: All, or Active and below), so that the filter gets the
+# layers. The other plug-ins are rendered once, with every input connected.
+SOURCE_ALONE, TWO_INPUTS, ALL_INPUTS = 'Source alone', 'Source and Layer -1', 'every input'
+LAYER_CASES = (
+    (SOURCE_ALONE, 0, []),
+    (TWO_INPUTS, 1, ['-s', 'Inputs=1']),
+    (ALL_INPUTS, None, ['-s', 'Inputs=1']),
+)
 # Plug-ins that fail with their default parameters, checked with G'MIC 4.0.8 and the hot fixes of
 # gmic_hotfixes.gmic: in G'MIC itself (also with the gmic command line), in the plug-in
 # ("plug-in:"), or because of this test ("test:", e.g. every layer input is connected). Each entry
-# is (the error that the plug-in's log must contain, the reason). An expected failure only counts
+# is (the error that the plug-in's log must contain, the reason[, the cases of LAYER_CASES where it
+# fails, all of them if not given]). An expected failure only counts
 # if the render exits with an error status and its log contains that error: a crash, a timeout, a
 # missing output or another error is a failure. A listed plug-in that renders is a failure too
 # (XPASS), so that the list never goes stale: remove it from the list.
@@ -104,14 +118,33 @@ EXPECTED_FAIL = {
                           "plug-in (hosts that connect Source at creation): point defaults outside the input"),
     # no file by default: its Filename (filein()) is empty
     'eu.gmic.ImportData': ("Unknown filename", "imports a file chosen by the user, none by default"),
-    # filters for two layers or more that declare no input mode: their Inputs defaults to Active, as
-    # in G'MIC-Qt (#289), where they fail the same way until the user picks All
+    # (#287) filters for two layers or more: with Source alone, they fail as in G'MIC-Qt until the user
+    # picks All. Their Inputs defaults to Active (#289) if they declare no input mode (CLUT from After
+    # Before Layers, Fourier Picture Watermark, Stylize), and Source alone is all they get anyway
+    # with "*" (Drawn Montage, Transfer Colors Multi and PCA)
     'eu.gmic.CLUTfromAfterBeforeLayers': ("At least two input layers are needed to run this filter",
-                                          "filter: needs 2 layers, and Inputs defaults to Active (Source alone)"),
+                                          "filter: needs 2 layers", (SOURCE_ALONE,)),
     'eu.gmic.FourierPictureWatermark': ("Invalid selection [1] (not in range -1...0)",
-                                        "filter: needs 2 layers, and Inputs defaults to Active (Source alone)"),
+                                        "filter: needs 2 layers", (SOURCE_ALONE,)),
     'eu.gmic.Stylize': ("At least two layers are required in this mode",
-                        "filter: its default mode needs 2 layers, and Inputs defaults to Active (Source alone)"),
+                        "filter: its default mode needs 2 layers", (SOURCE_ALONE,)),
+    'eu.gmic.DrawnMontage': ("A top layout layer is missing", "filter: needs a layout layer", (SOURCE_ALONE,)),
+    'eu.gmic.TransferColorsMulti': ("At least two layers are required", "filter: needs 2 layers", (SOURCE_ALONE,)),
+    'eu.gmic.TransferColorsPCA': ("Invalid selection '[^-1]' (no image available)", "filter: needs 2 layers",
+                                  (SOURCE_ALONE,)),
+    # filters for 1 or 2 layers, which fail with every layer input connected
+    'eu.gmic.Softlight': ("softlight: Select 1-2 images",
+                          "test: afre_softlight takes 1 or 2 images, and gets the 16 connected inputs", (ALL_INPUTS,)),
+    # its pairs of layers (Merge mode) are read at 2k, 2k+1 after the earlier pairs were merged into
+    # one image each: with 4 layers, or 6 and more, a pair is past the end of the stack (the gmic
+    # command line too; 2, 3 and 5 layers work)
+    'eu.gmic.ColorizePhotographs': ("Invalid selection '[10,11]'",
+                                    "fx_recolorize reads its pairs of layers past the end of the stack "
+                                    "with 4 layers or 6 and more (also in G'MIC-Qt); this test connects 16",
+                                    (ALL_INPUTS,)),
+    'eu.gmic.DOFManipulation': ("This option is available for single layer only",
+                                "test: its default mode needs a single layer, and gets the connected layer inputs",
+                                (TWO_INPUTS, ALL_INPUTS)),
 }
 # Plug-ins whose output has NaN values with their default parameters, as seen with G'MIC 4.0.8 in
 # the full Linux run (--subset all): what is known. The counts are the same in every run (6 runs
@@ -304,6 +337,47 @@ def _progress_problem(report):
     return None
 
 
+def layer_case_renders(plugin):
+    """The renders of a plug-in: one per case of LAYER_CASES if it has layer inputs.
+
+    Args:
+        plugin: (id, context, input clips), as in the plug-in list.
+
+    Returns:
+        A list of (case, plugin with the connected input clips, more hostDemo arguments): the other
+        layer inputs get none. The case is None for a plug-in without layer inputs.
+    """
+    pid, context, clips = plugin
+    layers = [c for c in clips if c.startswith('Layer ')]
+    if not layers:
+        return [(None, plugin, [])]
+    renders = []
+    for case, connected, args in LAYER_CASES:
+        n = len(layers) if connected is None else connected
+        unconnected = []
+        for c in layers[n:]:
+            unconnected += ['-i', c + '=none']
+        renders.append((case, (pid, context, [c for c in clips if c not in layers[n:]]), args + unconnected))
+    return renders
+
+
+def expected_failure(pid, case):
+    """The expected failure of a render.
+
+    Args:
+        pid: the plug-in id.
+        case: the case of LAYER_CASES, None for a plug-in without layer inputs.
+
+    Returns:
+        The EXPECTED_FAIL entry (error, reason) if the plug-in is expected to fail in this case,
+        else None.
+    """
+    entry = EXPECTED_FAIL.get(pid)
+    if entry is None or (len(entry) > 2 and case not in entry[2]):
+        return None
+    return entry[:2]
+
+
 class RenderResult(typing.NamedTuple):
     """The result of render().
 
@@ -331,9 +405,10 @@ class RenderResult(typing.NamedTuple):
     report: typing.Optional[dict]
 
 
-def work_dir(work, pid):
-    """The directory of the renders of plug-in pid, in the work directory work."""
-    return os.path.join(work, pid[len(ID_PREFIX):])
+def work_dir(work, pid, case=None):
+    """The directory of the renders of plug-in pid (in a case of LAYER_CASES), in the work directory work."""
+    name = pid[len(ID_PREFIX):]
+    return os.path.join(work, name if case is None else name + '.' + re.sub(r'\W+', '-', case))
 
 
 def _outputs_written(d):
@@ -348,7 +423,7 @@ def _outputs_written(d):
 
 
 def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, frame='0', extra_env=None,
-           expected_log=()):
+           expected_log=(), case=None):
     """Renders a plug-in at frame 0 with hostDemo, in its own directory, and checks the render.
 
     Args:
@@ -366,12 +441,13 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
             the ones that render() removes).
         expected_log: texts of log lines that the caller expects (e.g. a test of a status
             mismatch): those lines are no problem.
+        case: the case of LAYER_CASES, for the directory's name (None: the plug-in's name alone).
 
     Returns:
         A RenderResult.
     """
     pid, context, clips = plugin
-    d = work_dir(work, pid)
+    d = work_dir(work, pid, case)
     shutil.rmtree(d, ignore_errors=True)
     os.makedirs(d)
     cmd = [host] + host_args + ['--no-std-paths', '--no-cache', '--quiet', '--allow-unwritten', '--format', 'pfm',
@@ -449,7 +525,7 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
     return RenderResult(pid, rc, problem, nan, seconds, errors, log, updates, timed_out, report)
 
 
-def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host_threads=False):
+def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host_threads=False, case=None):
     """Renders a sequence generator (#255) at its first frame, and checks its frame range (#294).
 
     The first frame of the sequence must not be transparent black, in the plug-in's listed
@@ -468,6 +544,7 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
         plugin: (id, context, input clips), as in the plug-in list.
         first: the first frame of its sequence (its "#sequence" line's default Input Frame).
         host_threads: as in render().
+        case: as in render(): the case of LAYER_CASES, for the directory's name.
 
     Returns:
         A RenderResult: the last run's, with the checks' problem, if any, and the NaN values,
@@ -485,7 +562,8 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
                                  log='\n'.join(r.log for r in runs))
 
     for p in (plugin, general):
-        runs.append(render(host, host_args, plugins, work, timeout, p, host_threads=host_threads, frame=first))
+        runs.append(render(host, host_args, plugins, work, timeout, p, host_threads=host_threads, frame=first,
+                           case=case))
         if runs[-1].problem:
             return result('%s context: %s' % (p[1], runs[-1].problem))
         if _is_transparent_black(runs[-1].report):
@@ -496,7 +574,7 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
         return result('time domain %s, expected from frame %s, with at least one frame' % (domain, first))
     last = domain[1]
     runs.append(render(host, host_args, plugins, work, timeout, general, host_threads=host_threads,
-                       frame='%g,%g' % (last, last + 1)))
+                       frame='%g,%g' % (last, last + 1), case=case))
     end = runs[-1]
     if end.problem:
         return result('frames %g and %g: %s' % (last, last + 1, end.problem))
@@ -597,52 +675,57 @@ def main():
               % (len(selected), len(fft), len(first), len(multi), len(sequences), EVERY, len(ids)))
     todo = [listed[p] for p in selected if args.only or p not in SKIP]
     skipped = len(selected) - len(todo)
-    print('rendering %d plug-ins (%d skipped), %d at a time, in %s' % (len(todo), skipped, args.jobs, work))
+    # (#287) the renders: one per case of LAYER_CASES for the plug-ins with layer inputs
+    renders = [r for plugin in todo for r in layer_case_renders(plugin)]
+    print('rendering %d plug-ins (%d skipped), %d renders, %d at a time, in %s'
+          % (len(todo), skipped, len(renders), args.jobs, work))
     sys.stdout.flush()
 
     start = time.time()
-    fails, xfails, xpasses, nans, stale_nans, times, mismatches, unpredicted = [], [], [], [], [], [], [], []
-    rendered = 0
+    fails, xfails, xpasses, nans, times, mismatches, unpredicted = [], [], [], [], [], [], []
     rendered_ids = set()
-    progressed = 0  # plug-ins that updated the host's progress
+    nan_ids = set()
+    progressed = set()  # plug-ins that updated the host's progress
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as ex:
-        def run(plugin):
+        def run(item):
+            case, plugin, case_args = item
             timeout = TIMEOUT.get(plugin[0], args.timeout)
             if plugin[0] in sequence_frame:
-                return render_sequence(host, args.host_arg, plugins_dir, work, timeout, plugin,
-                                       sequence_frame[plugin[0]], host_threads=args.host_threads)
-            return render(host, args.host_arg, plugins_dir, work, timeout, plugin, host_threads=args.host_threads)
+                return case, render_sequence(host, args.host_arg + case_args, plugins_dir, work, timeout, plugin,
+                                             sequence_frame[plugin[0]], host_threads=args.host_threads, case=case)
+            return case, render(host, args.host_arg + case_args, plugins_dir, work, timeout, plugin,
+                                host_threads=args.host_threads, case=case)
 
-        for result in ex.map(run, todo):
+        for case, result in ex.map(run, renders):
             pid, problem = result.pid, result.problem
-            times.append((result.seconds, pid))
+            name = pid if case is None else '%s (%s)' % (pid, case)
+            times.append((result.seconds, name))
             if len(times) % 25 == 0:
-                print('... %d/%d (%.0fs)' % (len(times), len(todo), time.time() - start))
+                print('... %d/%d (%.0fs)' % (len(times), len(renders), time.time() - start))
                 sys.stdout.flush()
-            if problem and pid in EXPECTED_FAIL:
-                expected, reason = EXPECTED_FAIL[pid]
+            expected_fail = expected_failure(pid, case)
+            if problem and expected_fail:
+                expected, reason = expected_fail
                 # only an error exit with the documented G'MIC error: not a crash or a timeout
                 if result.rc is not None and result.rc > 0 and expected in result.log:
-                    xfails.append(pid)
+                    xfails.append(name)
                     continue
                 problem = 'expected to fail with "%s" (%s), but: %s' % (expected, reason, problem)
             if problem:
-                fails.append(pid)
-                print('FAIL %s: %s' % (pid, problem))
+                fails.append(name)
+                print('FAIL %s: %s' % (name, problem))
                 for e in result.errors:
                     print('    ' + e)
                 continue
-            rendered += 1
             rendered_ids.add(pid)
             if result.updates:
-                progressed += 1
-            if pid in EXPECTED_FAIL:
-                xpasses.append(pid)
-                print('XPASS %s: rendered, remove it from EXPECTED_FAIL (%s)' % (pid, EXPECTED_FAIL[pid][1]))
+                progressed.add(pid)
+            if expected_fail:
+                xpasses.append(name)
+                print('XPASS %s: rendered, remove it from EXPECTED_FAIL (%s)' % (name, expected_fail[1]))
             if result.nan:
-                nans.append((pid, result.nan))
-            elif pid in KNOWN_NAN:
-                stale_nans.append(pid)
+                nans.append((pid, name, result.nan))
+                nan_ids.add(pid)
             if GEOMETRY_UNPREDICTED in result.log:
                 if PREDICTION_TIMED_OUT in result.log:
                     why = 'timed out'
@@ -650,45 +733,47 @@ def main():
                     why = 'failed'
                 else:
                     why = 'see its log'
-                unpredicted.append((pid, why))
+                unpredicted.append((pid, name, why))
             elif GEOMETRY_MISMATCH in result.log:
-                mismatches.append(pid)
-    print('%d plug-ins in %.0fs: %d rendered, %d failed, %d expected failures, %d skipped' % (
-        len(todo), time.time() - start, rendered, len(fails), len(xfails), skipped))
-    print('%d reported progress' % progressed)
+                mismatches.append(name)
+    rendered = len(rendered_ids)
+    stale_nans = sorted((set(KNOWN_NAN) & rendered_ids) - nan_ids)
+    print('%d plug-ins in %.0fs (%d renders): %d rendered, %d failed renders, %d expected failures, %d skipped' % (
+        len(todo), time.time() - start, len(renders), rendered, len(fails), len(xfails), skipped))
+    print('%d reported progress' % len(progressed))
     print('slowest: ' + ', '.join('%s %.0fs' % (p[len(ID_PREFIX):], t) for t, p in sorted(times)[-5:]))
-    new_nans = [pid for pid, _ in nans if pid not in KNOWN_NAN]
-    for pid, nan in nans:
+    new_nans = [name for pid, name, _ in nans if pid not in KNOWN_NAN]
+    for pid, name, nan in nans:
         if pid in KNOWN_NAN:
-            print('WARNING: %s: %d NaN values in its output (KNOWN_NAN: %s)' % (pid, nan, KNOWN_NAN[pid]))
+            print('WARNING: %s: %d NaN values in its output (KNOWN_NAN: %s)' % (name, nan, KNOWN_NAN[pid]))
         else:
-            print('FAIL %s: %d NaN values in its output' % (pid, nan))
+            print('FAIL %s: %d NaN values in its output' % (name, nan))
     if unpredicted:
-        print('NOTE: %d plug-ins whose result\'s size was not predicted (#228: the first frame keeps Source\'s '
+        print('NOTE: %d renders whose result\'s size was not predicted (#228: the first frame keeps Source\'s '
               'size, cropped or padded; the next renders with the same settings get the result\'s): %s'
-              % (len(unpredicted), ' '.join('%s (%s)' % u for u in sorted(unpredicted))))
-    for pid, why in sorted(unpredicted):
+              % (len(unpredicted), ' '.join('%s (%s)' % (name, why) for _, name, why in sorted(unpredicted))))
+    for pid, name, why in sorted(unpredicted):
         if pid not in KNOWN_UNPREDICTED:
             print('WARNING: %s: its result\'s size was not predicted (%s), and it is not in KNOWN_UNPREDICTED'
-                  % (pid, why))
-    unpredicted_ids = {pid for pid, _ in unpredicted}
+                  % (name, why))
+    unpredicted_ids = {pid for pid, _, _ in unpredicted}
     for pid in sorted(set(KNOWN_UNPREDICTED) & (rendered_ids - unpredicted_ids)):
         print('WARNING: %s: its result\'s size was predicted: remove it from KNOWN_UNPREDICTED (%s)'
               % (pid, KNOWN_UNPREDICTED[pid]))
     if mismatches:
-        print('WARNING: %d plug-ins whose result does not match their region of definition (#175, '
+        print('WARNING: %d renders whose result does not match their region of definition (#175, '
               'cropped or padded): %s' % (len(mismatches), ' '.join(sorted(mismatches))))
     status = 0
     if fails:
-        print('FAIL: %d plug-ins failed to render: %s (logs and images in %s)' % (len(fails), ' '.join(fails), work))
+        print('FAIL: %d renders failed: %s (logs and images in %s)' % (len(fails), ', '.join(fails), work))
         status = 1
     if xpasses:
         print('FAIL: %d expected failures rendered (XPASS), remove them from EXPECTED_FAIL: %s' % (
-            len(xpasses), ' '.join(xpasses)))
+            len(xpasses), ', '.join(xpasses)))
         status = 1
     if new_nans:
         print('FAIL: %d plug-ins have NaN values in their output, fix them or add them to KNOWN_NAN: %s' % (
-            len(new_nans), ' '.join(new_nans)))
+            len(new_nans), ', '.join(new_nans)))
         status = 1
     if stale_nans and args.subset == 'all':
         print('FAIL: %d plug-ins of KNOWN_NAN rendered without NaN values, remove them from KNOWN_NAN: %s' % (
