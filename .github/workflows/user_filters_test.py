@@ -29,6 +29,8 @@ below), must have only 4 layer inputs, as before #187. With --ofxh (openfx's Hos
 bindings), User File Layer Status, whose status counts the images it gets, must run its status
 after a user connects or disconnects a layer input that it gets, as after a change of Source
 (#304): hostDemo can't change a clip, clip_changes_host.py does.
+User File Larger must render with Downsample 1/16 on Sources fewer than 16 pixels high or wide,
+which the filter gets at least 1 pixel high and wide (#311).
 The file also defines a command that the plug-in hot-fixes, which must be kept, with a note. Its
 User File Cpus filter fills its output with G'MIC's $_cpus, rendered without OMP_NUM_THREADS so
 that the plug-in sets it (#188): the value, printed, must be the number of CPUs (hostDemo runs one
@@ -405,6 +407,12 @@ LAYER_STATUS_STEPS = [
     (['set', 'Inputs', 1], [2, 1]),  # All
     (['connect', 'Source', 'user'], [2, 1]),  # (Source changed)
 ]
+
+# (#311) Sources fewer than 16 pixels high, or wide and high (canonical sizes; hostDemo makes them),
+# rendered by User File Larger with Downsample 1/16: the filter gets at least 1x1 pixel, and the
+# output is its red result resized to Source's size
+SMALL_SOURCES = ['rod:0,0,1920,12', 'rod:0,0,10,10']
+DOWNSAMPLE_16 = 5
 
 
 def stack_inputs(unconnected=(), layers=STACK_LAYERS):
@@ -1665,6 +1673,29 @@ def check_clip_changes(plugins, work, ofxh_dir):
     return problems
 
 
+def check_downsample(host, plugins, work):
+    """Renders with Resize Mode "Downsample 1/N" Sources smaller than N pixels (#311).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if every render gave its output.
+    """
+    problems = []
+    pid = 'eu.gmic.UserFileLarger'
+    for source in SMALL_SOURCES:
+        found, _, _ = render_report(host, plugins, work, pid,
+                                    ['-i', 'Source=' + source, '-s', 'Resize Mode=%d' % DOWNSAMPLE_16],
+                                    (1.0, 0.0, 0.0), clips=())
+        problems += ['%s, Source %s, Downsample 1/16: %s' % (pid, source, p) for p in found]
+    if not problems:
+        print('Downsample 1/N (#311): %d cases checked' % len(SMALL_SOURCES))
+    return problems
+
+
 def check_render_color(render, expected):
     """Checks that every pixel of a render's output has the expected RGBA value.
 
@@ -2242,6 +2273,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
         problems += check_clip_changes(plugins, work, ofxh_dir)
     else:
         print('status after clip changes (#304): not checked (no --ofxh)')
+    problems += check_downsample(host, plugins, work)
     problems += check_sequence(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
         problems.append("no note that the file's own definition of 'star_tone' is kept")
