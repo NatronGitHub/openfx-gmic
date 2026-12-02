@@ -2859,13 +2859,17 @@ static void appendHash(std::string& key, const void* data, size_t size)
 	key += buf;
 }
 
-// the key of the results: the plug-in, the command line and the input images (see above)
+static string gmicInputName(const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int i); // (below)
+
+// the key of the results: the plug-in, the command line and the input images (see above), each
+// with its name, which has its pos(dx,dy) from Source (issue #319: a layer moved without a change
+// of its pixels gives other results, as in probeKey)
 static std::string frameCacheKey(const GlobalData* globalDataP, const std::string& cmd, const SequenceData* sequenceDataP, unsigned int nofImages)
 {
 	std::string key = std::to_string(globalDataP->pluginIndex) + "\n" + cmd;
 	for (unsigned int i = 0; i < nofImages; ++i) {
 		const World& w = sequenceDataP->inWorld[i];
-		key += "\n" + std::to_string(w.width) + "x" + std::to_string(w.height) + ":";
+		key += "\n" + gmicInputName(sequenceDataP, globalDataP, i) + " " + std::to_string(w.width) + "x" + std::to_string(w.height) + ":";
 		appendHash(key, w.data, (size_t)w.width * (size_t)w.height * 4 * sizeof(float));
 	}
 	return key;

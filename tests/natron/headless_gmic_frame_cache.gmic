@@ -1,0 +1,6 @@
+#@gui Natron Test
+#@gui User File Layer Moved : fx_userfile_layer_moved, fx_userfile_layer_moved : *
+fx_userfile_layer_moved :
+  pos=${gui_layer_pos[1]} x={arg0(0,$pos)} y={arg0(1,$pos)}
+  (0) o. layer-moved-$x-$y.txt rm.
+  k[0] fill_color 255,0,0,255
