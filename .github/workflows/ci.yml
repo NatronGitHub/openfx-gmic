@@ -720,10 +720,10 @@ jobs:
         with:
           name: openfx-gmic-windows-x64-msvc
           path: install/OFX/Plugins
-          # 1 day weekly and on demand, when the merged openfx-gmic-windows-msvc bundle (below,
-          # 14 days) has it; 14 days for pre-release tags, which build no Arm bundle (this one is
-          # then the Windows download)
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 14 || 1 }}
+          # 7 days weekly and on demand, for windows-bundle, which merges it with the Arm bundle
+          # (also when windows-arm is re-run days later, after it got no runner); 14 days for
+          # pre-release tags, which build no Arm bundle (this one is then the Windows download)
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 14 || 7 }}
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
@@ -934,7 +934,7 @@ jobs:
         with:
           name: openfx-gmic-windows-arm64-msvc
           path: bundle-arm
-          retention-days: 1
+          retention-days: 7 # (see openfx-gmic-windows-x64-msvc)
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
