@@ -13,6 +13,9 @@ Tests of the plug-in in Natron, for what openfx's hostDemo can't test (#233):
   node reads again (Natron's dynamic choices), a pick's values and its reset, the visibilities of the
   status run after it; with `headless_gmic_faves.gmic` as its user filter file and
   `headless_gmic_faves.json` as its faves file (`gmic_qt_faves.json`).
+- `headless_gmic_frame_cache.py`: Output Layer "Frame" keeps the results of the layer inputs at their
+  place (#319): a layer moved between two frames, its pixels the same, makes the filter run again; on
+  the filter of `headless_gmic_frame_cache.gmic`, rendered through a DiskCache node.
 
 `gmictest.py` has the helpers of the GUI tests. They also use Natron's `Tests/gui/natrontest.py` and
 `natronheadless.py` (see Natron's `Documentation/source/devel/guitesting.rst`), which `run_tests.sh`
