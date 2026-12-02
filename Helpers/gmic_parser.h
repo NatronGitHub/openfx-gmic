@@ -170,8 +170,9 @@ struct Filter {
 std::vector<Filter> gmic_parse_multi(const std::string& content);
 
 // G'MIC-Qt's unescaped(), i.e. cimg::strunescape: \n \t \\ \" etc., octal \ooo, hex \xHH,
-// \uHHHH and \UHHHHHHHH (as UTF-8); any other "\c" gives "c". G'MIC-Qt decodes a text()'s
-// default with it, and a text() value that a filter's status gives (issue #254)
+// \uHHHH and \UHHHHHHHH (as UTF-8); any other "\c" gives "c"; a decoded NUL ends the text.
+// G'MIC-Qt decodes a text()'s default with it, and a text() value that a filter's status gives
+// (issue #254)
 std::string textUnescaped(const std::string& s);
 
 // The name of a point() parameter as the plug-in shows it: without its " (%)" (a host's point is in

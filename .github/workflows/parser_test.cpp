@@ -313,6 +313,9 @@ int main()
 		{ R"(\q \u12)", "q u12" },
 		// a '\' at the end stays (#254)
 		{ R"(C:\)", "C:\\" },
+		// a decoded NUL ends the text
+		{ R"(a\0b)", "a" },
+		{ R"(a\x00b\u0000c)", "a" },
 	};
 	for (const auto& c : unescapeCases) {
 		const std::string got = gmic_ofx::textUnescaped(c.text);

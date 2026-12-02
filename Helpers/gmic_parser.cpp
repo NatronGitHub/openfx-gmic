@@ -243,6 +243,10 @@ string textUnescaped(const string& s)
 			d += s[i++];
 		}
 	}
+	// a decoded NUL (\0, \x00, \u0000...) ends the text, as in G'MIC-Qt (QString::fromUtf8() of
+	// the decoded C string)
+	const size_t nul = d.find('\0');
+	if (nul != string::npos) d.resize(nul);
 	return d;
 }
 
