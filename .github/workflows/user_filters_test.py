@@ -79,8 +79,9 @@ need no region of Source (#293); the filter must run on the input once (the othe
 from the kept results), or, with its results not kept (OFX_GMIC_FRAME_CACHE_MB=0), once per frame
 of the sequence (not after its end, whose length the time domain measured, #293).
 User File Sequence Files saves its frames into its Output Folder (#291): rendered on a large
-Source, the folder must hold only the render's frames, at the output's size, not those of the
-plug-in's length run and size probes, which write into temporary folders and remove them; the
+Source, the folder must hold only the render's frames, at the output's size, and its Last Frame
+file (#314), not those of the plug-in's length run and size probes, which write into temporary
+folders and remove them (nothing at frame 0, before the sequence); the
 press of User File Folder Export's button must export into its Folder.
 With OFX_GMIC_TEMPORAL_ACCESS=0 (a test aid of the plug-in: it then acts as on a host without
 temporal clip access, #292), a render of User File Sequence must fail, with an error on the node,
@@ -1791,13 +1792,15 @@ def check_render_color(render, expected):
 
 
 def check_scratch_folders(host, plugins, work):
-    """Checks which runs of a filter write into its folder() parameters' folders (#291).
+    """Checks which runs of a filter write its folder() and fileout() parameters' files (#291, #314).
 
-    SEQUENCE_FILES_PLUGIN, which saves its frames into its Output Folder, rendered on the large
-    Source: the plug-in's own runs, the sequence's length run and the size prediction's probes (on
-    smaller images), must write into temporary folders of their own, which they remove, so the
-    Output Folder must hold only the render's frames, at the output's size, and the temporary
-    directory (TMPDIR, TMP, TEMP) no folder of the plug-in's (SCRATCH_PREFIX). The press of
+    SEQUENCE_FILES_PLUGIN, which saves its frames into its Output Folder and its last frame into
+    its Last Frame file, rendered on the large Source: the plug-in's own runs, the sequence's length
+    run and the size prediction's probes (on smaller images), must write into temporary folders of
+    their own, which they remove, so the folder must hold only the render's frames, at the output's
+    size, and the last frame, and nothing at frame 0, before the sequence, where only the plug-in's
+    own runs run the filter; the temporary directory (TMPDIR, TMP, TEMP) must have no folder of the
+    plug-in's (SCRATCH_PREFIX). The press of
     FOLDER_EXPORT_PLUGIN's Export button, whose run exports a file, must write into its Folder,
     as a click does in G'MIC-Qt.
 
@@ -1807,31 +1810,42 @@ def check_scratch_folders(host, plugins, work):
         work: the work directory, with the user file installed.
 
     Returns:
-        A list of problems, empty if both cases were right.
+        A list of problems, empty if every case was right.
     """
     problems = []
+    # (each case: the plug-in, its hostDemo arguments, context and input clips, the frame
+    # rendered, and the files expected in the folder: the render's, and none at frame 0, before
+    # the sequence, where only the length run and the size probes run the filter)
+    last = 'openfx_test_last.cimg'
     cases = (
-        (SEQUENCE_FILES_PLUGIN, 'Output Folder', LARGE_SOURCE_ARGS, GENERAL_CONTEXT, []),
-        (FOLDER_EXPORT_PLUGIN, 'Folder', ['-s', 'Export'], CONTEXT, ['Source']),
+        (SEQUENCE_FILES_PLUGIN, LARGE_SOURCE_ARGS, GENERAL_CONTEXT, [], '1', 'render'),
+        (SEQUENCE_FILES_PLUGIN, LARGE_SOURCE_ARGS, GENERAL_CONTEXT, [], '0', 'none'),
+        (FOLDER_EXPORT_PLUGIN, ['-s', 'Export'], CONTEXT, ['Source'], '1', 'export'),
     )
-    for pid, param, args, context, clips in cases:
-        name = '%s, %s set' % (pid, param)
+    for pid, args, context, clips, frame, writes in cases:
+        name = '%s at frame %s' % (pid, frame)
         folder = tempfile.mkdtemp(prefix='folder.', dir=work)
         tmp = tempfile.mkdtemp(prefix='tmp.', dir=work)
         try:
-            result = render_plugins.render(host, ['-s', '%s=%s' % (param, folder)] + args, plugins, work,
-                                           TIMEOUT, (pid, context, clips), frame='1',
-                                           extra_env={'TMPDIR': tmp, 'TMP': tmp, 'TEMP': tmp})
+            if pid == SEQUENCE_FILES_PLUGIN:
+                args = args + ['-s', 'Output Folder=' + folder,
+                               '-s', 'Last Frame=' + os.path.join(folder, last)]
+            else:
+                args = ['-s', 'Folder=' + folder] + args
+            result = render_plugins.render(host, args, plugins, work, TIMEOUT, (pid, context, clips),
+                                           frame=frame, extra_env={'TMPDIR': tmp, 'TMP': tmp, 'TEMP': tmp})
             if result.problem:
                 problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
                 continue
-            if pid == SEQUENCE_FILES_PLUGIN:
+            if writes == 'render':
                 renders = (result.report or {}).get('renders') or []
                 output = (renders[0].get('output') or {}) if renders else {}
-                expected = sorted('openfx_test_%dx%d_%d.cimg' % (output.get('w') or 0, output.get('h') or 0, k)
-                                  for k in range(2))
-            else:
+                size = (output.get('w') or 0, output.get('h') or 0)
+                expected = sorted(['openfx_test_%dx%d_%d.cimg' % (size + (k,)) for k in range(2)] + [last])
+            elif writes == 'export':
                 expected = ['openfx_test_export.cimg']
+            else:
+                expected = []
             found = sorted(os.listdir(folder))
             if found != expected:
                 problems.append('%s: the folder has %s, expected %s' % (name, found, expected))

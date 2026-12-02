@@ -505,13 +505,16 @@ fx_userfile_sequence :
   if w==160&&h==120&&i(80,60,0,1)<100 e "openfx_test_sequence_run" fi
   repeat $1 { +fill_color[0] {50*($>+1)},0,255,255 } rm[0]
 # (#291) a sequence generator that also saves its frames into its folder, named after their size,
-# as G'MIC's [Animated] filters do with Output as Files: only the render's run writes there, the
-# plug-in's own runs (length, size prediction) write into a temporary folder of their own
+# as G'MIC's [Animated] filters do with Output as Files, and (#314) its last frame into its Last
+# Frame file: only the render's run writes there, the plug-in's own runs (length, size
+# prediction) write into a temporary folder of their own
 #@gui User File Sequence Files : fx_userfile_sequence_files, fx_userfile_sequence_files
 #@gui : Frames = int(2,1,10)
 #@gui : Output Folder = folder()
+#@gui : Last Frame = fileout()
 fx_userfile_sequence_files :
   repeat $1 { +fill_color[0] 0,{100*($>+1)},0,255 o. "$2/openfx_test_"{w}x{h}_$>.cimg } rm[0]
+  if narg("$3") o. "$3" fi
 # (#291) exports into its folder when its button is pressed, as G'MIC-Qt's click runs the preview
 # command with the button at 1: the press keeps the user's folder (the edits' status runs don't)
 #@gui User File Folder Export : fx_userfile_folder_export, fx_userfile_folder_export_preview
