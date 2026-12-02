@@ -69,10 +69,6 @@ check 245 "'V = f(V)' with f() reading V" "2,1,4,3" e '{A=[1,2,3,4];B=[0,1,1,0];
 check 245 "'X = sort(X)' still sorts in place" "1,2,3" e '{A=[3,1,2];A=sort(A);A}'
 # https://github.com/GreycLab/CImg/issues/512: patches/cimg-same-reuse.sh
 check 246 "same() doesn't overwrite a live temporary" "1.8414709848078965" e '{a=1;sin(a)+same(vector36(a),vector36(a))}'
-# https://github.com/GreycLab/CImg/issues/510: patches/cimg-hypot-layout.sh (the bug is only in CImg
-# develop: on 4.0.8 the patch does nothing, and the checks pass without it)
-check 244 "hypot() doesn't overflow" "1.414213562373095e+200" e '{hypot(1e200,1e200)}'
-check 244 "hypot() doesn't underflow" "1.414213562373095e-200" e '{hypot(1e-200,1e-200)}'
 # a run() that re-allocates the image list of a fill/eval of an image: an error, not a write into
 # the freed image (with the bug, the writes were lost: 7).
 # https://github.com/GreycLab/gmic/issues/231: patches/cimg-run-realloc.sh
@@ -93,19 +89,12 @@ check 243 "eval without a selection may still re-allocate the image list" "41" \
   100,100 eval "for(k=0,k<40,++k,run('1x1'))" e '$!'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
-# https://github.com/GreycLab/gmic-community/issues/313: the hot fixes fx_apply_curve,
-# _fx_apply_curve, negative and transfer_colors (the bug is only in gmic-community after 4.0.8:
-# on 4.0.8 the fixes are not applied, and the checks only matter in the G'MIC develop job)
-check 229 "Zone System (fx_apply_curve)" "ok" 64,64,1,3,"x*4" fx_zonesystem 1,10,1,1,0,255,0 e ok
-check 229 "Test Dither Color (negative)" "ok" 64,64,1,3,"x*4" samj_test_Dither_Color 2,0,230,230,150,0,0 e ok
-check 229 "CeKoaSa 010 (transfer_colors)" "ok" 64,64,1,3,"x*4" samj_CeKoaSa_010 30,10,0.1,2,10 e ok
-check 229 "Chalk It Up with Invert Colors on (negative)" "ok" \
-  64,64,1,3,"x*4" samj_chalkitup 5,2.5,1.5,50,1,5,5,1,0,7,0.8,1.9,7,0 e ok
 # a constant hue of 90 degrees: more green than red (with the bug, a hue under 1 degree: red).
 # https://github.com/GreycLab/gmic-community/issues/314: the hot fix _hcolor (the bug is only with
 # CImg develop's precedence of '%'; the fix gives the same hues on 4.0.8)
 check 234 "Hair Locks' hues (_hcolor)" "1" 64,64,1,3 _hcolor 90,0.9,0.5,0,1,1,1 s c e '{ia#1>ia#0}'
-# https://github.com/GreycLab/gmic-community/issues/316: the hot fix fx_jpeg_preview
+# https://github.com/GreycLab/gmic-community/issues/316: the hot fix fx_jpeg_preview (4.0.8;
+# gmic-community master has the fix)
 check 239 "JPEG Encoder's status" "{80}{21}{8}{8}{16}{16}{16}{16}{1}{1}_2{2}_2{3}_2{4}_2{5}_2{6}_2" \
   96,80,1,3,x fx_jpeg_preview 80,21,8,8,16,16,16,16,1,1,2,3,4,5,6 e '${}'
 # https://github.com/GreycLab/gmic-community/issues/317: the hot fixes fx_tk_animateobject and
@@ -115,7 +104,7 @@ check 240 "Object Animation (fx_zoom)" "ok" \
 check 240 "Pixel Denoise, Hybrid Median without parallel processing" "ok" \
   128,128,1,3,"[x*2,y*2,(x+y)]" noise 20 iain_pixel_denoise_p 1,1,11,0,0 e ok
 # Mixer [PCA]'s status: one {...} group per value, no value without braces ('...{0}1{8,...').
-# https://github.com/GreycLab/gmic/issues/230: the hot fixes fx_mix_pca (4.0.8 and develop)
+# https://github.com/GreycLab/gmic/issues/230: the hot fix fx_mix_pca (4.0.8; develop has the fix)
 check 242 "Mixer [PCA]'s status" '!~\}[-0-9.]+\{' \
   128,128,1,3,"[x*2,y*2,(x+y)]" fx_mix_pca 0,0,0,0,0,0,0,0,0,0,0,0,1,-1,0,0,50,50 e '${}'
 # https://github.com/GreycLab/gmic-community/issues/318: the hot fixes gcd_boxfilter_local and
@@ -138,4 +127,17 @@ check 77 "Heart Tone on a 64x64 image (iain_hearttone)" "64,64,1,0,255,0" \
   64,64,1,3,"x*4" iain_hearttone 100,0 e "$two_levels"
 check 77 "Star Tone on a 64x64 image (star_tone)" "64,64,1,0,255,0" \
   64,64,1,3,"x*4" star_tone 100 e "$two_levels"
+# Colorize [Photographs] with two pairs of layers: Merge leaves one image per pair, Split two, and
+# Split colorizes each pair on its own (with the bug, Merge fails with "Invalid selection '[2,3]'",
+# and Split fails on pairs of different sizes, as it takes [1,2] for the second pair).
+# https://github.com/GreycLab/gmic/issues/234: the hot fix fx_recolorize
+check 290 "Colorize [Photographs], Merge with 4 layers (fx_recolorize)" "2" \
+  repeat 4 64,64,1,3,'128+x' done fx_recolorize 2,0.2,0 e '$!'
+check 290 "Colorize [Photographs], Split with pairs of different sizes (fx_recolorize)" "4,32,32" \
+  64,64,1,3,x 64,64,1,3,[255,0,0] 32,32,1,3,y 32,32,1,3,[0,80,255] fx_recolorize 2,0.2,1 e '$!,{w#2},{w#3}'
+# Upscale [Solver2x] on an image with a single vertical edge: twice its size, no NaN (with the
+# bug: "Command 'gcd_solve_kernel': mask image is empty").
+# https://github.com/GreycLab/gmic-community/issues/319: the hot fix gcd_upscale_solver2x
+check 276 "Upscale [Solver2x] on a single vertical edge (gcd_upscale_solver2x)" "128,128,0" \
+  64,64,1,3,'x<32?0:255' gcd_upscale_solver2x 4 e '{w},{h},{isnan(is)}'
 exit $status

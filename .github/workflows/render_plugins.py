@@ -135,13 +135,6 @@ EXPECTED_FAIL = {
     # filters for 1 or 2 layers, which fail with every layer input connected
     'eu.gmic.Softlight': ("softlight: Select 1-2 images",
                           "test: afre_softlight takes 1 or 2 images, and gets the 16 connected inputs", (ALL_INPUTS,)),
-    # its pairs of layers (Merge mode) are read at 2k, 2k+1 after the earlier pairs were merged into
-    # one image each: with 4 layers, or 6 and more, a pair is past the end of the stack (the gmic
-    # command line too; 2, 3 and 5 layers work)
-    'eu.gmic.ColorizePhotographs': ("Invalid selection '[10,11]'",
-                                    "fx_recolorize reads its pairs of layers past the end of the stack "
-                                    "with 4 layers or 6 and more (also in G'MIC-Qt); this test connects 16",
-                                    (ALL_INPUTS,)),
     'eu.gmic.DOFManipulation': ("This option is available for single layer only",
                                 "test: its default mode needs a single layer, and gets the connected layer inputs",
                                 (TWO_INPUTS, ALL_INPUTS)),
@@ -180,8 +173,6 @@ KNOWN_UNPREDICTED = {
     'eu.gmic.FloconSnowflakeLaser': 'timed out: a 1400x1400 generator, slower than the 10 s budget on a runner',
     'eu.gmic.Iris': 'timed out: an 800x800 generator (2x internal upscale), slower than the 10 s budget on a runner',
     'eu.gmic.NonscapeWoods': 'timed out: a 1920x1080 generator, about 3 minutes',
-    'eu.gmic.UpscaleSolver2x': "failed: gcd_upscale_solver2x fails on the probe's gradient ('mask image is empty', "
-                               "an upstream bug)",
 }
 ERROR_LINE = re.compile(r'\*\*\* Error|\bOfxMessageError\b|\bError\b|\berror:')
 COMMERCIAL_MARKER = ' #  openfx-gmic : COMMERCIAL standard library'

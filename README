@@ -391,10 +391,10 @@ Source's top-left corner). The Resize Mode (in Advanced Options) chooses the out
   depend on the image's content (automatic crops, crops of the transparent parts) can't be
   predicted. A result that doesn't fit the output is cropped or padded, with a warning on the
   node.
-  When a prediction failed or ran out of time (e.g. Nonscape - Woods in the GUI, or Upscale
-  [Solver2x], which fails on the gradient), the first render keeps Source's size, cropped or
-  padded, and the next renders with the same settings (the other frames, unless a parameter is
-  animated or Output Layer is "Frame") get the size and position that it found (issue #228).
+  When a prediction failed or ran out of time (e.g. Nonscape - Woods in the GUI), the first
+  render keeps Source's size, cropped or padded, and the next renders with the same settings
+  (the other frames, unless a parameter is animated or Output Layer is "Frame") get the size and
+  position that it found (issue #228).
   Natron keeps the region of definition of each frame until the next edit: the frame shown when
   you edit stays cropped or padded, also when a Write node renders it from the GUI (after a
   timeout, raise the node's Size Prediction Limit to avoid it). In a background render, a
