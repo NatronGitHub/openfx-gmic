@@ -2516,18 +2516,19 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 			}
 			// force the param to be multiline if there are newlines in the default value
 			int textType = param.flags;
-			if (textType == 0 && txt.find_first_of("\r\n") != std::string::npos) {
+			if ((textType == 0 || textType == 7) && txt.find_first_of("\r\n") != std::string::npos) {
 				textType = 1;
 			}
 			if (textType == 4) {
 				txt = gmic_ofx::strTrim(gmic_ofx::strXmlToText(txt), " \t\r\n'\"");
 			}
 			OFX::StringParamDescriptor* p = desc.defineStringParam(name);
-			if ((textType >= 0 && textType <= 4) || textType == 6) {
+			if ((textType >= 0 && textType <= 4) || textType == 6 || textType == 7) {
 				p->setDefault(txt); // (filein has no default)
 			}
 			switch (textType) {
 			case 0: // single-line
+			case 7: // value(), hidden (issue #254: its own flags, for setStatusValues in gmic_plugin.cpp)
 				p->setStringType(OFX::eStringTypeSingleLine);
 				break;
 			case 1: // multi-line

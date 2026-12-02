@@ -24,7 +24,9 @@ runs the preview command at the end of the edit, and sets the values and, with
 OFX_GMIC_TEST_STATUS_VISIBILITY=1 (as on Natron), the secret and enabled flags that it gives.
 User File Status Keep gives the empty value "{}" for every parameter but one, which must keep its
 value whatever its type, also with a visibility ("{}_0", "{}_1", #231), after edits and in a
-render, which runs its preview command first.
+render, which runs its preview command first. User File Status Text's status gives its texts
+escape sequences (\\n, \\t...), which a text() decodes and a file(), folder() or value() keeps,
+as G'MIC-Qt (#254).
 User File Layer Stack gets Source and its 15 layer inputs (#187), each a solid color: its output
 shows how many images it got, and whether they came in order; with Layer -9 unconnected, it gets
 the first 9 only. User File Layer Pair, the same filter with G'MIC-Qt's input mode "+" (Active and
@@ -624,8 +626,9 @@ FAVES = [
     # an earlier Warm, which the later one replaces (G'MIC-Qt keeps one fave per name and commands)
     fave('Warm', 'User File Faves', 'fx_userfile_faves',
          ['0.25', '1', '0', '0', '0,0,0', '50,50', 'replaced']),
+    # (its text keeps its escape sequence: G'MIC-Qt's setValue(), not a status's unescaping, #254)
     fave('Warm', 'User File Faves', 'fx_userfile_faves',
-         ['0.75', '7', '2', '1', '40,50,60', '25,75', 'after "quoted"'], [-1] * 7),
+         ['0.75', '7', '2', '1', '40,50,60', '25,75', r'after "quoted" \n'], [-1] * 7),
     # after Warm in the file, before it in the menu (sorted by name, ignoring case)
     fave('cool', 'User File Faves', 'fx_userfile_faves',
          ['0', '0', '0', '0', '0,0,0', '50,50', 'cool']),
@@ -643,7 +646,8 @@ FaveCase = collections.namedtuple('FaveCase', 'pid options pick output values')
 FAVE_CASES = (
     FaveCase(FAVES_PLUGIN, [FAVE_NONE, 'cool', 'Warm'], 'Warm', (0.75, 1.0, 0.7),
              {'Red': 0.75, 'Steps': 7, 'Pick': 2, 'Flag': True,
-              'Tint': [40 / 255.0, 50 / 255.0, 60 / 255.0], 'Spot': SPOT, 'Label': 'after "quoted"',
+              'Tint': [40 / 255.0, 50 / 255.0, 60 / 255.0], 'Spot': SPOT,
+              'Label': r'after "quoted" \n',
               FAVE_PARAM: 0}),
     FaveCase(FAVES_TWIN, [FAVE_NONE, 'Twin Warm'], 'Twin Warm', (0.5, 0.5, 0.5),
              {'Red': 0.5, 'Label': '', FAVE_PARAM: 0}),
@@ -747,6 +751,10 @@ KEEP_EDITS = ['-s', 'Level=0.6', '-s', 'Pick=2', '-s', 'Tint=0.2,0.4,0.6', '-s',
               '-s', 'Label=edited', '-s', 'Path=edited.txt', '-s', 'Folder=edited']
 KEEP_VALUES = {'Level': 0.6, 'Steps': 7, 'Pick': 2, 'Flag': True, 'Tint': [0.2, 0.4, 0.6],
                'Spot': [40.0, 30.0], 'Label': 'edited', 'Path': 'edited.txt', 'Folder': 'edited'}
+# (#254) the text that User File Status Text's status gives each of its texts, as the status has it
+# (STATUS_TEXT_RAW), and as a text() decodes it (STATUS_TEXT)
+STATUS_TEXT_RAW = r'a\nb\tc\\d\"e'
+STATUS_TEXT = 'a\nb\tc\\d"e'
 STATUS_CASES = (
     # the initial states: Amount and the note before it hidden, Echo disabled; other hosts show
     # and enable every parameter of such a filter
@@ -799,6 +807,11 @@ STATUS_CASES = (
                 'Steps': False},
                {'Steps': False, 'Flag': False, 'Spot': True, 'Path': False},
                len(KEEP_EDITS) // 2 + 1),
+    # (#254) a text() decodes the escape sequences of the status's value (single-line or
+    # multi-line); a file(), a folder() and a value() keep them
+    StatusCase('eu.gmic.UserFileStatusText', ['-s', 'Mode=1'], False, (0.0, 0.0, 1.0),
+               {'Label': STATUS_TEXT, 'Lines': STATUS_TEXT, 'Path': STATUS_TEXT_RAW,
+                'Folder': STATUS_TEXT_RAW, 'Constant': STATUS_TEXT_RAW}, {}, {}, 1),
     # a press's status hides Hidden Level ("_0")
     StatusCase('eu.gmic.UserFileStatusVisibility', ['-s', 'Hide'], True, (0.6, 0.0, 1.0),
                {'Hidden Level': 0.6}, {'Hidden Level': True}, {}, 1),

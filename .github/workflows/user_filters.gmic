@@ -212,6 +212,26 @@ fx_userfile_status_keep_preview :
   fi
   fill_color 255,0,255
 
+# - User File Status Text: a text() decodes the escape sequences of a value that the status gives
+#   (\n, \t, \\, \", #254, as G'MIC-Qt's TextParameter::setValueFromGmicStatus()); a file(), a
+#   folder() and a value() take it as it is. Mode On: the status gives each of them the same text.
+#   The render's blue is Mode.
+#@gui User File Status Text : fx_userfile_status_text, fx_userfile_status_text_preview
+#@gui : Mode = choice("Off","On")
+#@gui : Label = text("before")
+#@gui : Lines = text(1,"before")
+#@gui : Path = file("before.txt")
+#@gui : Folder = folder("before")
+#@gui : Constant = value(before)
+fx_userfile_status_text :
+  fill_color 0,0,{$1*255}
+
+fx_userfile_status_text_preview :
+  # (the text a\nb\tc\\d\"e, from its character codes: G'MIC's parser would read \" itself)
+  t={`[97,92,110,98,92,116,99,92,92,100,92,34,101]`}
+  if $1 u "{1}{"$t"}{"$t"}{"$t"}{"$t"}{"$t"}" fi
+  fill_color 255,0,255
+
 # - User File Press Place (#313): the status gives Layer -1's pos(x,y) and size on the image that
 #   the press's run got (input mode "*", rendered with Inputs at All): on a large Source, scaled
 #   down with Source, its offset from Source's top-left corner as well

@@ -1225,8 +1225,10 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 				t = ParamType::Select;
 				// "color" and "point": see above
 			} else if (paramType == "value") {
+				// (its own flags: a status's value is not unescaped, see setStatusValues)
 				h = true;
 				t = ParamType::Text;
+				flags = 7;
 			} else if (paramType == "file") {
 				t = ParamType::Text;
 				flags = 2;
@@ -1599,18 +1601,28 @@ static bool isRemovablePoint(const GlobalData* globalDataP, int i)
 		globalDataP->param[i + 1].paramType == ParamType::Bool && globalDataP->param[i + 1].flags == kParamFlagsPointEnabled;
 }
 
+// Is parameter i a text() (the flags that pluginSetup gives it: single-line or multi-line)?
+static bool isTextParam(const GlobalData* globalDataP, int i)
+{
+	const Parameter& par = globalDataP->param[i];
+	return par.paramType == ParamType::Text && (par.flags == 0 || par.flags == 1);
+}
+
 // Sets the values of sequenceData that the status of a run of the filter's preview command
 // gives, as G'MIC-Qt's FilterParametersWidget::setValues() (only if there is one value per
 // argument, else nothing changes) and each parameter's setValue() (FilterParameters/*Parameter.cpp)
 // apply them: an empty value ("{}", or "{}_1" with a visibility) leaves the parameter as it is,
 // whatever its type (issue #231); the values of a fave (fromStatus false, issue #185) are a
 // status's, but for an empty value, which they give each parameter as G'MIC-Qt's setValue() does
-// (an empty text, a bool off; the others can't read it, and keep their value); a
-// value that it can't read leaves the parameter's own; an int or
-// float is clamped to the parameter's range, as by G'MIC-Qt's spin box; a choice outside its
-// options, or a color that is not 3 or 4 values, is ignored; a bool is on for "1" only; a button
-// is left as it is. Visibilities are not applied. False if the status doesn't apply (an empty
-// status, or another number of values).
+// (an empty text, a bool off; the others can't read it, and keep their value); a value that it
+// can't read leaves the parameter's own; a text() decodes the escape sequences of a status's
+// value (\n, \t, \\, \"..., textUnescaped), as of its default (issue #254, G'MIC-Qt's
+// TextParameter::setValueFromGmicStatus()), but not of a fave's, and a file(), folder() or
+// value() takes it as it is (G'MIC-Qt's setValue()); an int or float is clamped to the
+// parameter's range, as by G'MIC-Qt's spin box; a choice outside its options, or a color that is
+// not 3 or 4 values, is ignored; a bool is on for "1" only; a button is left as it is.
+// Visibilities are not applied. False if the status doesn't apply (an empty status, or another
+// number of values).
 static bool setStatusValues(const std::vector<std::string>& status, const GlobalData* globalDataP, SequenceData* sequenceDataP,
 	std::map<int, double>* exact = nullptr, bool fromStatus = true)
 {
@@ -1658,7 +1670,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			}
 			break;
 		case ParamType::Text:
-			sequenceDataP->textValue[i] = value;
+			sequenceDataP->textValue[i] = (fromStatus && isTextParam(globalDataP, i)) ? textUnescaped(value) : value;
 			break;
 		case ParamType::Color: {
 			const vector<string> c = statusFields(value);

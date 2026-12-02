@@ -192,9 +192,8 @@ static string textUnquoted(const string& s)
 	return t;
 }
 
-// G'MIC-Qt's unescaped(), i.e. cimg::strunescape: \n \t \\ \" etc., octal \ooo, hex \xHH,
-// \uHHHH and \UHHHHHHHH (as UTF-8); any other "\c" gives "c"
-static string textUnescaped(const string& s)
+// (see gmic_parser.h)
+string textUnescaped(const string& s)
 {
 	string d;
 	for (size_t i = 0; i < s.size(); ) {
