@@ -406,12 +406,14 @@ Source's top-left corner). The Resize Mode (in Advanced Options) chooses the out
   ignored pos).
 - Downsample 1/N: the filter runs on the inputs downsampled N times (each one's size divided by
   N, rounded, at least 1 pixel, and its position from Source divided by N, truncated, as in
-  G'MIC-Qt's zoomed preview, which leaves the position of a layer left of the image unscaled),
-  and the result is resized to Source's size.
+  G'MIC-Qt's zoomed preview, which leaves the position of a layer left of the image unscaled).
+  Each result is then scaled back by N, its size and its position (by Source's size over its
+  downsampled size, exactly N when N divides it), and placed as with Fixed: a lower-resolution
+  version of Fixed's output (before #318, every result was stretched to Source's rectangle).
 Results of Source's size render as before in every mode. The inputs may have any size and
 position (the plug-in supports OpenFX multi-resolution); a layer input elsewhere than Source gets
 its offset from Source as its pos(x,y), as in G'MIC-Qt. On hosts without multi-resolution, the
-output always has Source's size, and Fixed and Dynamic resize the result to it, as before.
+output always has Source's size, and every mode resizes the result to it, as before.
 
 Layer inputs (issues #187, #289): the filters that use several layers in G'MIC-Qt have input
 clips Layer -1 to Layer -15 after Source (Layer -1 to Layer -4 for the filters that declare
