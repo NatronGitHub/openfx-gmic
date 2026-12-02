@@ -2523,7 +2523,7 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 				txt = gmic_ofx::strTrim(gmic_ofx::strXmlToText(txt), " \t\r\n'\"");
 			}
 			OFX::StringParamDescriptor* p = desc.defineStringParam(name);
-			if (textType >= 0 && textType <= 4) {
+			if ((textType >= 0 && textType <= 4) || textType == 6) {
 				p->setDefault(txt); // (filein has no default)
 			}
 			switch (textType) {
@@ -2533,7 +2533,8 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 			case 1: // multi-line
 				p->setStringType(OFX::eStringTypeMultiLine);
 				break;
-			case 2: // file / fileout
+			case 2: // file
+			case 6: // fileout (issue #314: its own flags, for ScratchFolders in gmic_plugin.cpp)
 				p->setStringType(OFX::eStringTypeFilePath);
 				p->setFilePathExists(false);
 				break;

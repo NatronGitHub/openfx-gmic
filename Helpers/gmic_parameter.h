@@ -208,8 +208,9 @@ struct SequenceData
 	// set by the OFX glue: what the host couldn't give this render (issue #292: no temporal clip
 	// access), shown on the node with the render's own warnings (see pluginProcess); empty if none
 	std::string hostWarning;
-	// set during the plug-in's own runs (see ScratchFolders in gmic_plugin.cpp, issue #291): the
-	// temporary folder that every folder() parameter gets instead of its value; empty in renders
+	// set during the plug-in's own runs (see ScratchFolders in gmic_plugin.cpp, issues #291 and
+	// #314): the temporary folder that every folder() parameter gets instead of its value, and
+	// where every fileout() writes; empty in renders
 	std::string scratchFolder;
 };
 

@@ -1217,9 +1217,13 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			} else if (paramType == "value") {
 				h = true;
 				t = ParamType::Text;
-			} else if (paramType == "file" || paramType == "fileout") {
+			} else if (paramType == "file") {
 				t = ParamType::Text;
 				flags = 2;
+			} else if (paramType == "fileout") {
+				// (a file that the filter writes: see ScratchFolders, issue #314)
+				t = ParamType::Text;
+				flags = 6;
 			} else if (paramType == "filein") {
 				t = ParamType::Text;
 				flags = 5;
@@ -1532,7 +1536,7 @@ static vector<string> statusFields(const string& value)
 static string quotedArgument(const GlobalData* globalDataP, int i, string s)
 {
 	const int f = globalDataP->param[i].flags;
-	if (f == 2 || f == 3 || f == 5) {
+	if (f == 2 || f == 3 || f == 5 || f == 6) {
 		// file or folder: G'MIC un-escapes \ and \" inside "...", so escape backslashes
 		// (Windows paths, which G'MIC-Qt gets with '/' from Qt) then double quotes
 		strReplace(s, "\\", "\\\\");
@@ -1688,26 +1692,37 @@ static bool isFolderParam(const GlobalData* globalDataP, int i)
 	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == 3;
 }
 
+// Is parameter i a fileout(), a file that the filter writes (the flags that pluginSetup gives it)?
+static bool isFileOutParam(const GlobalData* globalDataP, int i)
+{
+	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == 6;
+}
+
 // The plug-in's own runs of a filter don't write into the user's folders (issue #291, maintainer's
 // decision): the size prediction's probes and the sequence's length run (probeRun), and the runs
 // of the preview command for its status (before a render's main command, and after an edit,
 // pluginRunStatus), whose images are not the render's. Not the press of a push button: as a click
 // in G'MIC-Qt, it may export into the folder that the user chose (e.g. Reverse Engineer Gradient
-// Map's Export Gradient). While one runs, every folder()
-// parameter is a new temporary folder (sequenceData.scratchFolder), removed with what the run
-// wrote into it; only a render's command gets the folders that the user chose (e.g. the Output
-// Folder of 3D Elevation [Animated], whose Output as Files writes its frames there). Nothing for a
-// filter without a folder() parameter. If the folder can't be made, its path is passed anyway, so
-// that a write fails rather than go into the user's folder.
+// Map's Export Gradient). While one runs, every folder() parameter is a new temporary folder
+// (sequenceData.scratchFolder), and every fileout() a file of the same name in it (issue #314),
+// removed with what the run wrote into it; only a render's command gets the folders and files that
+// the user chose (e.g. the Output Folder of 3D Elevation [Animated], whose Output as Files writes
+// its frames there, or Variable-Density Hilbert Curve's Output SVG File). A filter that only takes
+// a fileout()'s name and writes elsewhere still writes there (Gradient [from Curve] writes
+// <GIMP folder>/gradients/<name>.ggr). Nothing for a filter without a folder() or fileout()
+// parameter. If the folder can't be made, its path is passed anyway, so that
+// a write fails rather than go into the user's folder.
 class ScratchFolders
 {
 public:
 	ScratchFolders(SequenceData& sequenceData, const GlobalData* globalDataP)
 		: _sequenceData(sequenceData)
 	{
-		bool hasFolder = false;
-		for (int i = 0; i < globalDataP->nofParams && !hasFolder; ++i) hasFolder = isFolderParam(globalDataP, i);
-		if (!hasFolder || !sequenceData.scratchFolder.empty()) return; // (none, or an outer run's)
+		bool hasScratchParam = false;
+		for (int i = 0; i < globalDataP->nofParams && !hasScratchParam; ++i) {
+			hasScratchParam = isFolderParam(globalDataP, i) || isFileOutParam(globalDataP, i);
+		}
+		if (!hasScratchParam || !sequenceData.scratchFolder.empty()) return; // (none, or an outer run's)
 		std::error_code ec;
 		const std::filesystem::path tmp = std::filesystem::temp_directory_path(ec);
 		static std::atomic<unsigned long> counter{ 0 };
@@ -1763,9 +1778,16 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 		return floatToString(fv[0]);
 	case ParamType::Text: {
 		string text = sequenceDataP->textValue[i];
-		// a folder() in one of the plug-in's own runs: their temporary folder (ScratchFolders)
-		if (isFolderParam(globalDataP, i) && !sequenceDataP->scratchFolder.empty()) {
-			return quotedArgument(globalDataP, i, sequenceDataP->scratchFolder);
+		// a folder() in one of the plug-in's own runs: their temporary folder; a fileout(): a file of
+		// the same name in it, empty if the user's is (ScratchFolders)
+		if (!sequenceDataP->scratchFolder.empty()) {
+			if (isFolderParam(globalDataP, i)) return quotedArgument(globalDataP, i, sequenceDataP->scratchFolder);
+			if (isFileOutParam(globalDataP, i) && !text.empty()) {
+				const size_t slash = text.find_last_of("/\\");
+				const string name = slash == string::npos ? text : text.substr(slash + 1);
+				return quotedArgument(globalDataP, i,
+					sequenceDataP->scratchFolder + "/" + (name.empty() ? string("file") : name));
+			}
 		}
 		// an empty folder() is the home folder, as in G'MIC-Qt (FolderParameter::setValue(), with
 		// Settings' FolderParameterDefaultValue): Qt gives it with '/'. Empty if there is none.
