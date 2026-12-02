@@ -4468,10 +4468,11 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 // that the largest one fits in this many pixels
 static const int kPressPreviewSize = 512;
 
-// The planar RGBA image in scaled down to w x h pixels (at most its size): each pixel is the mean
-// of the pixels of in that it covers
+// The planar RGBA image in, not empty, scaled down to w x h pixels (at most its size): each pixel
+// is the mean of the pixels of in that it covers
 static std::vector<float> downscalePlanar(const World& in, int w, int h)
 {
+	assert(in.width > 0 && in.height > 0);
 	const size_t inPlane = (size_t)in.width * (size_t)in.height, plane = (size_t)w * (size_t)h;
 	std::vector<float> out(plane * 4);
 	for (int y = 0; y < h; ++y) {
@@ -4610,13 +4611,18 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 				// the offset of its top-left corner from Source's, as gmicInputName measures it
 				const int dx = w.origin_x - source.origin_x;
 				const int dy = (source.origin_y + source.height) - (w.origin_y + w.height);
-				const int pw = scaledSize(w.width, factor), ph = scaledSize(w.height, factor);
-				proxyBuffers[i] = downscalePlanar(w, pw, ph);
+				// an empty input stays empty, as in a render (fullCommand; issue #321: scaledSize
+				// gives at least 1 pixel, which downscalePlanar would read past its data)
+				const bool empty = w.width <= 0 || w.height <= 0;
+				const int pw = empty ? 0 : scaledSize(w.width, factor), ph = empty ? 0 : scaledSize(w.height, factor);
+				if (!empty) {
+					proxyBuffers[i] = downscalePlanar(w, pw, ph);
+					w.data = proxyBuffers[i].data();
+				}
 				w.width = pw;
 				w.height = ph;
 				w.origin_x = source.origin_x + scaledOffset(dx, factor);
 				w.origin_y = sourceTop - scaledOffset(dy, factor) - ph;
-				w.data = proxyBuffers[i].data();
 			}
 			nofImages = gmicInputImages(&proxy, globalDataP, images.data());
 		}
