@@ -24,6 +24,7 @@ status=0
 # check <issue> <description> <expected output> <gmic arguments>...: gmic must succeed, and the
 # last line of its output be <expected>, or, for '!~<regex>', be non-empty and not match the
 # extended regular expression, or, for '~<regex>', match it
+# (CHECK_TIMEOUT=<seconds> check ...: a shorter timeout than 300 s, for a check whose bug is a hang)
 check() {
   local issue=$1 what=$2 expected=$3 out rc=0 ok=0
   shift 3
@@ -32,7 +33,7 @@ check() {
   # user's update<version>.gmic and ~/.gmic, whose newer filter definitions may hide a bug that a
   # hot fix covers)
   out=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" \
-    timeout 300 "$GMIC" -v -1 "${load[@]}" "$@" 2>&1) || rc=$?
+    timeout -s TERM "${CHECK_TIMEOUT:-300}" "$GMIC" -v -1 "${load[@]}" "$@" 2>&1) || rc=$?
   out=$(printf '%s\n' "$out" | tail -n 1)
   if [ $rc = 0 ]; then
     case $expected in
@@ -140,4 +141,18 @@ check 290 "Colorize [Photographs], Split with pairs of different sizes (fx_recol
 # https://github.com/GreycLab/gmic-community/issues/319: the hot fix gcd_upscale_solver2x
 check 276 "Upscale [Solver2x] on a single vertical edge (gcd_upscale_solver2x)" "128,128,0" \
   64,64,1,3,'x<32?0:255' gcd_upscale_solver2x 4 e '{w},{h},{isnan(is)}'
+# Samj Shapeprevalent Contours, Degradations and Test, and Illuminate 2D Shape, on an image smaller
+# than their Surface/Area: quantize_area returns the image unchanged when no region reaches
+# min_area (with the bug, it never returns: the timeout fails the check), merges a region along the
+# bottom edge, which only touches a larger one above it (with the bug, it never returns too), and
+# still merges a region that takes two passes (the top-left corner pixel only gets a merged
+# neighbour in the second one).
+# https://github.com/GreycLab/gmic/issues/235: the hot fix quantize_area
+CHECK_TIMEOUT=60 check 325 \
+  "Samj Shapeprevalent filters on an image smaller than their Surface/Area (quantize_area)" \
+  "5,5,300" 5,5,1,1,'x+5*y' quantize_area 50 e '{w},{h},{is}'
+CHECK_TIMEOUT=60 check 325 "quantize_area merges a region that only touches a larger one above it" \
+  "0" 10,10,1,1,'y==9' quantize_area 20 e '{iM}'
+CHECK_TIMEOUT=60 check 325 "quantize_area still merges a region that takes two passes" "0" \
+  10,10,1,1,'x<2&&y<2' quantize_area 5 e '{iM}'
 exit $status
