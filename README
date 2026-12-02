@@ -169,14 +169,26 @@ environment, vcvarsall.bat arm64):
   or later); an Arm64EC build configured afterwards with -DGMIC_ARM64X=ARM64EC and the same
   GMIC_ARM64X_RSP links them into an Arm64X GMIC.ofx, installed into Contents/Win-arm64ec.
 OpenMP works on both (the ARM64 Redist vcomp140.dll is an Arm64X image, bundled as on x64).
-The weekly CI artifact openfx-gmic-windows-msvc is one bundle for x64, Arm64EC and ARM64 hosts:
-Contents/Win64 (x64), Contents/Win-arm64ec (the Arm64X GMIC.ofx) and Contents/Win-arm64 (the
-ARM64 one), each with its vcomp140.dll. It is only made when both Windows jobs succeed, so after
-a failed week there is no fresh Windows download until the next green weekly or on-demand run;
-the previous bundle stays available for up to 14 days. The weekly run is never skipped: the
-toolchains (package managers, runner images) move even when master doesn't.
+The weekly Windows bundle is one bundle for x64, Arm64EC and ARM64 hosts: Contents/Win64 (x64),
+Contents/Win-arm64ec (the Arm64X GMIC.ofx) and Contents/Win-arm64 (the ARM64 one), each with its
+vcomp140.dll. The weekly run is never skipped: the toolchains (package managers, runner images)
+move even when master doesn't.
 Arm64EC with a CMake that doesn't report ARM64EC as the compiler's architecture: -arm64EC (or
 /arm64EC) in CMAKE_CXX_FLAGS is enough for the choice of vcomp140.dll.
+
+Weekly builds: the weekly CI run (or a CI run dispatched on master) publishes three bundles with
+their test logs on the natron_testing pre-release
+(https://github.com/NatronGitHub/openfx-gmic/releases/tag/natron_testing), each one when its own
+build and tests have passed:
+- Linux x86_64, built on Rocky Linux 9: needs glibc 2.34 or later (EL9, Ubuntu 22.04, ...), the
+  Natron 2.6 baseline;
+- macOS arm64: needs macOS 15 or later; remove the quarantine from the unzipped bundle before use
+  (xattr -dr com.apple.quarantine GMIC.ofx.bundle);
+- Windows: the bundle for x64, Arm64EC and ARM64 hosts above.
+openfx-gmic-build-rocky9-testing.zip, openfx-gmic-build-macos-testing.zip and
+openfx-gmic-build-windows_msvc-testing.zip are the latest ones, and
+openfx-gmic-master-<OS>-<arch>-<YYYYMMDD>-<commit>.zip the dated ones, kept 30 days (the two
+newest of each platform are always kept). When a platform fails, its previous ones stay.
 
 Filters
 -------

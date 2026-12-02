@@ -6,8 +6,27 @@ name: Continuous Integration
 # (GCC 11), an MSYS2 UCRT64 Windows build, and Windows on Arm (MSVC ARM64 and Arm64X on
 # windows-11-arm). The per-PR builds use C++17 (Natron RB-2.6 policy: Qt5 builds C++17, Qt6
 # builds C++20). Build artifacts are uploaded only on demand or for pre-release tags, and the
-# Windows bundle (x64 + Arm, merged) also weekly. On demand, "only: windows-arm" runs just the
-# Windows on Arm job (gh workflow run ci.yml -f only=windows-arm).
+# Windows bundle (x64 + Arm, merged) and the weekly packages (below) also weekly. On demand,
+# "only: windows-arm" runs just the Windows on Arm job (gh workflow run ci.yml -f only=windows-arm).
+#
+# Weekly packages (#296, NatronGitHub/Natron#2156): the weekly run, and a dispatch on master with
+# "only: all" and "gmic: release", publish three bundles with their test logs on the natron_testing
+# pre-release of this repository: Linux x86_64 (Rocky Linux 9, linux-rocky9), macOS arm64 (macos)
+# and Windows MSVC for x64, Arm64EC and ARM64 hosts (windows-bundle, once windows and windows-arm
+# have passed). Each platform's package is published when its own jobs have passed, as openfx-arena
+# does: a failure holds back only that platform, whose earlier packages stay. Each is a dated
+# asset, openfx-gmic-master-<OS>-<arch>-<YYYYMMDD>-<short sha>.zip, with its -tests.txt, .sha256,
+# -build-key.txt and -build-inputs.txt, and is also uploaded under the stable names of the latest
+# week, openfx-gmic-build-<rocky9|macos|windows_msvc>-testing.zip (and -tests.txt...), the scheme of
+# openfx-io's and openfx-misc's natron_testing bundles. -tests.txt has the tests run on that
+# bundle (regression tests on Linux and macOS, describe and render tests), and the run's URL,
+# where the other jobs' results are (the Ubuntu, MSYS2 and Natron tests).
+# Natron's weekly_release.yml (pinned) uploads them and deletes the dated assets older than 30 days,
+# except the 2 newest of each platform; it never deletes a stable name. Pull requests, tags and
+# dispatches on other branches publish nothing (dispatches still upload the weekly-* artifacts).
+# The build key (weekly-inputs, weekly-key) is recorded with each package. Pinned jobs: none. Every
+# job installs a rolling toolchain (apt, dnf in rockylinux:9, MacPorts, MSVC and Xcode of the runner
+# images, MSYS2), so the weekly run builds and publishes even when the key is unchanged.
 # "gmic: develop" runs just the job that tests G'MIC's develop sources against the pinned release
 # (gh workflow run ci.yml -f gmic=develop, see the gmic-develop job).
 #
@@ -121,6 +140,9 @@ env:
   # artifacts only on demand or for pre-release tags (containing "alpha", "beta" or "rc", e.g.
   # Natron-2.6.0-rc1; contains() is case-insensitive)
   UPLOAD_ARTIFACTS: ${{ github.event_name == 'workflow_dispatch' || (startsWith(github.ref, 'refs/tags/') && (contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc'))) }}
+  # the weekly packages (weekly-* artifacts), weekly and on demand; only weekly-publish publishes
+  # them, and only from master
+  WEEKLY_PACKAGES: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   # Which jobs run: every pull request once it is ready, not drafts (this job is skipped, and with
@@ -389,11 +411,11 @@ jobs:
         shell: bash -eo pipefail {0}
     steps:
       # git before the checkout, for the submodule; make for build_static_deps.sh and CMake's Unix
-      # Makefiles generator
+      # Makefiles generator; zip for weekly_package.sh
       - name: Install packages
         run: |
           dnf install -y git gcc-c++ make cmake pkgconf-pkg-config expat-devel perl binutils diffutils \
-            findutils which xz tar gzip python3 mesa-libGL-devel
+            findutils which xz tar gzip zip python3 mesa-libGL-devel
           gcc --version | sed -n 1p; ldd --version | sed -n 1p; cmake --version | sed -n 1p
       - uses: actions/checkout@v5
         with:
@@ -407,18 +429,36 @@ jobs:
           cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
-          ctest --test-dir build --output-on-failure --no-tests=error # tests/regression
+          ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | tee -a "$RUNNER_TEMP/tests.txt" # tests/regression
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/GMIC.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
           .github/workflows/check_linux_deps.sh install/OFX/Plugins/GMIC.ofx.bundle
+      # (their output is also the -tests.txt of the weekly package)
       - name: Describe all plug-ins
-        run: DESCRIBE_USER_LIST=1 DESCRIBE_UPDATE_FILE=1 PLUGIN_LIST=plugins.txt CXX=g++ .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT
+        run: |
+          DESCRIBE_USER_LIST=1 DESCRIBE_UPDATE_FILE=1 PLUGIN_LIST=plugins.txt CXX=g++ .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT 2>&1 |
+            tee -a "$RUNNER_TEMP/tests.txt"
       - name: Render plug-ins (subset)
         run: |
           python3 .github/workflows/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2
+            --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+      # the weekly Linux package: this bundle (EL9's glibc and libstdc++, Natron 2.6's Linux
+      # baseline); the job's last steps, so it is uploaded only if every step of the job passed
+      - name: Weekly package
+        if: env.WEEKLY_PACKAGES == 'true'
+        run: .github/workflows/weekly_package.sh Linux-x86_64 install/OFX/Plugins
+      - name: Upload the weekly package
+        if: env.WEEKLY_PACKAGES == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-linux
+          path: weekly
+          overwrite: true # (a re-run of the job uploads it again)
+          # (long enough for re-runs of the jobs that got no runner, which re-run weekly-publish)
+          retention-days: 7
+          compression-level: 0
 
   macos:
     name: macOS 15 arm64 (Apple clang, MacPorts libraries)
@@ -469,7 +509,7 @@ jobs:
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DOFX_DEPLOY_BUNDLES=ON \
             -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
-          ctest --test-dir build --output-on-failure --no-tests=error # tests/regression
+          ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | tee -a "$RUNNER_TEMP/tests.txt" # tests/regression
           cmake --install build --prefix install
           codesign --verify --strict install/OFX/Plugins/GMIC.ofx.bundle
           .github/workflows/check_fft.sh install/OFX/Plugins/GMIC.ofx.bundle pocketfft
@@ -478,16 +518,17 @@ jobs:
           # release builds: without MACOSX_DEPLOYMENT_TARGET, CMakeLists.txt defaults to 14.0
           env -u MACOSX_DEPLOYMENT_TARGET cmake -S . -B build-target14 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release
           grep -q '^CMAKE_OSX_DEPLOYMENT_TARGET:STRING=14.0$' build-target14/CMakeCache.txt
+      # (their output is also the -tests.txt of the weekly package)
       - name: Describe all plug-ins
         run: |
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib DESCRIBE_USER_LIST=1 DESCRIBE_UPDATE_FILE=1 PLUGIN_LIST=plugins.txt \
-            .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT
+            .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Render plug-ins (subset)
         run: |
           python3 .github/workflows/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2
+            --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # with /usr/bin/curl (see check_download.sh)
       - name: Download filter data with the curl command (Add Grain)
         if: env.BUILD_VARIANTS == 'true'
@@ -521,8 +562,9 @@ jobs:
       # macos-15; see the Deployment target step), so the artifact needs that macOS or newer
       # (Natron's release builds, built on macOS 14, target 14.0). It must be unquarantined after
       # download (xattr -dr com.apple.quarantine GMIC.ofx.bundle); see the header of bundle_libs.sh.
+      # (also weekly: the weekly macOS package is this bundle)
       - name: Bundle libraries
-        if: env.UPLOAD_ARTIFACTS == 'true'
+        if: env.UPLOAD_ARTIFACTS == 'true' || env.WEEKLY_PACKAGES == 'true'
         run: |
           rm -rf Bundle && mkdir Bundle
           cp -R install/OFX/Plugins/GMIC.ofx.bundle Bundle/
@@ -530,13 +572,15 @@ jobs:
           .github/workflows/check_no_libcurl.sh Bundle/GMIC.ofx.bundle
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
-            .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT
+            .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: openfx-gmic-macos-release
           path: Bundle/GMIC.ofx.bundle
+          # (macos also runs, and is re-run, as a dependent of a re-run linux or windows job)
+          overwrite: true
       - name: Build and describe (release, C++20)
         if: env.BUILD_VARIANTS == 'true'
         run: |
@@ -546,6 +590,19 @@ jobs:
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
+      # the job's last steps: the package is uploaded only if every step of the job passed
+      - name: Weekly package
+        if: env.WEEKLY_PACKAGES == 'true'
+        run: .github/workflows/weekly_package.sh macOS-arm64 Bundle
+      - name: Upload the weekly package
+        if: env.WEEKLY_PACKAGES == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-macos
+          path: weekly
+          overwrite: true
+          retention-days: 7 # (see weekly-linux)
+          compression-level: 0
 
   # Windows x64 with MSVC (Visual Studio's cl.exe, Ninja, from Git for Windows' bash, whose sh and awk
   # apply the patches): static zlib, libpng (and expat, for the test hosts) from vcpkg's
@@ -606,16 +663,18 @@ jobs:
         run: |
           pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 install/OFX/Plugins/GMIC.ofx.bundle/Contents/Win64
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      # (their output is also in the -tests.txt of the weekly Windows package, see windows-bundle)
       - name: Describe all plug-ins
         run: |
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
           export DESCRIBE_MSVC_CFLAGS="-I$(cygpath -m "$PWD/build/vcpkg_installed/$VCPKG_TRIPLET/include")"
-          DESCRIBE_USER_LIST=1 DESCRIBE_UPDATE_FILE=1 PLUGIN_LIST=plugins.txt .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT
+          DESCRIBE_USER_LIST=1 DESCRIBE_UPDATE_FILE=1 PLUGIN_LIST=plugins.txt .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT 2>&1 |
+            tee -a "$RUNNER_TEMP/tests.txt"
       - name: Render plug-ins (subset)
         run: |
           python .github/workflows/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2
+            --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # Windows' own curl.exe (System32), which the plug-in runs: its version and features, and the
       # command line of CImg's cimg::load_network() (with and without --compressed: a curl.exe
       # without libz refuses it, and CImg then falls back to PowerShell), on gmic.eu's gmic_grain.gmz
@@ -666,6 +725,14 @@ jobs:
           # then the Windows download)
           retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 14 || 1 }}
           compression-level: 9
+      - name: Upload the test logs (for the weekly Windows package)
+        if: env.WEEKLY_PACKAGES == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-windows-x64-msvc
+          path: ${{ runner.temp }}/tests.txt
+          overwrite: true
+          retention-days: 7 # (see weekly-linux)
 
   # Weekly and on demand only: MSYS2 UCRT64 (MinGW-w64 GCC, libgomp, pkg-config, CMake), the other
   # way to build on Windows. Built, described and rendered (pr subset); bundle_libs.sh then makes
@@ -836,9 +903,11 @@ jobs:
             echo "::group::$n"
             DESCRIBE_MSVC_EXPAT_LIB=$(ls $host/vcpkg_installed/$trip/lib/libexpat*MT.lib | head -1) \
             DESCRIBE_MSVC_CFLAGS="$5 -I$(cygpath -m "$PWD/$host/vcpkg_installed/$trip/include")" DESCRIBE_MSVC_LDFLAGS="$6" \
-            PLUGIN_LIST=plugins-$n.txt .github/workflows/describe_plugins.sh "$plugins" $GMIC_PLUGIN_COUNT
+            PLUGIN_LIST=plugins-$n.txt .github/workflows/describe_plugins.sh "$plugins" $GMIC_PLUGIN_COUNT 2>&1 |
+              tee -a "$RUNNER_TEMP/tests.txt"
             python .github/workflows/render_plugins.py --host $host --plugins "$plugins" --list plugins-$n.txt \
-              --stdlib $host/gmic/gmic_stdlib_community.h --subset pr --jobs 2 --work render-$n
+              --stdlib $host/gmic/gmic_stdlib_community.h --subset pr --jobs 2 --work render-$n 2>&1 |
+              tee -a "$RUNNER_TEMP/tests.txt"
             echo "::endgroup::"
           }
           # the bundle: an ARM64 host takes Win-arm64, an Arm64EC host Win-arm64ec (the Arm64X GMIC.ofx)
@@ -867,6 +936,14 @@ jobs:
           path: bundle-arm
           retention-days: 1
           compression-level: 9
+      - name: Upload the test logs (for the weekly Windows package)
+        if: env.WEEKLY_PACKAGES == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-windows-arm-msvc
+          path: ${{ runner.temp }}/tests.txt
+          overwrite: true
+          retention-days: 7 # (see weekly-linux)
 
   # Weekly and on demand: one Windows bundle for x64, Arm64EC and ARM64 hosts (Contents/Win64,
   # Win-arm64ec with the Arm64X GMIC.ofx, Win-arm64), merged from the two Windows MSVC bundles,
@@ -884,6 +961,12 @@ jobs:
       run:
         shell: bash -eo pipefail {0}
     steps:
+      # (for weekly_package.sh)
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows/weekly_package.sh
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           name: openfx-gmic-windows-x64-msvc
@@ -909,6 +992,25 @@ jobs:
           path: merged
           retention-days: 14
           compression-level: 9
+      # the weekly Windows package: this bundle, with the test logs of the two Windows jobs
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-windows-x64-msvc
+          path: tests-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: tests-windows-arm-msvc
+          path: tests-arm
+      - name: Weekly package
+        run: .github/workflows/weekly_package.sh Windows-x86_64_arm64 merged tests-x64/tests.txt tests-arm/tests.txt
+      - name: Upload the weekly package
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-windows
+          path: weekly
+          overwrite: true
+          retention-days: 7 # (see weekly-linux)
+          compression-level: 0
 
   # G'MIC develop (#226), on demand only (gmic: develop, with gmic-ref, cimg-ref, community-ref):
   # builds the plug-in with the pinned G'MIC release (in release/) and with GreycLab/gmic develop,
@@ -1132,3 +1234,100 @@ jobs:
             !natron-tests/*/cache
             !natron-tests/scripts/__pycache__
           retention-days: 14
+
+  # The weekly packages (see "Weekly packages" above), weekly and on demand: the build key, then,
+  # on master only, the publication. Natron's weekly_release.yml, pinned to a commit of
+  # NatronGitHub/Natron: keep "uses:" and script_ref on the same commit (bump both together).
+  # The inputs of the build key (sdk_release.sh key: NAME=VALUE lines), and the PREFIXes and stable
+  # names of the three packages (weekly_package.sh), for weekly-key and weekly-publish: the
+  # repository's commit, its submodules, the pinned G'MIC release, a hash of the files that pin and
+  # patch the G'MIC, CImg and pocketfft sources, and the workflows (the .github tree: this file, its
+  # scripts and actions, and the pin of weekly_release.yml). No SDK: openfx-gmic uses none.
+  weekly-inputs:
+    name: Weekly build key inputs
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: >-
+      needs.changes.outputs.run == 'true' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    timeout-minutes: 5
+    outputs:
+      inputs: ${{ steps.inputs.outputs.inputs }}
+      pattern: ${{ steps.inputs.outputs.pattern }}
+      stable: ${{ steps.inputs.outputs.stable }}
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: inputs
+        run: |
+          gmicver=$(sed -n 's/^GMICVER *= *//p' gmic_sources.txt)
+          [ -n "$gmicver" ] || { echo "FAIL: no GMICVER in gmic_sources.txt"; exit 1; }
+          inputs="self=$(git rev-parse HEAD)
+          submodule.openfx=$(git rev-parse HEAD:openfx)
+          submodule.SupportExt=$(git rev-parse HEAD:SupportExt)
+          lib.gmic=$gmicver
+          lib.gmic.sources=$(git ls-tree -r HEAD -- gmic_sources.txt gmic_hotfixes.gmic patches | sha256sum | cut -d' ' -f1)
+          workflow=$(git rev-parse HEAD:.github)"
+          echo "$inputs"
+          # <OS>-<arch>:<platform of the stable name, openfx-gmic-build-<platform>-testing>
+          pattern='' stable=''
+          for p in Linux-x86_64:rocky9 macOS-arm64:macos Windows-x86_64_arm64:windows_msvc; do
+            pattern="$pattern openfx-gmic-master-${p%:*}-"
+            stable="$stable openfx-gmic-master-${p%:*}-=openfx-gmic-build-${p#*:}-testing"
+          done
+          { echo "inputs<<EOF_INPUTS"; echo "$inputs"; echo "EOF_INPUTS"
+            echo "pattern=${pattern# }"; echo "stable=${stable# }"; } >> "$GITHUB_OUTPUT"
+
+  # The build key and whether the latest published packages have it. Pinned jobs: none (see
+  # "Weekly packages" above), so no job skips on an unchanged key: its summary's "builds and
+  # publishes nothing" is for the pinned jobs of other repositories, not this one.
+  # contents: write is only the ceiling that GitHub requires of a caller of weekly_release.yml,
+  # whose publish job (not run here) asks for it; its check job runs with contents: read, the
+  # called workflow's own permissions. Not on pull requests (weekly-inputs is skipped there).
+  weekly-key:
+    name: Weekly build key
+    needs: weekly-inputs
+    permissions:
+      contents: write
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+    with:
+      action: check
+      script_ref: 5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+      tag: natron_testing
+      pattern: ${{ needs.weekly-inputs.outputs.pattern }}
+      key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
+
+  # The publication, on master only, of the weekly-* artifacts of the run (the packages, uploaded
+  # by the last steps of linux-rocky9, macos and windows-bundle, so only by an attempt of the job
+  # that passed every step; a platform without one keeps its assets on natron_testing), with the
+  # key; then the retention (the defaults: 30 days, the 2 newest of each platform kept). The other
+  # jobs (Ubuntu, MSYS2, Natron tests) don't hold back any package. The only job that writes (see
+  # weekly-key). A job that got no runner is re-run with "gh run rerun --failed", which re-runs its
+  # dependents too (linux or windows re-runs macos) and this job: it publishes that platform, uploads
+  # the others' packages again, those of an earlier attempt included (the weekly-* artifacts are
+  # kept 7 days for that). Once a newer master run has published, don't re-run an older one: it
+  # would put its packages back under the stable names; dispatch a new run instead.
+  weekly-publish:
+    name: Publish the weekly packages
+    needs: [weekly-inputs, weekly-key, linux-rocky9, macos, windows-bundle]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/master' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      needs.weekly-inputs.result == 'success' &&
+      (needs.linux-rocky9.result == 'success' || needs.macos.result == 'success' ||
+       needs.windows-bundle.result == 'success')
+    permissions:
+      contents: write
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+    with:
+      action: publish
+      script_ref: 5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+      tag: natron_testing
+      pattern: ${{ needs.weekly-inputs.outputs.pattern }}
+      key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
+      artifacts: weekly-*
+      stable: ${{ needs.weekly-inputs.outputs.stable }}
