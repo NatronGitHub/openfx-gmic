@@ -201,7 +201,12 @@ string textUnescaped(const string& s)
 			d += s[i++];
 			continue;
 		}
-		if (++i >= s.size()) break;
+		// (a backslash that ends the text stays, as in G'MIC-Qt: cimg::strunescape leaves it when
+		// nothing before it was decoded; else its in-place decoding leaves a stale byte there)
+		if (++i >= s.size()) {
+			d += '\\';
+			break;
+		}
 		const char c = s[i];
 		const char* const esc = "abefnrtv\\'\"?";
 		const char* const val = "\a\b\x1b\f\n\r\t\v\\'\"?";

@@ -311,6 +311,8 @@ int main()
 		{ R"(a\nb\tc\\d\"e)", "a\nb\tc\\d\"e" },
 		{ R"(\251 \x41 \u00e9 \U0001F600)", "\xa9 A \xc3\xa9 \xf0\x9f\x98\x80" },
 		{ R"(\q \u12)", "q u12" },
+		// a '\' at the end stays (#254)
+		{ R"(C:\)", "C:\\" },
 	};
 	for (const auto& c : unescapeCases) {
 		const std::string got = gmic_ofx::textUnescaped(c.text);
