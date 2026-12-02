@@ -410,6 +410,8 @@ Source's top-left corner). The Resize Mode (in Advanced Options) chooses the out
   Each result is then scaled back by N, its size and its position (by Source's size over its
   downsampled size, exactly N when N divides it), and placed as with Fixed: a lower-resolution
   version of Fixed's output (before #318, every result was stretched to Source's rectangle).
+  Like Fixed, it keeps Source's rectangle: for a filter that makes the image larger (a frame, a
+  border, a rotation), use Dynamic (#324).
 Results of Source's size render as before in every mode. The inputs may have any size and
 position (the plug-in supports OpenFX multi-resolution); a layer input elsewhere than Source gets
 its offset from Source as its pos(x,y), as in G'MIC-Qt. On hosts without multi-resolution, the
