@@ -34,7 +34,9 @@ after a user connects or disconnects a layer input that it gets, as after a chan
 (#304): hostDemo can't change a clip, clip_changes_host.py does.
 User File Layer Place shows where Layer -1, smaller than Source and elsewhere, is relative to
 Source: the same with Resize Mode Dynamic, Downsample 1/2 and Downsample 1/4, which divide each
-input's size and position by N (#310). User File Larger must render with Downsample 1/16 on
+input's size and position by N (#310). User File Layer Fill's Layer -1 output, that layer at its
+place, must have the same pixels with Downsample 1/2, which scales each result and its position
+back by 2, as with Fixed (Inplace) (#318). User File Larger must render with Downsample 1/16 on
 Sources fewer than 16 pixels high or wide, which the filter gets at least 1 pixel high and wide
 (#311).
 The file also defines a command that the plug-in hot-fixes, which must be kept, with a note. Its
@@ -54,7 +56,8 @@ User File Shifted must output the result's size, and the region of definition it
 position: Shifted's pos(10,20) from Source's top-left corner, the others (no layout: no pos,
 G'MIC's default pos(0,0), or a "+" copy's name) at Source's bottom-left corner (#238; Taller,
 twice Source's height, must have its top half red at the top); with Fixed (Inplace), Source's
-size and region of definition, with the same placement cropped or padded (Taller: green). No render may warn that
+size and region of definition, with the same placement cropped or padded (Taller: green), and so
+with Downsample 1/2 (#318: not stretched to Source). No render may warn that
 the result doesn't match the output, except User File Content Size, whose size depends on the
 pixels. User File Larger and User File Shifted are also rendered at render scale 0.5: the output
 is half the scale-1 output; Larger's canonical region of definition is the scale-1 one, and
@@ -273,8 +276,15 @@ GEOMETRY_CASES = [
     ('eu.gmic.UserFileShifted', ['-s', 'Resize Mode=0'], (1.0, 1.0, (0, 0)), Padded((0.0, 0.0, 1.0, 1.0)), False,
      NO_PROBE, '0'),
     ('eu.gmic.UserFileTaller', ['-s', 'Resize Mode=0'], (1.0, 1.0, (0, 0)), (0.0, 1.0, 0.0, 1.0), False, NO_PROBE, '0'),
-    # Downsample 1/2: resized to Source's size
+    # Downsample 1/2: as Fixed, each result scaled back by 2 and placed, not stretched to Source's
+    # rectangle as before #318: Smaller and Shifted cover part of the output, Taller gives its
+    # bottom half (where a result lands is checked by User File Layer Fill, see check_downsample)
     ('eu.gmic.UserFileLarger', ['-s', 'Resize Mode=2'], (1.0, 1.0, (0, 0)), (1.0, 0.0, 0.0, 1.0), False, NO_PROBE, '0'),
+    ('eu.gmic.UserFileSmaller', ['-s', 'Resize Mode=2'], (1.0, 1.0, (0, 0)), Padded((0.0, 1.0, 0.0, 1.0)), False,
+     NO_PROBE, '0'),
+    ('eu.gmic.UserFileShifted', ['-s', 'Resize Mode=2'], (1.0, 1.0, (0, 0)), Padded((0.0, 0.0, 1.0, 1.0)), False,
+     NO_PROBE, '0'),
+    ('eu.gmic.UserFileTaller', ['-s', 'Resize Mode=2'], (1.0, 1.0, (0, 0)), (0.0, 1.0, 0.0, 1.0), False, NO_PROBE, '0'),
     # the probes' size (40x60), and the warning
     ('eu.gmic.UserFileContentSize', [], (0.25, 0.5, AT_SOURCE_BOTTOM), (1.0, 1.0, 0.0, 1.0), True, EXACT, '0'),
     # not affine, sqrt(W*H) = 139 wide: a small Source, probed at its own size
@@ -434,6 +444,13 @@ PLACE_LAYER_SIZE = (40, 30)
 PLACE_CASES = [((16, 30), (0.5 + 16 / 320.0, 0.5 + 60 / 240.0, 40 / 160.0)),
                ((-16, 30), (0.5 - 16 / 320.0, 0.5 + 60 / 240.0, 40 / 160.0))]
 PLACE_RESIZE_MODES = {'Dynamic': 1, 'Downsample 1/2': 2, 'Downsample 1/4': 3}
+# (#318) the filter that fills each layer, rendered with Output Layer "Layer -1" with Layer -1 at
+# each position of PLACE_CASES: with Downsample 1/2, whose sizes and offsets are exact, the output
+# must have the same pixels as with Fixed (Inplace), Layer -1's magenta at its place
+FILL_PLUGIN = 'eu.gmic.UserFileLayerFill'
+FILL_ARGS = ['-s', 'Output Layer=2']
+FILL_COLOR = Padded((1.0, 0.0, 1.0, 1.0))
+FIXED, DOWNSAMPLE_2 = 0, 2
 # (#311) Sources fewer than 16 pixels high, or wide and high (canonical sizes; hostDemo makes them),
 # rendered by User File Larger with Downsample 1/16: the filter gets at least 1x1 pixel, and the
 # output is its red result resized to Source's size
@@ -1741,8 +1758,29 @@ def check_clip_changes(plugins, work, ofxh_dir):
     return problems
 
 
+def output_pixels(report, directory):
+    """The pixels of the first output of a render.
+
+    Args:
+        report: the parsed report.json of the render.
+        directory: the render's directory, with its output files.
+
+    Returns:
+        {'rgb': read_pfm() of the colour file, 'alpha': of the alpha file, if any}, or None if a
+        file is missing or unreadable, or the render has no output file.
+    """
+    files = (first_render(report).get('output') or {}).get('files') or []
+    images = {}
+    for f in files:
+        image = render_plugins.read_pfm(os.path.join(directory, f))
+        if image is None:
+            return None
+        images['alpha' if f.endswith('.alpha.pfm') else 'rgb'] = image
+    return images or None
+
+
 def check_downsample(host, plugins, work):
-    """Renders layers elsewhere than Source (#310) and small Sources (#311) with Downsample 1/N.
+    """Renders layers elsewhere than Source (#310, #318) and small Sources (#311) with Downsample 1/N.
 
     Args:
         host: the path of hostDemo.
@@ -1759,6 +1797,22 @@ def check_downsample(host, plugins, work):
             found, _, _ = render_report(host, plugins, work, PLACE_PLUGIN,
                                         inputs + ['-s', 'Resize Mode=%d' % mode], expected)
             problems += ['%s, Layer -1 at %s, %s: %s' % (PLACE_PLUGIN, at, name, p) for p in found]
+        pixels = {}
+        for mode in (FIXED, DOWNSAMPLE_2):
+            name = '%s, Layer -1 at %s, Resize Mode %d' % (FILL_PLUGIN, at, mode)
+            result = render_plugins.render(host, inputs + FILL_ARGS + ['-s', 'Resize Mode=%d' % mode], plugins,
+                                           work, TIMEOUT, (FILL_PLUGIN, CONTEXT, ['Source']))
+            if result.problem:
+                problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+                break
+            problems += ['%s: %s' % (name, p) for p in check_padded(result.report, FILL_COLOR.color)]
+            pixels[mode] = output_pixels(result.report, render_plugins.work_dir(work, FILL_PLUGIN))
+        else:
+            if None in pixels.values():
+                problems.append('%s, Layer -1 at %s: an output file is missing or unreadable' % (FILL_PLUGIN, at))
+            elif pixels[DOWNSAMPLE_2] != pixels[FIXED]:
+                problems.append('%s, Layer -1 at %s: the output with Downsample 1/2 is not the one with Fixed'
+                                % (FILL_PLUGIN, at))
     pid = 'eu.gmic.UserFileLarger'
     for source in SMALL_SOURCES:
         found, _, _ = render_report(host, plugins, work, pid,
@@ -1766,8 +1820,8 @@ def check_downsample(host, plugins, work):
                                     (1.0, 0.0, 0.0), clips=())
         problems += ['%s, Source %s, Downsample 1/16: %s' % (pid, source, p) for p in found]
     if not problems:
-        print('Downsample 1/N (#310, #311): %d cases checked'
-              % (len(PLACE_CASES) * len(PLACE_RESIZE_MODES) + len(SMALL_SOURCES)))
+        print('Downsample 1/N (#310, #311, #318): %d cases checked'
+              % (len(PLACE_CASES) * (len(PLACE_RESIZE_MODES) + 1) + len(SMALL_SOURCES)))
     return problems
 
 

@@ -375,15 +375,25 @@ static const char* const kIgnoreAlphaCommands =
 	"  if $!>$n rm[$n--1] fi\n";
 
 // _openfx_gmic_opaque_resized w,h: gives an opaque alpha channel to the gray or RGB images whose
-// size is not w,h (the size of the processed main input), at the end of the render's command (before
-// the resize to the input size of Resize Mode Downsample 1/N, which would hide the size change): a
+// size is not w,h (the size of the processed main input, as the filter got it), at the end of the
+// render's command, before Resize Mode Downsample 1/N scales the results back (kUpscaleCommand): a
 // result without alpha from a premultiplied input gets its colours multiplied by the input's alpha
 // (see multiplyByInputAlphaPlanar in gmic_ofx.cpp), which only lines up with a result of the
-// input's size. A rotated, framed or
-// cropped result would otherwise be darkened by the misaligned input alpha (issue #66).
+// input's size. A rotated, framed or cropped result would otherwise be darkened by the misaligned
+// input alpha (issue #66).
 static const char* const kOpaqueResizedCommand =
 	"\n_openfx_gmic_opaque_resized :\n"
 	"  repeat $! { if (w#$>!=$1||h#$>!=$2)&&(s#$>==1||s#$>==3) to_a[$>] fi }\n";
+
+// _openfx_gmic_upscale W,H,w,h: Resize Mode "Downsample 1/N" (issue #318), at the end of the
+// render's command: each result scaled back to Source's resolution, by Source's size W,H over its
+// downsampled size w,h (N when N divides it: a result of the downsampled Source's size gets
+// Source's size back), its size rounded and at least 1 pixel, as the inputs were scaled down
+// (scaledSize); an empty result stays empty. Its pos(x,y) is scaled at the copy to the output
+// (pluginProcess, upscaledOffset).
+static const char* const kUpscaleCommand =
+	"\n_openfx_gmic_upscale :\n"
+	"  repeat $! { if w#$>&&h#$> r[$>] {max(1,round(w#$>*$1/$3))},{max(1,round(h#$>*$2/$4))} fi }\n";
 
 // _openfx_gmic_merge_layers: Output Layer "Merged" (see fullCommand), G'MIC's gui_merge_layers on
 // the results, with a copy of the first one only (nothing to merge with a single result, or none).
@@ -1423,7 +1433,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		"smaller for a crop, as in G'MIC-Qt; a result that the filter doesn't place keeps Source's bottom-left corner. "
 		"Fixed (Inplace): the output keeps Source's size; a result of another size is placed as with Dynamic, then "
 		"cropped or padded. Downsample 1/N: the filter runs on the inputs downsampled N times, faster, "
-		"each keeping its place relative to Source, and the result is resized to Source's size.";
+		"each keeping its place relative to Source, and the result, scaled back by N, is placed as with Fixed (Inplace).";
 	++p;
 	// (issue #228) not animated: the region of definition action reads it at its own time
 	globalDataP->param[p] = Parameter(kPredictionLimitParam, "", ParamType::Float, 0, 3600, 0, 0, 0, 0, "");
@@ -1990,6 +2000,13 @@ static int scaledOffset(int offset, double zoom)
 {
 	return (int)(offset * zoom);
 }
+// Resize Mode "Downsample 1/N" (issue #318): the offset of a result, in the pixels of the
+// downsampled inputs, scaled back to Source's resolution by Source's size over its downsampled
+// size, as its size is (kUpscaleCommand): truncated, as scaledOffset
+static int upscaledOffset(int offset, int size, int downsampled)
+{
+	return (int)((double)offset * size / downsampled);
+}
 
 // G'MIC-Qt's default preview timeout, in seconds (Settings::previewTimeout()), given to the filters
 // in _preview_timeout for a press (kPress)
@@ -2034,6 +2051,7 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	customCommands += '\n';
 	customCommands += data.hotfixes;
 	customCommands += kOpaqueResizedCommand;
+	customCommands += kUpscaleCommand;
 	customCommands += kMergeLayersCommand;
 	const bool isPreview = run != GmicRun::kMain;
 	string cmd;
@@ -2111,7 +2129,8 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	// preview. An empty input stays empty.
 	const int ds = downsampleFactorOf(sequenceDataP, globalDataP);
 	string downsample; // the resize of each input
-	string processedSize = std::to_string(sequenceDataP->inWorld[0].width) + "," + std::to_string(sequenceDataP->inWorld[0].height); // as the filter gets it
+	const World& source = sequenceDataP->inWorld[0];
+	int processedW = source.width, processedH = source.height; // Source's size, as the filter gets it
 	int extentW = 0, extentH = 0;
 	for (unsigned int i = 0; i < nofImages; ++i) {
 		const World& in = sequenceDataP->inWorld[i];
@@ -2121,7 +2140,10 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 			h = scaledSize(h, 1. / ds);
 			downsample += " -resize[" + std::to_string(i) + "] " + std::to_string(w) + "," + std::to_string(h);
 		}
-		if (i == 0) processedSize = std::to_string(w) + "," + std::to_string(h);
+		if (i == 0) { // (pluginProcess scales the results' pos back with the same size)
+			processedW = w;
+			processedH = h;
+		}
 		extentW = std::max(extentW, w);
 		extentH = std::max(extentH, h);
 	}
@@ -2142,17 +2164,20 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	cmd = env + cmd;
 
 	{
-		// Resize Mode: "Downsample 1/N" processes a downsampled input, and resizes the result to the
-		// input size. "Fixed (Inplace)" and "Dynamic" keep the result's size (issue #175): the
-		// copy to the output crops or pads it (see pluginProcess); not on a host without
-		// multi-resolution, whose output keeps Source's size: the result is resized to it, as
-		// before. The gray or RGB results whose
-		// size differs from the processed input get an opaque alpha (see kOpaqueResizedCommand).
+		// Resize Mode: "Fixed (Inplace)" and "Dynamic" keep the result's size (issue #175): the
+		// copy to the output crops or pads it (see pluginProcess). "Downsample 1/N" processes the
+		// downsampled inputs, and scales each result back by N (issue #318, kUpscaleCommand), which
+		// the copy then places as with Fixed. On a host without multi-resolution, whose output keeps
+		// Source's size, the result is resized to it in every mode, as before. The gray or RGB results
+		// whose size differs from the processed input get an opaque alpha (see kOpaqueResizedCommand).
 		cmd = downsample + " " + cmd;
 		if (render) {
-			cmd += " -_openfx_gmic_opaque_resized " + processedSize;
-			if (ds > 1 || !hostSupportsMultiResolution()) {
-				cmd += " -resize " + std::to_string(sequenceDataP->inWorld[0].width) + "," + std::to_string(sequenceDataP->inWorld[0].height);
+			cmd += " -_openfx_gmic_opaque_resized " + std::to_string(processedW) + "," + std::to_string(processedH);
+			const string sourceSize = std::to_string(source.width) + "," + std::to_string(source.height);
+			if (!hostSupportsMultiResolution()) {
+				cmd += " -resize " + sourceSize;
+			} else if (ds > 1) {
+				cmd += " -_openfx_gmic_upscale " + sourceSize + "," + std::to_string(processedW) + "," + std::to_string(processedH);
 			}
 		}
 	}
@@ -4299,22 +4324,32 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 			const World& out = sequenceDataP->outWorld;
 			const int dw = out.width, dh = out.height;
 			const int sw = (int)res->width, sh = (int)res->height;
-			// Resize Modes Dynamic and Fixed (on a host with multi-resolution) place the result alike,
-			// as the region of definition (pluginResultGeometry): in a layout (runIsLayout), moved by
-			// the pos(x,y) of its name (G'MIC's y goes down) from the first input's top-left corner,
-			// otherwise at its bottom-left corner; Fixed then crops or pads it to Source's rectangle,
-			// so that switching modes never moves the content. A result resized to Source's size
-			// (Downsample, a host without multi-resolution) has Source's rectangle.
+			// Every Resize Mode (on a host with multi-resolution) places the result alike, as the
+			// region of definition of Dynamic (pluginResultGeometry): in a layout (runIsLayout), moved
+			// by the pos(x,y) of its name (G'MIC's y goes down) from the first input's top-left
+			// corner, otherwise at its bottom-left corner; Fixed and Downsample, whose output is
+			// Source's rectangle, then crop or pad it, so that switching modes never moves the
+			// content. Downsample's result, scaled back to Source's resolution (kUpscaleCommand),
+			// has its pos scaled back as well (issue #318). A result resized to Source's size (a host
+			// without multi-resolution) has Source's rectangle.
 			const int resizeMode = resizeModeOf(sequenceDataP, globalDataP);
 			const bool multiRes = hostSupportsMultiResolution();
 			const bool dynamic = resizeMode == kResizeModeDynamic && multiRes;
-			const bool placed = multiRes && (resizeMode == kResizeModeDynamic || resizeMode == kResizeModeFixed);
 			const World& source = sequenceDataP->inWorld[0];
 			const ResultGeometry at = [&] {
-				if (placed) return resultGeometryOf(*res, cachedFrame ? cachedFrame->layout : runIsLayout(images, nofImages));
-				ResultGeometry g;
-				g.width = sw;
-				g.height = sh;
+				if (!multiRes) {
+					ResultGeometry g;
+					g.width = sw;
+					g.height = sh;
+					return g;
+				}
+				ResultGeometry g = resultGeometryOf(*res, cachedFrame ? cachedFrame->layout : runIsLayout(images, nofImages));
+				const int ds = downsampleFactorOf(sequenceDataP, globalDataP);
+				if (ds > 1) {
+					// (Source's downsampled size, as fullCommand computes it for kUpscaleCommand)
+					g.x = upscaledOffset(g.x, source.width, scaledSize(source.width, 1. / ds));
+					g.y = upscaledOffset(g.y, source.height, scaledSize(source.height, 1. / ds));
+				}
 				return g;
 			}();
 			const int sx1 = source.origin_x + at.x;
