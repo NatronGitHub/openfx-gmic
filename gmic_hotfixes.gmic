@@ -651,3 +651,63 @@ k[small,target]
 ri. [target] sub[target,-1] rm[small]
 k[target] c $m => $nm
 }
+
+#@hotfix quantize_area 89d04a42ba193cbd ffa1a5455cf808b4
+# Samj Shapeprevalent Contours, Samj Shapeprevalent Degradations, Samj Test Shapeprevalent and
+# Illuminate 2D Shape (Multiple Colored Shapes) never finish their render (100% of one CPU), e.g.
+# when Source has fewer pixels than their Surface/Area (for Illuminate, Minimal Shape Area
+# squared): quantize_area repeats its merge loop while some pixel is in a region smaller than
+# min_area, and loops forever when none of these pixels can be merged: when no region reaches
+# min_area, or, as its neighbour test never looks up (nor right, in 1D), for a small region that
+# only touches larger ones above it (e.g. along the bottom edge).
+# Upstream: https://github.com/GreycLab/gmic/issues/235, fixed in develop by
+# https://github.com/GreycLab/gmic/commit/47c1ead4ef78c7cabf35ecbc88e6492dad301ec9: this block is
+# develop's definition as of that commit, unchanged. The loop also stops when an iteration merges
+# nothing, and the neighbour test looks at all the neighbours, which merges the regions of the
+# second kind, and changes some results of 4.0.8 where it returned (pixels merge in another
+# order). Remove this block at the next bump.
+quantize_area : check "${1=10}>0"
+  e[^-1] "Quantize image$? by regions of areas greater than $1."
+  if $1==1 return fi
+  foreach {
+    if s>1 +f. "begin(A = resize([ 0,(s-1)/s ],s,3));I+A" norm. round. 0.01 else [0] fi
+    area. 0,0 <. $1
+    do
+      nb:=is
+      [0]
+      f.. "*
+        begin(
+          const boundary = 1;
+          offx = [ -1,1,0,0,0,0 ];
+          offy = [ 0,0,-1,1,0,0 ];
+          offz = [ 0,0,0,0,-1,1 ];
+          nb_offs = d>1?6:h>1?4:2;
+        );
+        is_neighbor = j(-1) && j(1);
+        if (h>1, is_neighbor&=j(0,-1) && j(0,1));
+        if (d>1, is_neighbor&=j(0,0,-1) && j(0,0,1));
+        is_neighbor = !is_neighbor;
+        i && is_neighbor?(
+          col0 = I(#0);
+          kmin = -1;
+          distmin = inf;
+          repeat (nb_offs,k,
+            p = offx[k];
+            q = offy[k];
+            r = offz[k];
+            if (!j(p,q,r),
+              col = J(#0,p,q,r);
+              dist = norm(col-=col0);
+              if (dist<distmin, distmin = dist; kmin = k);
+            );
+          );
+          if (kmin>=0,
+            I(#-1) = J(#0,offx[kmin],offy[kmin],offz[kmin]);
+            0,
+            1
+          );
+        ):i"
+      rv[0,-1] rm.
+    while iM" && "is<$nb
+    rm.
+  }
