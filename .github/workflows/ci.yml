@@ -23,8 +23,9 @@ name: Continuous Integration
 # where the other jobs' results are (the Ubuntu, MSYS2 and Natron tests).
 # Natron's weekly_release.yml (pinned) uploads them and deletes the dated assets older than 30 days,
 # except the 2 newest of each platform; it never deletes a stable name. Pull requests, tags and
-# dispatches on other branches publish nothing (dispatches still upload the weekly-* artifacts).
-# The build key (weekly-inputs, weekly-key) is recorded with each package. Pinned jobs: none. Every
+# dispatches on other branches publish nothing (dispatches still upload the pkg-* artifacts).
+# The build key (weekly-inputs, then Natron's read-only weekly_key.yml in weekly-key, which also
+# keeps it as the run's weekly-key artifact) is recorded with each package. Pinned jobs: none. Every
 # job installs a rolling toolchain (apt, dnf in rockylinux:9, MacPorts, MSVC and Xcode of the runner
 # images, MSYS2), so the weekly run builds and publishes even when the key is unchanged.
 # "gmic: develop" runs just the job that tests G'MIC's develop sources against the pinned release
@@ -140,7 +141,7 @@ env:
   # artifacts only on demand or for pre-release tags (containing "alpha", "beta" or "rc", e.g.
   # Natron-2.6.0-rc1; contains() is case-insensitive)
   UPLOAD_ARTIFACTS: ${{ github.event_name == 'workflow_dispatch' || (startsWith(github.ref, 'refs/tags/') && (contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc'))) }}
-  # the weekly packages (weekly-* artifacts), weekly and on demand; only weekly-publish publishes
+  # the weekly packages (pkg-* artifacts), weekly and on demand; only weekly-publish publishes
   # them, and only from master
   WEEKLY_PACKAGES: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
@@ -453,7 +454,7 @@ jobs:
         if: env.WEEKLY_PACKAGES == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: weekly-linux
+          name: pkg-linux
           path: weekly
           overwrite: true # (a re-run of the job uploads it again)
           # (long enough for re-runs of the jobs that got no runner, which re-run weekly-publish)
@@ -598,10 +599,10 @@ jobs:
         if: env.WEEKLY_PACKAGES == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: weekly-macos
+          name: pkg-macos
           path: weekly
           overwrite: true
-          retention-days: 7 # (see weekly-linux)
+          retention-days: 7 # (see pkg-linux)
           compression-level: 0
 
   # Windows x64 with MSVC (Visual Studio's cl.exe, Ninja, from Git for Windows' bash, whose sh and awk
@@ -752,7 +753,7 @@ jobs:
           name: tests-windows-x64-msvc
           path: ${{ runner.temp }}/tests.txt
           overwrite: true
-          retention-days: 7 # (see weekly-linux)
+          retention-days: 7 # (see pkg-linux)
 
   # Weekly and on demand only: MSYS2 UCRT64 (MinGW-w64 GCC, libgomp, pkg-config, CMake), the other
   # way to build on Windows. Built, described and rendered (pr subset); bundle_libs.sh then makes
@@ -963,7 +964,7 @@ jobs:
           name: tests-windows-arm-msvc
           path: ${{ runner.temp }}/tests.txt
           overwrite: true
-          retention-days: 7 # (see weekly-linux)
+          retention-days: 7 # (see pkg-linux)
 
   # Weekly and on demand: one Windows bundle for x64, Arm64EC and ARM64 hosts (Contents/Win64,
   # Win-arm64ec with the Arm64X GMIC.ofx, Win-arm64), merged from the two Windows MSVC bundles,
@@ -1026,10 +1027,10 @@ jobs:
       - name: Upload the weekly package
         uses: actions/upload-artifact@v4
         with:
-          name: weekly-windows
+          name: pkg-windows
           path: weekly
           overwrite: true
-          retention-days: 7 # (see weekly-linux)
+          retention-days: 7 # (see pkg-linux)
           compression-level: 0
 
   # G'MIC develop (#226), on demand only (gmic: develop, with gmic-ref, cimg-ref, community-ref):
@@ -1256,13 +1257,15 @@ jobs:
           retention-days: 14
 
   # The weekly packages (see "Weekly packages" above), weekly and on demand: the build key, then,
-  # on master only, the publication. Natron's weekly_release.yml, pinned to a commit of
-  # NatronGitHub/Natron: keep "uses:" and script_ref on the same commit (bump both together).
+  # on master only, the publication. Natron's weekly_key.yml and weekly_release.yml, pinned to
+  # one commit of NatronGitHub/Natron (RB-2.6): keep both "uses:" lines and both script_refs on
+  # that commit (bump the four together).
   # The inputs of the build key (sdk_release.sh key: NAME=VALUE lines), and the PREFIXes and stable
   # names of the three packages (weekly_package.sh), for weekly-key and weekly-publish: the
   # repository's commit, its submodules, the pinned G'MIC release, a hash of the files that pin and
   # patch the G'MIC, CImg and pocketfft sources, and the workflows (the .github tree: this file, its
-  # scripts and actions, and the pin of weekly_release.yml). No SDK: openfx-gmic uses none.
+  # scripts and actions, and the pins of weekly_key.yml and weekly_release.yml). No SDK:
+  # openfx-gmic uses none.
   weekly-inputs:
     name: Weekly build key inputs
     runs-on: ubuntu-24.04
@@ -1302,52 +1305,48 @@ jobs:
           { echo "inputs<<EOF_INPUTS"; echo "$inputs"; echo "EOF_INPUTS"
             echo "pattern=${pattern# }"; echo "stable=${stable# }"; } >> "$GITHUB_OUTPUT"
 
-  # The build key and whether the latest published packages have it. Pinned jobs: none (see
-  # "Weekly packages" above), so no job skips on an unchanged key: its summary's "builds and
-  # publishes nothing" is for the pinned jobs of other repositories, not this one.
-  # contents: write is only the ceiling that GitHub requires of a caller of weekly_release.yml,
-  # whose publish job (not run here) asks for it; its check job runs with contents: read, the
-  # called workflow's own permissions. Not on pull requests (weekly-inputs is skipped there).
+  # The build key and whether the latest published packages have it (unchanged), also kept as the
+  # run's weekly-key artifact. Pinned jobs: none (see "Weekly packages" above), so no job reads
+  # unchanged: every weekly run builds. Read-only (the workflow's contents: read). Not on pull
+  # requests (weekly-inputs is skipped there).
   weekly-key:
     name: Weekly build key
     needs: weekly-inputs
-    permissions:
-      contents: write
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@242c0d6b6e29166df866e9816bc53448f127f445
     with:
-      action: check
-      script_ref: 5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
 
-  # The publication, on master only, of the weekly-* artifacts of the run (the packages, uploaded
+  # The publication, on master only, of the pkg-* artifacts of the run (the packages, uploaded
   # by the last steps of linux-rocky9, macos and windows-bundle, so only by an attempt of the job
   # that passed every step; a platform without one keeps its assets on natron_testing), with the
-  # key; then the retention (the defaults: 30 days, the 2 newest of each platform kept). The other
-  # jobs (Ubuntu, MSYS2, Natron tests) don't hold back any package. The only job that writes (see
-  # weekly-key). A job that got no runner is re-run with "gh run rerun --failed", which re-runs its
-  # dependents too (linux or windows re-runs macos) and this job: it publishes that platform, uploads
-  # the others' packages again, those of an earlier attempt included (the weekly-* artifacts are
-  # kept 7 days for that). Once a newer master run has published, don't re-run an older one: it
-  # would put its packages back under the stable names; dispatch a new run instead.
+  # key (so only once weekly-key has passed); then the retention (the defaults: 30 days, the 2
+  # newest of each platform kept). The other jobs (Ubuntu, MSYS2, Natron tests) don't hold back
+  # any package. The only job that writes. A job that got no runner is re-run with "gh run rerun
+  # --failed", which re-runs its dependents too (linux or windows re-runs macos) and this job: it
+  # publishes that platform, uploads the others' packages again, those of an earlier attempt
+  # included (the pkg-* artifacts are kept 7 days for that). Once a newer master run has
+  # published, don't re-run an older one: it would put its packages back under the stable names;
+  # dispatch a new run instead.
   weekly-publish:
     name: Publish the weekly packages
     needs: [weekly-inputs, weekly-key, linux-rocky9, macos, windows-bundle]
     if: >-
       !cancelled() && github.ref == 'refs/heads/master' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-      needs.weekly-inputs.result == 'success' &&
+      needs.weekly-inputs.result == 'success' && needs.weekly-key.result == 'success' &&
       (needs.linux-rocky9.result == 'success' || needs.macos.result == 'success' ||
        needs.windows-bundle.result == 'success')
     permissions:
       contents: write
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@242c0d6b6e29166df866e9816bc53448f127f445
     with:
-      action: publish
-      script_ref: 5d5b66cb7ea8bebe302f3f2a79a440b5cf2c8d35
+      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
-      key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
-      artifacts: weekly-*
+      key_inputs: ${{ needs.weekly-key.outputs.inputs }}
+      # the packages only (not weekly-*, which would match weekly_key.yml's weekly-key artifact)
+      artifacts: pkg-*
       stable: ${{ needs.weekly-inputs.outputs.stable }}
