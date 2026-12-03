@@ -85,8 +85,6 @@ SKIP = {
     'eu.gmic.ColorPresets': 'downloads CLUTs (clut: gmic_cluts.gmz)',
     'eu.gmic.SimulateFilm': 'downloads CLUTs (clut: gmic_cluts.gmz)',
     'eu.gmic.SaveNoisePrint': 'two passes on 2 input images, the first one saves a noise print file',
-    'eu.gmic.ReverseEngineerGradientMap': "export-only (G'MIC-Qt's Export button): fails on purpose with "
-                                          "'This filter does nothing on host!'",
 }
 # The renders of the plug-ins with layer inputs (#287): (case, the number of layer inputs connected
 # after Source, None for all of them, the hostDemo arguments). Source alone keeps the defaults
@@ -99,7 +97,7 @@ LAYER_CASES = (
     (TWO_INPUTS, 1, ['-s', 'Inputs=1']),
     (ALL_INPUTS, None, ['-s', 'Inputs=1']),
 )
-# Plug-ins that fail with their default parameters, checked with G'MIC 4.0.8 and the hot fixes of
+# Plug-ins that fail with their default parameters, checked with G'MIC 4.1.0 and the hot fixes of
 # gmic_hotfixes.gmic: in G'MIC itself (also with the gmic command line), in the plug-in
 # ("plug-in:"), or because of this test ("test:", e.g. every layer input is connected). Each entry
 # is (the error that the plug-in's log must contain, the reason[, the cases of LAYER_CASES where it
@@ -121,7 +119,7 @@ EXPECTED_FAIL = {
     # (#287) filters for two layers or more: with Source alone, they fail as in G'MIC-Qt until the user
     # picks All. Their Inputs defaults to Active (#289) if they declare no input mode (CLUT from After
     # Before Layers, Fourier Picture Watermark, Stylize), and Source alone is all they get anyway
-    # with "*" (Drawn Montage, Transfer Colors Multi and PCA)
+    # with "*" (Drawn Montage, Transfer Colors Multi)
     'eu.gmic.CLUTfromAfterBeforeLayers': ("At least two input layers are needed to run this filter",
                                           "filter: needs 2 layers", (SOURCE_ALONE,)),
     'eu.gmic.FourierPictureWatermark': ("Invalid selection [1] (not in range -1...0)",
@@ -130,8 +128,6 @@ EXPECTED_FAIL = {
                         "filter: its default mode needs 2 layers", (SOURCE_ALONE,)),
     'eu.gmic.DrawnMontage': ("A top layout layer is missing", "filter: needs a layout layer", (SOURCE_ALONE,)),
     'eu.gmic.TransferColorsMulti': ("At least two layers are required", "filter: needs 2 layers", (SOURCE_ALONE,)),
-    'eu.gmic.TransferColorsPCA': ("Invalid selection '[^-1]' (no image available)", "filter: needs 2 layers",
-                                  (SOURCE_ALONE,)),
     # filters for 1 or 2 layers, which fail with every layer input connected
     'eu.gmic.Softlight': ("softlight: Select 1-2 images",
                           "test: afre_softlight takes 1 or 2 images, and gets the 16 connected inputs", (ALL_INPUTS,)),
@@ -140,10 +136,12 @@ EXPECTED_FAIL = {
                                 (TWO_INPUTS, ALL_INPUTS)),
 }
 # Plug-ins whose output has NaN values with their default parameters, as seen with G'MIC 4.0.8 in
-# the full Linux run (--subset all): what is known. The counts are the same in every run (6 runs
-# checked), so they are not from a race; their cause in the filters is not found yet. Any other plug-in with NaN values fails. A listed plug-in that
-# renders without them fails with --subset all, so that the list never goes stale, and only gets
-# a warning in the pr subsets, which run on other platforms and FFT libraries.
+# the full Linux run (--subset all), and with 4.1.0 in one full macOS run so far (the same four;
+# MSPatchNR: 292 there): what is known. With 4.0.8, the counts were the same in every run (6 Linux
+# runs checked), so they are not from a race; their cause in the filters is not found yet. Any
+# other plug-in with NaN values fails. A listed plug-in that renders without them fails with
+# --subset all, so that the list never goes stale, and only gets a warning in the pr subsets,
+# which run on other platforms and FFT libraries.
 KNOWN_NAN = {
     'eu.gmic.MSPatchNR': '288 NaN values in G\'MIC\'s result, in every full Linux run',
     'eu.gmic.PosterizeRelief': '2 NaN values in G\'MIC\'s result, in every full Linux run',
@@ -171,7 +169,8 @@ PREDICTION_FAILED = "the run that measures the result's size failed"
 # (remove it). Warnings, not failures: the timeouts depend on the runner's speed.
 KNOWN_UNPREDICTED = {
     'eu.gmic.FloconSnowflakeLaser': 'timed out: a 1400x1400 generator, slower than the 10 s budget on a runner',
-    'eu.gmic.Iris': 'timed out: an 800x800 generator (2x internal upscale), slower than the 10 s budget on a runner',
+    'eu.gmic.Irisold': 'timed out: an 800x800 generator (2x internal upscale), slower than the 10 s budget on a '
+                       'runner (G\'MIC 4.0.8\'s Iris, renamed by 4.1.0)',
     'eu.gmic.NonscapeWoods': 'timed out: a 1920x1080 generator, about 3 minutes',
 }
 ERROR_LINE = re.compile(r'\*\*\* Error|\bOfxMessageError\b|\bError\b|\berror:')
