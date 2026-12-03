@@ -22,60 +22,22 @@ GMICSRC_SHA256_4.1.0 = bf53c795c872ed8d16fa74de680c42fa5b4311f6a1bf2e62ab16714e2
 POCKETFFTCOMMIT = 2b80f5e8f323e5c5f5aa8f4f579265d9c364728d
 POCKETFFT_SHA256 = c24d4e4ad1bc3a4b58fe658b90f3675588d5cb73787fb728e439fa1135c1fe5d
 # Local patches to pocketfft_hdronly.h, applied in order (openfx-misc copies them, as the CImg
-# patches):
-# - pocketfft-no-thread-local.sh: the thread pool passes each task's share of the work as
-#   parameters (upstream's https://github.com/mreineck/pocketfft/pull/3) instead of setting two
-#   thread_local variables, which macOS never unloads (https://github.com/NatronGitHub/openfx/issues/385,
-#   #265)
-POCKETFFT_PATCHES = patches/pocketfft-no-thread-local.sh
+# patches): none since 2b80f5e8, whose thread pool has no thread_local variables (macOS never
+# unloaded GMIC.ofx with them: https://github.com/mreineck/pocketfft/pull/3,
+# https://github.com/NatronGitHub/openfx/issues/385, #265)
+POCKETFFT_PATCHES =
 
 # Local patches to CImg.h, extracted from the G'MIC sources (re-extracted when a patch changes):
 # - cimg-omp-rand.sh: the random numbers of rand, noise and the math parser in OpenMP loops do not
 #   depend on thread scheduling, so that most seeded filters give the same result at each render
 #   (https://github.com/NatronGitHub/openfx-gmic/issues/44)
-# - cimg-vvar2.sh: the math parser's vvar() with two arguments no longer calls a NULL function
-#   pointer (crash) (https://github.com/GreycLab/CImg/issues/501)
-# - cimg-vargkth2.sh: the math parser's vargkth() with two arguments gives 0, the index that it
-#   gives with more arguments and in CImg 4.0.7 (except for NaN input, see the script), instead of 1
-#   (https://github.com/GreycLab/CImg/issues/501)
-# - cimg-log1p-peephole.sh: the math parser's log(1 + x) -> log1p(x) optimization no longer
-#   rewrites the code that computed a variable, e.g. 'y=1+x;log(y);y' and 'log(y=x+1);y' gave
-#   log(1 + x)
-#   (https://github.com/GreycLab/CImg/issues/502)
-# - cimg-abs-peephole.sh: the same for the abs(maxabs()) -> absmaxabs() optimization, e.g.
-#   'm=maxabs(a,b,c);abs(a)' gave abs(maxabs(a,b,c)) (https://github.com/GreycLab/CImg/issues/502)
-# - cimg-fusion-guards.sh: the math parser's fusions of '+', '-', '*' and '/' only rewrite a
-#   temporary, e.g. 'z=1+(y=x*2);y' gave nan (https://github.com/GreycLab/CImg/issues/502,
-#   https://github.com/GreycLab/CImg/issues/508, #232)
-# - cimg-vector-assign.sh: the same for the vector assignments 'V = expr' and '(V) = expr', e.g.
-#   'A=[3,1,2];B=sort(A);(A)=B;size(B)' gave 0 (https://github.com/GreycLab/CImg/issues/505 for
-#   'V = expr', https://github.com/GreycLab/CImg/issues/511 for '(V) = expr', #245)
-# - cimg-same-reuse.sh: same() no longer writes its result into a live temporary, e.g.
-#   'a=1;sin(a)+same(vector36(a),vector36(a))' gave 2 (https://github.com/GreycLab/CImg/issues/512,
-#   #246)
-# - cimg-fftw-no-cleanup-at-unload.sh (FFT=fftw3): no fftw_cleanup_threads() in the destructor of
-#   CImg's static FFTW3_static, run by the host's dlclose(): FFTW's worker threads were still
-#   exiting when the plug-in was unmapped (crash after the render, e.g. ABN Filigrees on Linux)
-#   (https://github.com/GreycLab/CImg/issues/500)
-# - cimg-msvc-snprintf.sh (MSVC): cimg_snprintf() always ends its output with a '\0' (it called
-#   the CRT's _vsnprintf, which doesn't when it truncates): G'MIC's 'input' left image titles
-#   unterminated, read past their end (crash, e.g. Montage Pappus Chain on Windows ARM64) (#111,
-#   https://github.com/GreycLab/CImg/issues/507)
-# - cimg-run-realloc.sh: a fill or eval of an image fails with an error ("Running pipeline has
-#   re-allocated the image list.") when a run() in its expression inserts enough images to
-#   re-allocate the image list, instead of writing into the freed image (its writes were lost, e.g.
-#   the tiles of 'arrange' (Montage) of 13 or 14 images) (#243,
-#   https://github.com/GreycLab/gmic/issues/231). Two parts: the check in mp_run(), G'MIC develop's
-#   (GreycLab/gmic 6938fc8, GreycLab/CImg e3e326b; does nothing on develop: drop it at the next
-#   G'MIC bump), and _fill() no longer reads the freed image after that error ('fill' dropped the
-#   error on macOS): develop needs it too, keep it until upstream fixes it
-# G'MIC 4.0.8 has the fixes of the other patches that 4.0.7 needed (see CHANGELOG.md), and CImg's
-# pocketfft support (cimg_use_pocketfft, https://github.com/GreycLab/CImg/pull/497).
-CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-vvar2.sh patches/cimg-vargkth2.sh patches/cimg-log1p-peephole.sh patches/cimg-abs-peephole.sh patches/cimg-fusion-guards.sh patches/cimg-vector-assign.sh patches/cimg-same-reuse.sh patches/cimg-fftw-no-cleanup-at-unload.sh patches/cimg-msvc-snprintf.sh patches/cimg-run-realloc.sh
+# - cimg-run-realloc.sh: a fill whose run() inserts enough images to re-allocate the image list
+#   fails with G'MIC's error ("Running pipeline has re-allocated the image list.") instead of
+#   reading the freed image after it ('fill' dropped the error on macOS: its writes were lost)
+#   (#243, https://github.com/GreycLab/gmic/issues/231; G'MIC 4.1.0 has the error, not this part)
+# G'MIC 4.1.0 has the fixes of the other patches that 4.0.8 needed (#329).
+CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-run-realloc.sh
 
-# The same for gmic.cpp, applied after CIMG_PATCHES:
-# - gmic-win-thread-stack.sh: an 8 MiB stack for the threads of G'MIC's 'parallel' command on
-#   Windows (https://github.com/GreycLab/gmic/issues/226)
-# - gmic-argx-overflow.sh: 'displacement' and 'serialize' no longer strcpy() into argx's 1-byte
-#   sentinel (a stack-buffer overflow)
-GMIC_PATCHES = patches/gmic-win-thread-stack.sh patches/gmic-argx-overflow.sh
+# The same for gmic.cpp, applied after CIMG_PATCHES: none (G'MIC 4.1.0 has the fixes of those
+# that 4.0.8 needed)
+GMIC_PATCHES =

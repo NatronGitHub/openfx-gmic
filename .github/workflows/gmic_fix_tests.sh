@@ -53,41 +53,14 @@ check() {
 }
 
 # the math parser (CImg patches)
-# https://github.com/GreycLab/CImg/issues/502 and its follow-up
-# https://github.com/GreycLab/CImg/issues/508: patches/cimg-fusion-guards.sh
-check 232 "fusion of '+' with an assignment on the right" "0,2,4,6" 4,1,1,1,"z=1+(y=x*2);y" e '{^}'
-check 232 "fusion of '*' with an assignment on the right" "0,0.5,1,1.5" 4,1,1,1,"z=5*(y=x/2);y" e '{^}'
-check 232 "fusion of '-' with an assignment on the right" "0,2,4,6" 4,1,1,1,"z=5-(y=x*2);y" e '{^}'
-check 232 "fusion of '+' with an assignment on the left" "0,2,4,6" 4,1,1,1,"y=0;(y=x*2)+1;y" e '{^}'
-check 232 "fusion of '/' with an assignment on the left" "0,0.5,1,1.5" 4,1,1,1,"z=(q=x/2)/3;q" e '{^}'
-check 232 "fusions of temporaries still give the same values" "1,3,5,7" 4,1,1,1,"1+(x*2)" e '{^}'
-# https://github.com/GreycLab/CImg/issues/511 ('(V) = expr') and
-# https://github.com/GreycLab/CImg/issues/505 ('V = expr'): patches/cimg-vector-assign.sh
-check 245 "'(V) = expr' keeps the source vector" "3" e '{A=[3,1,2];B=sort(A);(A)=B;size(B)}'
-check 245 "'(V) = f(V)' with f() reading V" "2,1,4,3" e '{A=[1,2,3,4];B=[0,1,1,0];(A)=mul(A,B,2);A}'
-check 245 "'V = expr' keeps the source vector" "3" e '{A=[3,1,2];B=sort(A);A=B;size(B)}'
-check 245 "'V = f(V)' with f() reading V" "2,1,4,3" e '{A=[1,2,3,4];B=[0,1,1,0];A=mul(A,B,2);A}'
-check 245 "'X = sort(X)' still sorts in place" "1,2,3" e '{A=[3,1,2];A=sort(A);A}'
-# https://github.com/GreycLab/CImg/issues/512: patches/cimg-same-reuse.sh
-check 246 "same() doesn't overwrite a live temporary" "1.8414709848078965" e '{a=1;sin(a)+same(vector36(a),vector36(a))}'
-# a run() that re-allocates the image list of a fill/eval of an image: an error, not a write into
-# the freed image (with the bug, the writes were lost: 7).
+# a fill whose run() re-allocates the image list: G'MIC's error (with the bug, 'fill' read the
+# freed image after it, and dropped the error on macOS: its writes were lost).
 # https://github.com/GreycLab/gmic/issues/231: patches/cimg-run-realloc.sh
-check 243 "eval[0] whose run() re-allocates the image list fails" "~re-allocated the image list" \
-  100,100,1,1,7 local eval[0] "run('1x20');i(0,0)=3" e "no_error:{0,i(0,0)}" onfail e '${}' "done"
 check 243 "fill whose run() re-allocates the image list fails" "~re-allocated the image list" \
   100,100,1,1,7 local f[0] ">x==5&&y==5?(run('1x20');i(0,0)=3);i" e "no_error:{0,i(0,0)}" onfail e '${}' "done"
 check 243 "fill of a value-sequence-like formula whose run() re-allocates the image list fails" \
   "~re-allocated the image list" \
   100,100,1,1,7 local f[0] "1;run('1x20');3" e "no_error:{0,i(0,0)}" onfail e '${}' "done"
-# the stdlib's arrange (Montage): its eval[...] runs run() for each tile, which re-allocates the
-# list of 14 images (with the bug, the montage lost tiles)
-check 243 "arrange of 14 images (the Montage filter) fails" "~re-allocated the image list" \
-  repeat 14 "{" 8,8,1,3,'$>+1' "}" local arrange AH,0.5,0 e "no_error" onfail e '${}' "done"
-check 243 "eval[0] whose run() doesn't change the image list still writes" "3" \
-  100,100,1,1,7 eval[0] "run('a=1');i(0,0)=3" e '{0,i(0,0)}'
-check 243 "eval without a selection may still re-allocate the image list" "41" \
-  100,100 eval "for(k=0,k<40,++k,run('1x1'))" e '$!'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # a constant hue of 90 degrees: more green than red (with the bug, a hue under 1 degree: red).
