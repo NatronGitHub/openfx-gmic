@@ -314,34 +314,48 @@ if(OFX_LICENSE STREQUAL "GPL")
 endif()
 
 # Local patches to the extracted G'MIC sources, read from gmic_sources.txt (see patches/), applied
-# in its order: CIMG_PATCHES on CImg.h, GMIC_PATCHES on gmic.cpp. Each runs as
-# "sh patches/<script> <file>" on the fresh copy, and fails if the source doesn't contain the
-# expected code (e.g. after a GMICVER bump). The patches need a POSIX sh (Linux, macOS, MSYS2; with
-# MSVC, e.g. Git for Windows' sh.exe in the PATH, or -DGMIC_PATCH_SH=<path>).
+# in its order: CIMG_PATCHES on CImg.h, GMIC_PATCHES on gmic.cpp, or on gmic.h for an item
+# "patches/<script>:gmic.h". Each runs as "sh patches/<script> <file>" on the fresh copy, and fails
+# if the source doesn't contain the expected code (e.g. after a GMICVER bump). The patches need a
+# POSIX sh (Linux, macOS, MSYS2; with MSVC, e.g. Git for Windows' sh.exe in the PATH, or
+# -DGMIC_PATCH_SH=<path>).
 # A list may be empty (e.g. after a bump that makes all its patches unnecessary), but must be there.
 #
-# gmic_patch_scripts(<list> <out>): the scripts of the patch list <list> of gmic_sources.txt, in
-# <out>; each must be an existing patches/<name>.sh, and is a configure dependency.
-function(gmic_patch_scripts _list _out)
+# gmic_patch_scripts(<list> <file> <out>): the items of the patch list <list> of gmic_sources.txt,
+# in <out>, as "<script>:<file>": the script, an existing patches/<name>.sh and a configure
+# dependency, and the file it patches, <file> unless the item names gmic.h ("<script>:gmic.h",
+# GMIC_PATCHES only).
+function(gmic_patch_scripts _list _file _out)
   gmic_sources_var(${_list} _value REQUIRED)
-  separate_arguments(_scripts UNIX_COMMAND "${_value}")
-  foreach(_script IN LISTS _scripts)
+  separate_arguments(_items UNIX_COMMAND "${_value}")
+  set(_result "")
+  foreach(_item IN LISTS _items)
+    set(_target "${_file}")
+    set(_script "${_item}")
+    if(_list STREQUAL "GMIC_PATCHES" AND _item MATCHES "^(.*):gmic\\.h$")
+      set(_script "${CMAKE_MATCH_1}")
+      set(_target gmic.h)
+    endif()
     if(NOT _script MATCHES "^patches/[A-Za-z0-9_.-]+\\.sh$" OR NOT EXISTS "${PROJECT_SOURCE_DIR}/${_script}")
-      message(FATAL_ERROR "${GMIC_SOURCES_FILE}: ${_list} lists '${_script}', not an existing patches/<name>.sh")
+      message(FATAL_ERROR "${GMIC_SOURCES_FILE}: ${_list} lists '${_item}', not an existing patches/<name>.sh")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/${_script}")
+    list(APPEND _result "${_script}:${_target}")
   endforeach()
-  set(${_out} "${_scripts}" PARENT_SCOPE)
+  set(${_out} "${_result}" PARENT_SCOPE)
 endfunction()
-# gmic_apply_patches(<scripts> <file> <dir> <context>): runs <scripts> (from gmic_patch_scripts) on
-# <dir>/<file>, in order, each as "sh <script> <file>" in <dir>; a failure names <context>.
-function(gmic_apply_patches _scripts _file _dir _context)
-  if(_scripts AND NOT GMIC_PATCH_SH)
-    list(GET _scripts 0 _first)
-    message(FATAL_ERROR "sh not found: it is needed to apply ${_first} to ${_file}: put a POSIX sh in the "
+# gmic_apply_patches(<items> <dir> <context>): runs the "<script>:<file>" <items> (from
+# gmic_patch_scripts) in order, each as "sh <script> <file>" in <dir>; a failure names <context>.
+function(gmic_apply_patches _items _dir _context)
+  if(_items AND NOT GMIC_PATCH_SH)
+    list(GET _items 0 _first)
+    string(REGEX REPLACE ":[^:]*$" "" _first "${_first}")
+    message(FATAL_ERROR "sh not found: it is needed to apply ${_first}: put a POSIX sh in the "
       "PATH, or configure with -DGMIC_PATCH_SH=<path to sh>")
   endif()
-  foreach(_script IN LISTS _scripts)
+  foreach(_item IN LISTS _items)
+    string(REGEX REPLACE ":[^:]*$" "" _script "${_item}")
+    string(REGEX REPLACE "^.*:" "" _file "${_item}")
     execute_process(COMMAND "${GMIC_PATCH_SH}" "${PROJECT_SOURCE_DIR}/${_script}" "${_file}"
       WORKING_DIRECTORY "${_dir}" RESULT_VARIABLE _r)
     if(NOT _r EQUAL 0)
@@ -356,10 +370,11 @@ foreach(_entry IN LISTS _gmic_patch_lists)
   string(REPLACE ":" ";" _entry "${_entry}")
   list(GET _entry 0 _list)
   list(GET _entry 1 _file)
-  gmic_patch_scripts(${_list} _scripts_${_list})
-  foreach(_script IN LISTS _scripts_${_list})
+  gmic_patch_scripts(${_list} ${_file} _scripts_${_list})
+  foreach(_item IN LISTS _scripts_${_list})
+    string(REGEX REPLACE ":[^:]*$" "" _script "${_item}")
     file(SHA256 "${PROJECT_SOURCE_DIR}/${_script}" _sum)
-    string(APPEND _gmic_patch_key " ${_script}:${_file}:${_sum}")
+    string(APPEND _gmic_patch_key " ${_item}:${_sum}")
   endforeach()
 endforeach()
 
@@ -393,10 +408,8 @@ if(NOT _old_key STREQUAL _gmic_patch_key)
     endif()
   endforeach()
   foreach(_entry IN LISTS _gmic_patch_lists)
-    string(REPLACE ":" ";" _entry "${_entry}")
-    list(GET _entry 0 _list)
-    list(GET _entry 1 _file)
-    gmic_apply_patches("${_scripts_${_list}}" ${_file} "${_gmic_extracted}" "of G'MIC ${GMICVER}")
+    string(REGEX REPLACE ":.*$" "" _list "${_entry}")
+    gmic_apply_patches("${_scripts_${_list}}" "${_gmic_extracted}" "of G'MIC ${GMICVER}")
   endforeach()
   foreach(_f IN LISTS _gmic_extract)
     configure_file("${_gmic_extracted}/${_f}" "${GMIC_SRC_DIR}/${_f}" COPYONLY)
@@ -466,9 +479,8 @@ if(GMIC_FFT STREQUAL "pocketfft")
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
   file(MAKE_DIRECTORY "${_pocketfft_patch_dir}")
   configure_file("${_pocketfft_src}" "${_pocketfft_patch_dir}/pocketfft_hdronly.h" COPYONLY)
-  gmic_patch_scripts(POCKETFFT_PATCHES _pocketfft_scripts)
-  gmic_apply_patches("${_pocketfft_scripts}" pocketfft_hdronly.h "${_pocketfft_patch_dir}"
-    "(POCKETFFTCOMMIT ${_pocketfft_commit})")
+  gmic_patch_scripts(POCKETFFT_PATCHES pocketfft_hdronly.h _pocketfft_scripts)
+  gmic_apply_patches("${_pocketfft_scripts}" "${_pocketfft_patch_dir}" "(POCKETFFTCOMMIT ${_pocketfft_commit})")
   configure_file("${_pocketfft_patch_dir}/pocketfft_hdronly.h" "${_pocketfft}" COPYONLY)
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
   file(READ "${_pocketfft}" _text)
