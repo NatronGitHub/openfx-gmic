@@ -457,8 +457,9 @@ jobs:
           name: pkg-linux
           path: weekly
           overwrite: true # (a re-run of the job uploads it again)
-          # (long enough for re-runs of the jobs that got no runner, which re-run weekly-publish)
-          retention-days: 7
+          # (the guide's minimum, and long enough for re-runs of the jobs that got no runner, which
+          # re-run weekly-publish)
+          retention-days: 14
           compression-level: 0
 
   macos:
@@ -602,7 +603,7 @@ jobs:
           name: pkg-macos
           path: weekly
           overwrite: true
-          retention-days: 7 # (see pkg-linux)
+          retention-days: 14 # (see pkg-linux)
           compression-level: 0
 
   # Windows x64 with MSVC (Visual Studio's cl.exe, Ninja, from Git for Windows' bash, whose sh and awk
@@ -741,10 +742,10 @@ jobs:
         with:
           name: openfx-gmic-windows-x64-msvc
           path: install/OFX/Plugins
-          # 7 days weekly and on demand, for windows-bundle, which merges it with the Arm bundle
-          # (also when windows-arm is re-run days later, after it got no runner); 14 days for
-          # pre-release tags, which build no Arm bundle (this one is then the Windows download)
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 14 || 7 }}
+          # for windows-bundle, which merges it with the Arm bundle (also when windows-arm is re-run
+          # days later, after it got no runner); for pre-release tags, which build no Arm bundle,
+          # this one is the Windows download
+          retention-days: 14
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
@@ -753,7 +754,7 @@ jobs:
           name: tests-windows-x64-msvc
           path: ${{ runner.temp }}/tests.txt
           overwrite: true
-          retention-days: 7 # (see pkg-linux)
+          retention-days: 14 # (see pkg-linux)
 
   # Weekly and on demand only: MSYS2 UCRT64 (MinGW-w64 GCC, libgomp, pkg-config, CMake), the other
   # way to build on Windows. Built, described and rendered (pr subset); bundle_libs.sh then makes
@@ -948,14 +949,14 @@ jobs:
             render-*
             ${{ runner.temp }}/dumps
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true' || github.event_name == 'schedule'
         uses: actions/upload-artifact@v4
         with:
           name: openfx-gmic-windows-arm64-msvc
           path: bundle-arm
-          retention-days: 7 # (see openfx-gmic-windows-x64-msvc)
+          retention-days: 14 # (see openfx-gmic-windows-x64-msvc)
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
@@ -964,7 +965,7 @@ jobs:
           name: tests-windows-arm-msvc
           path: ${{ runner.temp }}/tests.txt
           overwrite: true
-          retention-days: 7 # (see pkg-linux)
+          retention-days: 14 # (see pkg-linux)
 
   # Weekly and on demand: one Windows bundle for x64, Arm64EC and ARM64 hosts (Contents/Win64,
   # Win-arm64ec with the Arm64X GMIC.ofx, Win-arm64), merged from the two Windows MSVC bundles,
@@ -1030,7 +1031,7 @@ jobs:
           name: pkg-windows
           path: weekly
           overwrite: true
-          retention-days: 7 # (see pkg-linux)
+          retention-days: 14 # (see pkg-linux)
           compression-level: 0
 
   # G'MIC develop (#226), on demand only (gmic: develop, with gmic-ref, cimg-ref, community-ref):
@@ -1327,7 +1328,7 @@ jobs:
   # any package. The only job that writes. A job that got no runner is re-run with "gh run rerun
   # --failed", which re-runs its dependents too (linux or windows re-runs macos) and this job: it
   # publishes that platform, uploads the others' packages again, those of an earlier attempt
-  # included (the pkg-* artifacts are kept 7 days for that). Once a newer master run has
+  # included (the pkg-* artifacts are kept 14 days for that). Once a newer master run has
   # published, don't re-run an older one: it would put its packages back under the stable names;
   # dispatch a new run instead.
   weekly-publish:
