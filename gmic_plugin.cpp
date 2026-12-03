@@ -1225,23 +1225,25 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 				t = ParamType::Select;
 				// "color" and "point": see above
 			} else if (paramType == "value") {
+				// (its own flags: a status's value is not unescaped, see setStatusValues)
 				h = true;
 				t = ParamType::Text;
+				flags = kParamFlagsTextValue;
 			} else if (paramType == "file") {
 				t = ParamType::Text;
-				flags = 2;
+				flags = kParamFlagsTextFile;
 			} else if (paramType == "fileout") {
 				// (a file that the filter writes: see ScratchFolders, issue #314)
 				t = ParamType::Text;
-				flags = 6;
+				flags = kParamFlagsTextFileOut;
 			} else if (paramType == "filein") {
 				t = ParamType::Text;
-				flags = 5;
+				flags = kParamFlagsTextFileIn;
 			} else if (paramType == "float") {
 				t = ParamType::Float;
 			} else if (paramType == "folder") {
 				t = ParamType::Text;
-				flags = 3;
+				flags = kParamFlagsTextFolder;
 			} else if (paramType == "int") {
 				t = ParamType::Int;
 			} else if (paramType == "note" || paramType == "link") {
@@ -1249,10 +1251,11 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 				string note = strRemoveXmlTags(strTrim(text, " \t\r\n'\""));
 				strReplace(note, "\\n", "\n");
 				effectData.notes += note + '\n';
-				flags = 4;
+				flags = kParamFlagsTextLabel;
 			} else if (paramType == "text") {
 				t = ParamType::Text;
-				flags = (maxValue == "1") ? 1 : 0; // text(1,...): multi-line (the parser stores the flag in maxValue)
+				// text(1,...): multi-line (the parser stores the flag in maxValue)
+				flags = (maxValue == "1") ? kParamFlagsTextMultiLine : kParamFlagsTextSingleLine;
 			} else if (paramType == "separator") {
 				t = ParamType::Separator;
 			} else if (paramType == "input") {
@@ -1510,7 +1513,7 @@ static bool isGmicArgument(const GlobalData* globalDataP, int i)
 	case ParamType::Bool:
 		return globalDataP->param[i].flags != kParamFlagsPointEnabled;
 	case ParamType::Text:
-		return globalDataP->param[i].flags != 4; // note or link
+		return globalDataP->param[i].flags != kParamFlagsTextLabel;
 	default:
 		return false;
 	}
@@ -1542,11 +1545,12 @@ static vector<string> statusFields(const string& value)
 	return fields;
 }
 
-// The G'MIC argument of text, file, folder and value() parameter i (flags: see pluginSetup), quoted
+// The G'MIC argument of text, file, folder and value() parameter i (its kParamFlagsText* flags), quoted
 static string quotedArgument(const GlobalData* globalDataP, int i, string s)
 {
 	const int f = globalDataP->param[i].flags;
-	if (f == 2 || f == 3 || f == 5 || f == 6) {
+	if (f == kParamFlagsTextFile || f == kParamFlagsTextFolder || f == kParamFlagsTextFileIn ||
+		f == kParamFlagsTextFileOut) {
 		// file or folder: G'MIC un-escapes \ and \" inside "...", so escape backslashes
 		// (Windows paths, which G'MIC-Qt gets with '/' from Qt) then double quotes
 		strReplace(s, "\\", "\\\\");
@@ -1599,18 +1603,29 @@ static bool isRemovablePoint(const GlobalData* globalDataP, int i)
 		globalDataP->param[i + 1].paramType == ParamType::Bool && globalDataP->param[i + 1].flags == kParamFlagsPointEnabled;
 }
 
+// Is parameter i a text() (the flags that pluginSetup gives it: single-line or multi-line)?
+static bool isTextParam(const GlobalData* globalDataP, int i)
+{
+	const Parameter& par = globalDataP->param[i];
+	return par.paramType == ParamType::Text &&
+		(par.flags == kParamFlagsTextSingleLine || par.flags == kParamFlagsTextMultiLine);
+}
+
 // Sets the values of sequenceData that the status of a run of the filter's preview command
 // gives, as G'MIC-Qt's FilterParametersWidget::setValues() (only if there is one value per
 // argument, else nothing changes) and each parameter's setValue() (FilterParameters/*Parameter.cpp)
 // apply them: an empty value ("{}", or "{}_1" with a visibility) leaves the parameter as it is,
 // whatever its type (issue #231); the values of a fave (fromStatus false, issue #185) are a
 // status's, but for an empty value, which they give each parameter as G'MIC-Qt's setValue() does
-// (an empty text, a bool off; the others can't read it, and keep their value); a
-// value that it can't read leaves the parameter's own; an int or
-// float is clamped to the parameter's range, as by G'MIC-Qt's spin box; a choice outside its
-// options, or a color that is not 3 or 4 values, is ignored; a bool is on for "1" only; a button
-// is left as it is. Visibilities are not applied. False if the status doesn't apply (an empty
-// status, or another number of values).
+// (an empty text, a bool off; the others can't read it, and keep their value); a value that it
+// can't read leaves the parameter's own; a text() decodes the escape sequences of a status's
+// value (\n, \t, \\, \"..., textUnescaped), as of its default (issue #254, G'MIC-Qt's
+// TextParameter::setValueFromGmicStatus()), but not of a fave's, and a file(), folder() or
+// value() takes it as it is (G'MIC-Qt's setValue()); an int or float is clamped to the
+// parameter's range, as by G'MIC-Qt's spin box; a choice outside its options, or a color that is
+// not 3 or 4 values, is ignored; a bool is on for "1" only; a button is left as it is.
+// Visibilities are not applied. False if the status doesn't apply (an empty status, or another
+// number of values).
 static bool setStatusValues(const std::vector<std::string>& status, const GlobalData* globalDataP, SequenceData* sequenceDataP,
 	std::map<int, double>* exact = nullptr, bool fromStatus = true)
 {
@@ -1658,7 +1673,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			}
 			break;
 		case ParamType::Text:
-			sequenceDataP->textValue[i] = value;
+			sequenceDataP->textValue[i] = (fromStatus && isTextParam(globalDataP, i)) ? textUnescaped(value) : value;
 			break;
 		case ParamType::Color: {
 			const vector<string> c = statusFields(value);
@@ -1699,13 +1714,13 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 // Is parameter i a folder() (the flags that pluginSetup gives it)?
 static bool isFolderParam(const GlobalData* globalDataP, int i)
 {
-	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == 3;
+	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == kParamFlagsTextFolder;
 }
 
 // Is parameter i a fileout(), a file that the filter writes (the flags that pluginSetup gives it)?
 static bool isFileOutParam(const GlobalData* globalDataP, int i)
 {
-	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == 6;
+	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == kParamFlagsTextFileOut;
 }
 
 // The plug-in's own runs of a filter don't write into the user's folders (issue #291, maintainer's

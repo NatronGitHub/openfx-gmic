@@ -192,9 +192,8 @@ static string textUnquoted(const string& s)
 	return t;
 }
 
-// G'MIC-Qt's unescaped(), i.e. cimg::strunescape: \n \t \\ \" etc., octal \ooo, hex \xHH,
-// \uHHHH and \UHHHHHHHH (as UTF-8); any other "\c" gives "c"
-static string textUnescaped(const string& s)
+// (see gmic_parser.h)
+string textUnescaped(const string& s)
 {
 	string d;
 	for (size_t i = 0; i < s.size(); ) {
@@ -202,7 +201,12 @@ static string textUnescaped(const string& s)
 			d += s[i++];
 			continue;
 		}
-		if (++i >= s.size()) break;
+		// (a backslash that ends the text stays, as in G'MIC-Qt: cimg::strunescape leaves it when
+		// nothing before it was decoded; else its in-place decoding leaves a stale byte there)
+		if (++i >= s.size()) {
+			d += '\\';
+			break;
+		}
 		const char c = s[i];
 		const char* const esc = "abefnrtv\\'\"?";
 		const char* const val = "\a\b\x1b\f\n\r\t\v\\'\"?";
@@ -239,6 +243,10 @@ static string textUnescaped(const string& s)
 			d += s[i++];
 		}
 	}
+	// a decoded NUL (\0, \x00, \u0000...) ends the text, as in G'MIC-Qt (QString::fromUtf8() of
+	// the decoded C string)
+	const size_t nul = d.find('\0');
+	if (nul != string::npos) d.resize(nul);
 	return d;
 }
 

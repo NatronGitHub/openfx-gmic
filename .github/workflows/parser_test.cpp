@@ -2,9 +2,10 @@
 // (previewFirst, the hidden filters), on cases that the G'MIC stdlib doesn't have, so that a
 // change to these rules can't go unnoticed; and the value() placeholder rule in a locale with a
 // decimal comma (fr_FR or de_DE, "skipped" if the system has none); the name, command and
-// preview command of a filter as G'MIC-Qt reads them, and the reader of G'MIC-Qt's faves file
-// (gmic_faves.cpp, #185). Exits 1 if a case fails. Built and run by ci.yml with gmic_parser.cpp,
-// gmic_faves.cpp, gmic_string.cpp and gmic_log.cpp (see there).
+// preview command of a filter as G'MIC-Qt reads them, the reader of G'MIC-Qt's faves file
+// (gmic_faves.cpp, #185), and the unescaping of texts (textUnescaped, #254). Exits 1 if a case
+// fails. Built and run by ci.yml with gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and
+// gmic_log.cpp (see there).
 #include <clocale>
 #include <cstdio>
 #include <string>
@@ -183,6 +184,23 @@ std::string faves(const std::string& json)
 	return r;
 }
 
+// s with its bytes that are not printable ASCII as \xHH (the test's output stays ASCII)
+std::string visible(const std::string& s)
+{
+	std::string r;
+	for (const char c : s) {
+		const unsigned char u = (unsigned char)c;
+		if (u >= 0x20 && u < 0x7f) {
+			r += c;
+		} else {
+			char hex[5];
+			std::snprintf(hex, sizeof(hex), "\\x%02x", u);
+			r += hex;
+		}
+	}
+	return r;
+}
+
 const gmic_ofx::EffectData* find(const std::vector<gmic_ofx::Filter>& filters, const std::string& id)
 {
 	for (const gmic_ofx::Filter& f : filters) {
@@ -286,6 +304,25 @@ int main()
 		const bool ok = got == c.expected;
 		if (!ok) ++failed;
 		std::printf("%s faves, %s: %s (expected %s)\n", ok ? "ok" : "FAIL", c.what, got.c_str(), c.expected);
+	}
+	// G'MIC-Qt's unescaped() (cimg::strunescape), which text() defaults and the text() values of a
+	// status get (#254)
+	const struct { const char* text; const char* expected; } unescapeCases[] = {
+		{ R"(a\nb\tc\\d\"e)", "a\nb\tc\\d\"e" },
+		{ R"(\251 \x41 \u00e9 \U0001F600)", "\xa9 A \xc3\xa9 \xf0\x9f\x98\x80" },
+		{ R"(\q \u12)", "q u12" },
+		// a '\' at the end stays (#254)
+		{ R"(C:\)", "C:\\" },
+		// a decoded NUL ends the text
+		{ R"(a\0b)", "a" },
+		{ R"(a\x00b\u0000c)", "a" },
+	};
+	for (const auto& c : unescapeCases) {
+		const std::string got = gmic_ofx::textUnescaped(c.text);
+		const bool ok = got == c.expected;
+		if (!ok) ++failed;
+		std::printf("%s textUnescaped(%s): %s (expected %s)\n", ok ? "ok" : "FAIL", c.text, visible(got).c_str(),
+			visible(c.expected).c_str());
 	}
 	// the declared input modes: the id, then multiLayer, activeAndBelow and declaredAll
 	const std::vector<gmic_ofx::Filter> modeFilters = gmic_ofx::gmic_parse_multi(kInputModes);
