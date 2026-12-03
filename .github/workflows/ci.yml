@@ -675,6 +675,25 @@ jobs:
           python .github/workflows/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+      # hostDemo.exe reserves an 8 MiB stack (openfx's ofx_host_stack(),
+      # https://github.com/NatronGitHub/openfx/pull/475), which the threads that G'MIC's
+      # 'parallel' command creates with CreateThread(0,0,...) inherit: the Windows renders no longer
+      # show whether patches/gmic-win-thread-stack.sh and the plug-in's own 8 MiB render thread
+      # (gmic_plugin.cpp) still work. A copy of hostDemo.exe with MSVC's default 1 MiB reserve, as
+      # most hosts have, renders the filters that overflowed it before those fixes (#108)
+      - name: Render plug-ins in a host with a 1 MiB stack
+        run: |
+          mkdir -p host-1mib
+          cp "$(cat build/hostDemo-path.txt)" host-1mib/hostDemo.exe
+          MSYS2_ARG_CONV_EXCL='*' dumpbin -nologo -headers "$(cygpath -w host-1mib/hostDemo.exe)" | grep 'stack reserve'
+          MSYS2_ARG_CONV_EXCL='*' editbin -nologo -STACK:1048576 "$(cygpath -w host-1mib/hostDemo.exe)"
+          MSYS2_ARG_CONV_EXCL='*' dumpbin -nologo -headers "$(cygpath -w host-1mib/hostDemo.exe)" > host-1mib/headers.txt
+          grep -E '^ +100000 size of stack reserve' host-1mib/headers.txt ||
+            { grep 'stack reserve' host-1mib/headers.txt; echo "FAIL: the copy of hostDemo.exe doesn't reserve 1 MiB"; exit 1; }
+          python .github/workflows/render_plugins.py --host host-1mib/hostDemo.exe \
+            --plugins install/OFX/Plugins --list plugins.txt --work render-1mib \
+            --only eu.gmic.VintageStyle,eu.gmic.PaperCuts,eu.gmic.MorphologyPainting,eu.gmic.3DConversion \
+            2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # Windows' own curl.exe (System32), which the plug-in runs: its version and features, and the
       # command line of CImg's cimg::load_network() (with and without --compressed: a curl.exe
       # without libz refuses it, and CImg then falls back to PowerShell), on gmic.eu's gmic_grain.gmz
