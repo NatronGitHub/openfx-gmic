@@ -1,7 +1,7 @@
 # openfx-gmic #176/#223: a point dragged with its handle and dropped exactly on its default stays there.
 # A point reset to its default (in the parameters) goes to its G'MIC default within Source, as
 # Transform's center does; a drag must not be taken for such a reset.
-# Poincaré Disk's Shift (non-burst, default 50 %, 50 %: (480, 270) in the 960x540 project) gets a
+# Poincaré Disk's Shift (default 50 %, 50 %: (480, 270) in the 960x540 project) gets a
 # Source twice as large (G'MIC Upscale [Scale2x]): connecting it moves Shift to Source's centre, read
 # from Source's region of definition ((960, 540): it grows upwards from the bottom edge, #238, #250).
 # Shift is then dragged back exactly onto (480, 270) and must stay there. The phases' times are

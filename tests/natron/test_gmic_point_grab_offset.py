@@ -1,7 +1,7 @@
 # openfx-gmic #282 (SupportExt 1e41f1f, #275): a point handle keeps the offset from where it was
 # grabbed. A press off the handle's centre followed by a drag moves the point by the drag, without a
 # jump to the press position; a click without a drag changes nothing and adds no undo step.
-# Quadrangle's Top-Left Vertex (a burst point, as in test_gmic_point_undo.py) is pressed 4 widget
+# Quadrangle's Top-Left Vertex (as in test_gmic_point_undo.py) is pressed 4 widget
 # pixels right of and 3 below its centre (within the handle's pick distance, its size 5 + 1 pixels),
 # dragged, then clicked off its centre again. The press and the release are on widget pixels (see
 # nearest_widget_pixel), so the expected value is exact up to the plug-in's rounding to the pixel.

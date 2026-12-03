@@ -3,7 +3,7 @@
 Tests of the plug-in in Natron, for what openfx's hostDemo can't test (#233):
 
 - `test_gmic_point_*.py`: the point handles of the viewer (#176, #223), run with `Natron --test`
-  (synthetic pen and key events, pixels read in the viewer): their colours, burst and non-burst drags,
+  (synthetic pen and key events, pixels read in the viewer): their colours, a drag (rendered during it),
   undo, a drop on the default value, a press off the handle's centre and a click without a drag,
   removable points.
 - `headless_gmic_status_visibility.py`: the parameter visibilities and values that a preview command's

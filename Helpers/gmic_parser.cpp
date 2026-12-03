@@ -262,32 +262,31 @@ static std::optional<int> pointIntArg(const string& s)
 	return v;
 }
 
-// The handle of a point(X,Y,_removable,_burst,_R,_G,_B,...) (its arguments, without the empty
-// ones), as G'MIC-Qt reads its keypoint (PointParameter::initFromText): _burst is any non-zero
-// integer; _R alone is a gray, _R,_G has blue 0. The other arguments (the opacity and radius of
-// G'MIC-Qt's keypoint) are not used. G'MIC-Qt rejects a filter with a malformed argument: here only
+// The handle colour of a point(X,Y,_removable,_R,_G,_B,...) (its arguments, without the empty
+// ones), as G'MIC-Qt reads its keypoint (PointParameter::initFromText): _R alone is a gray, _R,_G
+// has blue 0. The other arguments (the opacity and radius of G'MIC-Qt's keypoint) are not used.
+// G'MIC 4.1.0 removed the _burst argument that came before _R (G'MIC-Qt now decides by itself
+// whether a drag refreshes its preview): a filter file written for older versions gives its
+// _burst as _R, as in G'MIC-Qt. G'MIC-Qt rejects a filter with a malformed argument: here only
 // that argument is ignored. Without _R, the colour is the next one of G'MIC-Qt's colormap (see
 // pointColormap).
 static void pointHandleArgs(const vector<string>& a, EffectParameter& cp)
 {
 	PointHandle& h = cp.pointHandle;
 	if (a.size() >= 4) {
-		if (const std::optional<int> burst = pointIntArg(a[3])) h.burst = (*burst != 0);
-	}
-	if (a.size() >= 5) {
-		if (const std::optional<int> r = pointIntArg(a[4])) {
+		if (const std::optional<int> r = pointIntArg(a[3])) {
 			cp.colorGiven = true;
 			h.color[0] = h.color[1] = h.color[2] = *r;
 		}
 	}
-	if (a.size() >= 6) {
-		if (const std::optional<int> g = pointIntArg(a[5])) {
+	if (a.size() >= 5) {
+		if (const std::optional<int> g = pointIntArg(a[4])) {
 			h.color[1] = *g;
 			h.color[2] = 0;
 		}
 	}
-	if (a.size() >= 7) {
-		if (const std::optional<int> b = pointIntArg(a[6])) h.color[2] = *b;
+	if (a.size() >= 6) {
+		if (const std::optional<int> b = pointIntArg(a[5])) h.color[2] = *b;
 	}
 	for (int& c : h.color) c = std::clamp(c, 0, 255); // (QColor's range)
 }
@@ -426,7 +425,7 @@ void processParam(const string& s, EffectParameter& cp)
 			strReplace(cp.defaultValue, ",", "|");
 		}
 	} else if (cp.paramType == "point") {
-		// 'point(_X,_Y,_removable={ -1 | 0 | 1 },_burst={ 0 | 1 },_R,_G,_B,_[-]A,_radius%,_is_visible={ 0 | 1 })'
+		// 'point(_X,_Y,_removable={ -1 | 0 | 1 },_R,_G,_B,_[-]A,_radius%,_is_visible={ 0 | 1 })'
 		// Add X,Y parameters (as a moveable point over the preview)
 		p1 = (int)pval.find(",");
 		p2 = (int)pval.find(",", p1 + 1);

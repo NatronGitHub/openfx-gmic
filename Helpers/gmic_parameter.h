@@ -151,13 +151,12 @@ struct PluginInfo
 	int minor_version = 0;
 };
 
-// the handle of a point parameter (ParamType::Point) on the host's viewer (issue #176): from the
-// _burst and _R,_G,_B arguments of point(X,Y,_removable,_burst,_R,_G,_B,...), read by the parser
+// the handle of a point parameter (ParamType::Point) on the host's viewer (issue #176): its colour,
+// from the _R,_G,_B arguments of point(X,Y,_removable,_R,_G,_B,...), read by the parser
 // (pointHandleArgs, pointColormap in gmic_parser.cpp); drawn by GMICPointsInteract (gmic_ofx.cpp)
 struct PointHandle
 {
 	int color[3] = { 255, 255, 255 }; // RGB, 0..255
-	bool burst = false; // set at each pen motion while dragged (so rendered), else at pen-up only
 };
 
 struct Parameter

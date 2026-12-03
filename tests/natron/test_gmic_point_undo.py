@@ -1,5 +1,5 @@
 # openfx-gmic #176/#223: one Ctrl+Z in the viewer undoes one drag of a point handle, two undo two.
-# Quadrangle's Top-Left Vertex is a burst point (red): each pen motion sets it, and the drag, with the
+# Quadrangle's Top-Left Vertex (red): each pen motion sets it, and the drag, with the
 # plug-in's hidden PointsFromSource bookkeeping, must still be one undo step.
 from gmictest import *
 

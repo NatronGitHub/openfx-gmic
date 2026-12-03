@@ -345,9 +345,10 @@ Points
 
 A filter's points (its point() parameters) are handles on the host's viewer, as G'MIC-Qt's
 keypoints are on its preview, each in the colour that the filter gives it. Drag a point to move
-it: most points render while they are dragged (G'MIC's "burst" points), the others when they are
-released. A removable point that is off (its "Enabled" checkbox), or a point that only the
-filter's preview uses without Preview/Draft Mode, has no handle. COMMERCIAL builds, and hosts
+it: the host renders while it is dragged, as G'MIC-Qt refreshes its preview during the drag (since
+G'MIC 4.1.0, point() no longer chooses between this and a render at release). A removable point
+that is off (its "Enabled" checkbox), or a point that only the filter's preview uses without
+Preview/Draft Mode, has no handle. COMMERCIAL builds, and hosts
 without overlays, keep the host's own handles, if it has some.
 
 Rendering
