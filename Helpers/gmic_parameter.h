@@ -67,7 +67,18 @@ constexpr int kMaxParams = 256;
 // flags of a boolean parameter that enables the point parameter just before it (a G'MIC removable
 // point, issue #79): it is not passed to G'MIC, the point is passed as nan,nan when it is off, and
 // the OFX glue disables the point (and so its overlay handle) then
-constexpr int kParamFlagsPointEnabled = 0x100; // distinct from the ParamType::Text flags (1, 2, 5...)
+constexpr int kParamFlagsPointEnabled = 0x100; // distinct from the ParamType::Text flags (kParamFlagsText*)
+
+// flags of a ParamType::Text parameter: the G'MIC parameter type that it comes from, which gives
+// its OFX string type (gmic_ofx.cpp) and how the plug-in passes and sets its value (gmic_plugin.cpp)
+constexpr int kParamFlagsTextSingleLine = 0; // text(), and the Command parameter
+constexpr int kParamFlagsTextMultiLine = 1;  // text(1,...)
+constexpr int kParamFlagsTextFile = 2;       // file()
+constexpr int kParamFlagsTextFolder = 3;     // folder()
+constexpr int kParamFlagsTextLabel = 4;      // note() or link(), not passed to G'MIC
+constexpr int kParamFlagsTextFileIn = 5;     // filein()
+constexpr int kParamFlagsTextFileOut = 6;    // fileout(), a file that the filter writes (issue #314)
+constexpr int kParamFlagsTextValue = 7;      // value(), hidden (issue #254)
 
 // flags of a color() parameter (ParamType::Color): with an alpha channel (color(R,G,B,A),
 // color(#RRGGBBAA)), an RGBA parameter passing 4 values to G'MIC; without, an RGB parameter passing

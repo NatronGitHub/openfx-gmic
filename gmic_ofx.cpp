@@ -72,6 +72,14 @@ using gmic_ofx::kLayersFromSourceParam;
 using gmic_ofx::kMaxLayers;
 using gmic_ofx::kParamFlagsColorRGBA;
 using gmic_ofx::kParamFlagsPointEnabled;
+using gmic_ofx::kParamFlagsTextFile;
+using gmic_ofx::kParamFlagsTextFileIn;
+using gmic_ofx::kParamFlagsTextFileOut;
+using gmic_ofx::kParamFlagsTextFolder;
+using gmic_ofx::kParamFlagsTextLabel;
+using gmic_ofx::kParamFlagsTextMultiLine;
+using gmic_ofx::kParamFlagsTextSingleLine;
+using gmic_ofx::kParamFlagsTextValue;
 using gmic_ofx::kTimeOffsetParamSuffix;
 using gmic_ofx::Parameter;
 using gmic_ofx::ParamType;
@@ -2510,43 +2518,44 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 			// as G'MIC-Qt, the parser already unescaped the defaults of text() and value(), and
 			// file()/folder() defaults are taken as they are: decoding "\n" again would turn the
 			// "\\n" of text("C:\\new") into a newline. Only labels (notes) need it.
-			if (param.flags == 4) {
+			if (param.flags == kParamFlagsTextLabel) {
 				gmic_ofx::strReplace(txt, "\\r", "\r");
 				gmic_ofx::strReplace(txt, "\\n", "\n");
 			}
 			// force the param to be multiline if there are newlines in the default value
 			int textType = param.flags;
-			if ((textType == 0 || textType == 7) && txt.find_first_of("\r\n") != std::string::npos) {
-				textType = 1;
+			if ((textType == kParamFlagsTextSingleLine || textType == kParamFlagsTextValue) &&
+				txt.find_first_of("\r\n") != std::string::npos) {
+				textType = kParamFlagsTextMultiLine;
 			}
-			if (textType == 4) {
+			if (textType == kParamFlagsTextLabel) {
 				txt = gmic_ofx::strTrim(gmic_ofx::strXmlToText(txt), " \t\r\n'\"");
 			}
 			OFX::StringParamDescriptor* p = desc.defineStringParam(name);
-			if ((textType >= 0 && textType <= 4) || textType == 6 || textType == 7) {
-				p->setDefault(txt); // (filein has no default)
+			if (textType != kParamFlagsTextFileIn) { // (filein has no default)
+				p->setDefault(txt);
 			}
 			switch (textType) {
-			case 0: // single-line
-			case 7: // value(), hidden (issue #254: its own flags, for setStatusValues in gmic_plugin.cpp)
+			case kParamFlagsTextSingleLine:
+			case kParamFlagsTextValue: // (its own flags, for setStatusValues in gmic_plugin.cpp)
 				p->setStringType(OFX::eStringTypeSingleLine);
 				break;
-			case 1: // multi-line
+			case kParamFlagsTextMultiLine:
 				p->setStringType(OFX::eStringTypeMultiLine);
 				break;
-			case 2: // file
-			case 6: // fileout (issue #314: its own flags, for ScratchFolders in gmic_plugin.cpp)
+			case kParamFlagsTextFile:
+			case kParamFlagsTextFileOut: // (its own flags, for ScratchFolders in gmic_plugin.cpp)
 				p->setStringType(OFX::eStringTypeFilePath);
 				p->setFilePathExists(false);
 				break;
-			case 3: // folder
+			case kParamFlagsTextFolder:
 				p->setStringType(OFX::eStringTypeDirectoryPath);
 				break;
-			case 4: // label
+			case kParamFlagsTextLabel:
 				p->setStringType(OFX::eStringTypeLabel);
 				p->setHint(txt); // for long labels
 				break;
-			case 5: // filein
+			case kParamFlagsTextFileIn:
 				p->setStringType(OFX::eStringTypeFilePath);
 				p->setFilePathExists(true);
 				break;
