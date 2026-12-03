@@ -322,7 +322,7 @@ jobs:
         run: |
           /usr/bin/python3 .github/workflows/user_filters_test.py --host build --plugins install/OFX/Plugins \
             --stdlib build/gmic/gmic_stdlib_community.h --work render-user-file --ofxh build/openfx/HostSupport/python
-      # the same file as G'MIC's filter update file (~/.config/gmic/update408.gmic, read with
+      # the same file as G'MIC's filter update file (~/.config/gmic/update410.gmic, read with
       # OFX_GMIC_UPDATE_FILE=1, #180)
       - name: Render filters of a G'MIC update file
         run: |

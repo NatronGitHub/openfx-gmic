@@ -781,7 +781,7 @@ static bool isCompressed(const FilterFile& file)
 	return true;
 }
 
-// G'MIC's filter update file of this G'MIC version (update408.gmic for G'MIC 4.0.8), in G'MIC's
+// G'MIC's filter update file of this G'MIC version (update410.gmic for G'MIC 4.1.0), in G'MIC's
 // own folder (gmicFolder()), where G'MIC-Qt and G'MIC's 'update' command download it as text (the
 // plug-in never downloads it). Read only if OFX_GMIC_UPDATE_FILE is 1, since G'MIC-Qt rewrites it
 // on its own and a host's stale plug-in cache would then swap filters (README, "Environment"),
