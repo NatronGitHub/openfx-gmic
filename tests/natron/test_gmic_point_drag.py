@@ -1,7 +1,10 @@
-# openfx-gmic #176/#223: dragging the handle of a burst point (point(...,_burst=1)) sets the parameter at
-# each pen motion, so Natron renders during the drag, and the value ends where the pen is released.
-# Local Color Correction's anchor 1 (Position) is a burst point; its Brightness is set to -100 % so that
-# moving it changes the image where it goes (a flat grey Source is near white elsewhere).
+# openfx-gmic #176/#223: dragging a point handle sets the parameter at each pen motion, so Natron renders
+# during the drag, and the value ends where the pen is released. Every point does since G'MIC 4.1.0,
+# whose point() has no _burst argument any more (#329: G'MIC-Qt refreshes its preview during the drag;
+# the plug-in took 4.1.0's fourth argument, _R, for _burst, and rendered the points without colour
+# arguments, such as this one, at the release only). Local Color Correction's anchor 1 (Position,
+# point(50,30,1)); its Brightness is set to -100 % so that moving it changes the image where it goes (a
+# flat grey Source is near white elsewhere).
 from gmictest import *
 
 PLUGIN = "eu.gmic.LocalColorCorrection"
@@ -39,7 +42,7 @@ for s in steps:
 end = point(node, "Position")
 after = probe_pixels()
 print("after the release: Position %r, probes %r" % (end, after))
-save_viewer("gmic_point_drag_burst")
+save_viewer("gmic_point_drag")
 
 px = 1.0 / zoom(app)
 for i, _, v, _, _ in steps:

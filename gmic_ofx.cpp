@@ -2225,10 +2225,11 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 #ifndef OFX_GMIC_COMMERCIAL
 // The point handles: SupportExt's OFX::PointsInteract (GPL: COMMERCIAL builds keep the host's own
 // handles), one per point parameter, in the colour that point() gives it (pointHandleArgs in
-// gmic_parser.cpp). Burst points set their value at each pen motion, so the host renders while
-// they move; the others when they are released. A point is shown when its parameter is enabled
-// and visible (pointUpdateEnabled), and when it is in use (GMICEffect::pointIsOn), for the hosts
-// that don't follow the enabled state at run time.
+// gmic_parser.cpp). A point sets its value at each pen motion, so the host renders while it moves,
+// as G'MIC-Qt refreshes its preview during a drag (when the filter is fast enough: G'MIC 4.1.0's
+// point() has no _burst argument any more, which chose between this and a render at pen-up). A
+// point is shown when its parameter is enabled and visible (pointUpdateEnabled), and when it is in
+// use (GMICEffect::pointIsOn), for the hosts that don't follow the enabled state at run time.
 class GMICPointsInteract final : public OFX::PointsInteract
 {
 public:
@@ -2276,7 +2277,7 @@ std::vector<OFX::PointsInteractPoint> GMICPointsInteract::points(const GlobalDat
 		const PointHandle& h = gd.param[i].pointHandle;
 		OFX::PointsInteractPoint p(gd.param[i].paramName);
 		p.colour = { h.color[0] / 255., h.color[1] / 255., h.color[2] / 255. };
-		p.updateWhileDragging = h.burst;
+		p.updateWhileDragging = true;
 		points.push_back(p);
 	}
 	return points;
