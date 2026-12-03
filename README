@@ -4,7 +4,7 @@ openfx-gmic: G'MIC filters as OpenFX plug-ins
 openfx-gmic makes the filters of G'MIC (https://gmic.eu), an open-source image processing
 framework, available as OpenFX plug-ins, mainly for Natron (https://natrongithub.github.io).
 A single GMIC.ofx bundle registers one plug-in per filter of the G'MIC standard library and its
-community filters: 1218 plug-ins with G'MIC 4.0.8 (832 in COMMERCIAL builds). Changes since
+community filters: 1211 plug-ins with G'MIC 4.1.0 (839 in COMMERCIAL builds). Changes since
 Natron 2.5 are in CHANGELOG.md.
 
 It was written by Tobias Fleischer (reduxFX Productions, https://www.reduxfx.com), and is now
@@ -243,7 +243,7 @@ that wait for keys in a window), never by name: as in G'MIC-Qt, the others are s
 files on every render: e.g. Intarsia writes an HTML page and PNG images into its Output Directory,
 which is empty by default, i.e. the home folder, as in G'MIC-Qt (an empty folder parameter is the
 home folder), so set it first. Only renders and the press of a push button (as a click in
-G'MIC-Qt, e.g. Reverse Engineer Gradient Map's Export Gradient) write into the folders and files
+G'MIC-Qt, e.g. Map from Reference's Export) write into the folders and files
 that the user chose: in the plug-in's other runs of a filter (the size prediction's probes, the
 sequence's length run, and the runs of the preview command for its status), every folder
 parameter is a temporary folder, and every fileout() parameter (a file that the filter writes) a
@@ -503,7 +503,7 @@ G'MIC-Qt does for its preview zoom:
 - "+" after the factor, e.g. "(0)+" or "(1)+": the preview is right at any zoom. In Natron, these
   filters render at the render scale, on inputs at that scale, with G'MIC-Qt's preview area
   variables at that scale too (_preview_x0 to _preview_y1; _preview_width and _preview_height
-  with Preview/Draft Mode), as in G'MIC-Qt's zoomed preview. 63 filters with G'MIC 4.0.8: colour
+  with Preview/Draft Mode), as in G'MIC-Qt's zoomed preview. 62 filters with G'MIC 4.1.0: colour
   mixers, CLUTs, Black & White... "+" is the filter author's claim. Colour-only filters look the
   same at any scale, but the "+" filters with sizes in pixels (Ascii Art, Painting, Hard
   Painting, Local Contrast, Pen Drawing, Denoise Smooth, Sharpen FFT...) look different at a
