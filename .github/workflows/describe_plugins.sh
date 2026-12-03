@@ -62,8 +62,10 @@ if [ -n "${DESCRIBE_MSVC_EXPAT_LIB:-}" ]; then
         -Fe:describe_plugins.exe -link ${DESCRIBE_MSVC_LDFLAGS:-} "$(w "$DESCRIBE_MSVC_EXPAT_LIB")" shell32.lib) > "$WORK/cl.log" 2>&1 ||
         { tail -n 50 "$WORK/cl.log"; exit 1; }
 else
+    # -pthread: HostSupport's multi-thread suite creates its threads with pthread_create (libpthread
+    # before glibc 2.34), as openfx's HostSupport/examples/Makefile links it
     # shellcheck disable=SC2086
-    $CXX -std=c++17 -O1 -w -DOFX_EXTENSIONS_NUKE -DOFX_EXTENSIONS_NATRON \
+    $CXX -std=c++17 -O1 -w -pthread -DOFX_EXTENSIONS_NUKE -DOFX_EXTENSIONS_NATRON \
         -I"$WORK/include" -I"$WORK/ofxinclude" \
         "$WORK"/src/*.cpp "$SRC/.github/workflows/describe_plugins.cpp" \
         ${HOST_LDFLAGS:-} -lexpat ${HOST_LIBS:-} -o "$WORK/describe_plugins"
