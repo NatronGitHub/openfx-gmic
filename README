@@ -633,7 +633,7 @@ The tests can be run locally. In CI (ci.yml), the Linux job runs all of them but
 the other jobs run ctest, describe_plugins.sh and render_plugins.py; the natron job (weekly, or
 dispatched with only=natron) runs tests/natron.
 - ctest --test-dir <build dir> runs the regression tests of tests/regression (CMake with
-  -DGMIC_BUILD_TESTS=ON), e.g. pocketfft's thread pool unloading (pocketfft_unload).
+  -DGMIC_BUILD_TESTS=ON), e.g. GMIC.ofx's unloading (plugin_unload).
 - .github/workflows/fft_smoke.sh [<sources dir>, default build/gmic] builds a G'MIC
   command-line interpreter from the build's sources and checks the FFT filters on a
   non-power-of-two image (GMIC_CLI_OUT=<path> keeps the interpreter).

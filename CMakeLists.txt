@@ -472,15 +472,15 @@ if(GMIC_FFT STREQUAL "pocketfft")
   configure_file("${_pocketfft_patch_dir}/pocketfft_hdronly.h" "${_pocketfft}" COPYONLY)
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
   file(READ "${_pocketfft}" _text)
-  # The thread pool's thread-local variables would keep macOS from ever unloading GMIC.ofx
-  # (patches/pocketfft-no-thread-local.sh removes them): fail now rather than after a full build
-  # (tests/regression's pocketfft_unload), e.g. if POCKETFFT_PATCHES was emptied by mistake.
+  # Thread-local variables in the thread pool would keep macOS from ever unloading GMIC.ofx
+  # (pocketfft before 2b80f5e8 had two): fail now rather than after a full build (tests/regression's
+  # plugin_unload), e.g. if a new POCKETFFTCOMMIT brings them back.
   if(_pocketfft_threads)
     string(FIND "${_text}" "thread_local" _tl)
     if(NOT _tl EQUAL -1)
-      message(FATAL_ERROR "${_pocketfft} still has thread_local after POCKETFFT_PATCHES: macOS could never "
-        "unload GMIC.ofx (https://github.com/NatronGitHub/openfx-gmic/issues/265). Check POCKETFFT_PATCHES in "
-        "${GMIC_SOURCES_FILE} (patches/pocketfft-no-thread-local.sh).")
+      message(FATAL_ERROR "${_pocketfft} has thread_local: macOS could never unload GMIC.ofx "
+        "(https://github.com/NatronGitHub/openfx-gmic/issues/265). Check POCKETFFTCOMMIT in ${GMIC_SOURCES_FILE}, "
+        "or add a patch to POCKETFFT_PATCHES.")
     endif()
   endif()
   string(FIND "${_text}" "\n*/\n" _end)

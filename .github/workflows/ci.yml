@@ -235,7 +235,7 @@ jobs:
           .github/workflows/check_fft.sh install/OFX/Plugins/GMIC.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
           .github/workflows/check_linux_deps.sh install/OFX/Plugins/GMIC.ofx.bundle
-      # tests/regression (e.g. pocketfft's thread pool unloads: patches/pocketfft-no-thread-local.sh)
+      # tests/regression (e.g. GMIC.ofx unloads: plugin_unload)
       - name: Regression tests (ctest)
         run: ctest --test-dir build --output-on-failure --no-tests=error
       # the tests run on the installed bundle, the one that is shipped (see "Upload bundle");
@@ -676,10 +676,11 @@ jobs:
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # hostDemo.exe reserves an 8 MiB stack (openfx's ofx_host_stack(),
-      # https://github.com/NatronGitHub/openfx/pull/475), which the threads that G'MIC's
-      # 'parallel' command creates with CreateThread(0,0,...) inherit: the Windows renders no longer
-      # show whether patches/gmic-win-thread-stack.sh and the plug-in's own 8 MiB render thread
-      # (gmic_plugin.cpp) still work. A copy of hostDemo.exe with MSVC's default 1 MiB reserve, as
+      # https://github.com/NatronGitHub/openfx/pull/475), which threads created with a 0 stack size
+      # inherit: the Windows renders no longer show whether the 8 MiB stacks of the threads of
+      # G'MIC's 'parallel' command (CreateThread(0,8 MiB,...) since G'MIC 4.1.0, before that
+      # patches/gmic-win-thread-stack.sh) and of the plug-in's own render thread (gmic_plugin.cpp)
+      # still work. A copy of hostDemo.exe with MSVC's default 1 MiB reserve, as
       # most hosts have, renders the filters that overflowed it before those fixes (#108)
       - name: Render plug-ins in a host with a 1 MiB stack
         run: |
