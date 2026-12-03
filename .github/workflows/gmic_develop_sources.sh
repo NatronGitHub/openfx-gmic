@@ -91,7 +91,7 @@ else sum=$(shasum -a 256 "$TREE/gmic_$ver.tar.gz" | cut -d' ' -f1); fi
 
 # The local patches, in gmic_sources.txt's order, each on the result of the previous ones
 cimg_kept="" gmic_kept=""
-cp "$src/CImg.h" "$src/gmic.cpp" "$WORK/"
+cp "$src/CImg.h" "$src/gmic.cpp" "$src/gmic.h" "$WORK/"
 {
     echo "### G'MIC sources"
     echo
@@ -118,7 +118,10 @@ for list in CIMG_PATCHES:CImg.h GMIC_PATCHES:gmic.cpp; do
     kept=""
     # shellcheck disable=SC2013
     for p in $(sed -n -e "s/^$var *= *//p" "$TREE/gmic_sources.txt"); do
-        if out=$(cd "$WORK" && sh "$TREE/$p" "$file" 2>&1); then
+        # (a GMIC_PATCHES item "<script>:gmic.h" patches gmic.h, see CMakeLists.txt)
+        script=$p target=$file
+        if [ "$var" = GMIC_PATCHES ] && [ "${p%:gmic.h}" != "$p" ]; then script=${p%:gmic.h} target=gmic.h; fi
+        if out=$(cd "$WORK" && sh "$TREE/$script" "$target" 2>&1); then
             kept="$kept $p"
             case $out in
                 *"not patched"*|*"already"*) outcome="not needed, by the patch's own check (review it): $(echo "$out" | tail -n 1)";;
@@ -128,7 +131,7 @@ for list in CIMG_PATCHES:CImg.h GMIC_PATCHES:gmic.cpp; do
             outcome="**does not apply**, left out (review: fixed upstream, or the code changed): $(echo "$out" | head -n 1)"
         fi
         echo "$p: $outcome"
-        echo "| \`$p\` | $file | ${outcome//|/\\|} |" >> "$REPORT"
+        echo "| \`$script\` | $target | ${outcome//|/\\|} |" >> "$REPORT"
     done
     kept=${kept# }
     # (an empty list is allowed: CMakeLists.txt then applies none)
