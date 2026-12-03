@@ -8,10 +8,10 @@
 # licence allows it, the way G'MIC builds its update file ('parse_gui update'). Then the filters
 # and commands listed below are removed.
 #
-# gmic-community commit: the last one before G'MIC 4.0.8's update file was generated (2026/11/19);
+# gmic-community commit: the last one before G'MIC 4.1.0's update file was generated (2026/12/02);
 # with all its include/*.gmic files (but template.gmic), 'parse_gui update' gives the same filters
-# and code as the gmic_stdlib_community.h of the G'MIC 4.0.8 tarball. Update it with GMICVER.
-commit 89786fe3cf5f9d71a18ec32e186a2c0ffb638996
+# and code as the gmic_stdlib_community.h of the G'MIC 4.1.0 tarball. Update it with GMICVER.
+commit ae77bf02de1c25c5df7c8298ebb7414d82101a34
 
 # community <file> <sha256> <licence, from the file header>
 # Files without a licence in their header are under CeCILL-B (BSD-like), see include/COPYING
@@ -20,23 +20,23 @@ commit 89786fe3cf5f9d71a18ec32e186a2c0ffb638996
 # "Same licence as G'MIC" (arto_huotari, sylvie_alexandre) is taken as G'MIC's dual CeCILL-C /
 # CeCILL v2.1 licence (maintainer's decision).
 community andreas_pahlsson d68d0a58282ae5a1baddd7b61959d9e6c66d97cbc7d296e5040a11e452f1528e CeCILL-B (no licence in the header)
-community andy_kelday 0b13b852251d00f057ec881794919bb67520931df4e78d0dc82b2a17e8fc990a dual CeCILL-C / CeCILL v2.1
+community andy_kelday f2e683f8456aeea8940767f05d5f8ff464031ed1cf57a8d81eebee71c1014602 dual CeCILL-C / CeCILL v2.1
 community arto_huotari 2c200844f0b93fc7d4792ae71aec40ab6516883d3038e310e873bcbe97ca3a3e "lisenced under the same Cecill lisence as G'MIC"
 community gentlemanbeggar c44ea6b5522f226ea4e6dab6c02f59e318b6a7609e3f2970a452188fd4ed3157 CeCILL-B (no licence in the header)
-community giniart 3e2329734d1b41a76d63b9df2517296078963eb93e862a34cab3b22155a6daac CeCILL-B (no licence in the header)
+community giniart 11c632824a122e9a6ce231ef5a7f202217ea497096403cabd116e43684724519 CeCILL-B (no licence in the header)
 community jerome_boulanger 5d5ddbdc66b2d6da3eeb3c68fb6fb870dcf6f22849a07487f4a23cd849295c83 dual CeCILL-C / CeCILL v2.1
 community jerome_ferrari bc16e63e3e1bef68a76da52489390dbeaf8867b1b4773cd5dd1c50a3c2c57b96 CeCILL-B (no licence in the header)
 community marcos_capelini 89f205a5ec41174388bc5f8d15d5ecfad8a641ab5964a4fea3970b26e3aa4c4d CeCILL-B (no licence in the header)
 community photocomix aae69fcec7696c204dcef3b9a5d8a23516ed04a68456456f7fc4d89011f44f9b CeCILL-B (no licence in the header)
-community stanislav_paskalev 5d08b87167153aa5120f63b4157340cdffb2f0425c2c8287b80fc4fdb4962a49 public domain
-community sylvie_alexandre f819b0eeb43f14a0bed54703378c33d64e046f4d1d1dee8d008366869584815d "La licence des filtres est la même que celle de G'MIC"
-community tom_keil a340032e54e3c1b313787c88a76fb010749c027a26f4d48e89d0562c0d3ffff9 CeCILL-B (no licence in the header)
+community stanislav_paskalev 5a97601b92f30a8e227aa1b98b450696c690f421d267c951fd80900284877b90 public domain
+community sylvie_alexandre da8dff9eae8b948cc84fd8c98a1858e9f19598675b3168b52b3964dc9ee45ee4 "La licence des filtres est la même que celle de G'MIC"
+community tom_keil f88da812298451502f104b9bc03c1ae3fd5913d6269737a050c0431c638e0a93 CeCILL-B (no licence in the header)
 
 # Community files left out:
 #  CeCILL v2.0 or v2.1 only (no CeCILL-C option): afre, claude_lion (header: CeCILL v2.1, text:
 #  "either the CeCILL or the CeCILL-C license"), david_tschumperle, garry_osgood, james_prichard,
-#  joan_rake, karsten_rodenacker, kristian_jarventaus, llm_assisted, martin_souphead,
-#  mathew_callaghan, mccap, prawnsushi, reptorian, reptorian_b64_repository, template.
+#  joan_rake, karsten_rodenacker, kristian_jarventaus, martin_souphead, mathew_callaghan,
+#  mccap, prawnsushi, reptorian, reptorian_b64_repository, template.
 #  Creative Commons BY-NC-SA 3.0 NZ (non-commercial): iain_fergusson.
 #  GPL v3: zarir_madon (Dream Smoothing Enhanced, Dream Smoothing Enhanced V2).
 # Hot fix left out: fx_warp_perspective (it needs warp_perspective, only in prawnsushi): the
@@ -72,6 +72,10 @@ filter giniart_buzinga calls fx_corvo_painting_5 (david_tschumperle) and simplel
 filter giniart_painting1 calls fx_corvo_painting_5 (david_tschumperle)
 filter giniart_painting2 calls fx_corvo_painting_5 (david_tschumperle) and simplelocalcontrast_p (iain_fergusson)
 filter giniart_sz calls fx_corvo_painting_5 (david_tschumperle) and simplelocalcontrast_p (iain_fergusson)
+filter samj_Degrades_HSL_TSL calls fx_warp_perspective (prawnsushi, since G'MIC 4.1.0)
+filter samj_Degrades_XYZ_CIE calls fx_warp_perspective (prawnsushi, since G'MIC 4.1.0)
+filter samj_Formes_Couleurs_Variees_Dans_Image calls fx_warp_perspective (prawnsushi, since G'MIC 4.1.0)
+filter samj_Motifs_Aleatoires_Symetriques_Degrades calls samj_Degrades_XYZ_CIE, which calls fx_warp_perspective (prawnsushi)
 filter samj_chalkitup calls ancien_gimp_morpho, which calls negative (david_tschumperle)
 filter samj_CeKoaSa_001 calls ancien_gimp_morpho, which calls negative (david_tschumperle)
 filter samj_CeKoaSa_002 calls ancien_gimp_morpho, which calls negative (david_tschumperle)

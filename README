@@ -32,7 +32,7 @@ Getting the sources
     git clone --recursive https://github.com/NatronGitHub/openfx-gmic.git
     git submodule update -i    # in an existing clone: the openfx and SupportExt (GPL builds) submodules are required
 
-The G'MIC sources (version GMICVER in gmic_sources.txt, 4.0.8) are downloaded at build time and are
+The G'MIC sources (version GMICVER in gmic_sources.txt, 4.1.0) are downloaded at build time and are
 not in git: the release tarball gmic_<version>.tar.gz, from the GitHub release of GreycLab/gmic,
 gmic.eu or the MacPorts distfiles mirror, checked against GMICSRC_SHA256_<version>. They are then
 patched by the scripts that gmic_sources.txt lists and documents (CIMG_PATCHES, GMIC_PATCHES; and
@@ -203,8 +203,8 @@ when ~/.config exists, as before (Windows: %APPDATA%\gmic).
 The filters come from the first of these that the plug-in can use:
 - gmic_ofx.gmic in G'MIC's folder, if not empty;
 - gmic_stdlib.gmic in G'MIC's folder, if not empty;
-- only with OFX_GMIC_UPDATE_FILE=1 (see "Environment"), G'MIC's update file, update408.gmic
-  (408: the G'MIC version the plug-in is built with, 4.0.8), if it has filters;
+- only with OFX_GMIC_UPDATE_FILE=1 (see "Environment"), G'MIC's update file, update410.gmic
+  (410: the G'MIC version the plug-in is built with, 4.1.0), if it has filters;
 - the standard library built into the plug-in.
 A user file (or the update file) replaces the whole filter list. Plug-in identifiers come from
 the filter names.
@@ -563,7 +563,7 @@ a large input or a slow filter.
 Environment
 -----------
 
-- OFX_GMIC_UPDATE_FILE: 1 makes the plug-in read G'MIC's filter update file, update408.gmic, if
+- OFX_GMIC_UPDATE_FILE: 1 makes the plug-in read G'MIC's filter update file, update410.gmic, if
   no user filter file comes first (see "Filters"); unset (the default) or any other value (with a
   note on stderr): the file is ignored. After G'MIC-Qt updates the file, clear the host's plug-in cache. Ignored by
   COMMERCIAL builds.
