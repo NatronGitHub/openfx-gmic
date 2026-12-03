@@ -48,8 +48,8 @@ run_test regression ctest --test-dir build --output-on-failure --no-tests=error
 run_test describe env OFX_GMIC_TEST_LOG_HOTFIXES=1 DESCRIBE_LOG="$RESULTS/describe-host.log" PLUGIN_LIST="$RESULTS/plugins.txt" \
     .github/workflows/describe_plugins.sh "$plugins" "$COUNT"
 [ -s "$RESULTS/plugins.txt" ] || { echo "No plug-in list: the other tests are skipped"; exit 0; }
-# the plug-in and hotfix_blocks.py apply the same hot fixes (develop takes the "already fixed" and
-# "left alone" branches, which the pinned release may not)
+# the plug-in and hotfix_blocks.py apply the same hot fixes (develop may take the "already fixed"
+# branch, which the pinned release doesn't)
 run_test hotfix_compare .github/workflows/hotfix_compare.sh "$RESULTS/describe-host.log" "$stdlib"
 run_test fft_smoke env GMIC_CLI_OUT="$TREE/gmic-cli" .github/workflows/fft_smoke.sh build/gmic
 # the repros of the local fixes, with that interpreter (skipped without it)

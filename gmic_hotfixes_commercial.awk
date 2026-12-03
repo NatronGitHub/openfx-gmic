@@ -2,7 +2,7 @@
 # kept lines on stdout), for CMakeLists.txt. These builds only
 # keep the fixes of the commands of their standard library (the others fix code under a licence
 # that they leave out, see gmic_stdlib_commercial.txt): a block
-# "#@hotfix <command> <original> <fixed>[,<other>...] [callee:checksum...]" is left out when its
+# "#@hotfix <command> <original> <fixed> [callee:checksum...]" is left out when its
 # command (not when <original> is "-": G'MIC no longer defines it) or one of its callees is not in
 # the file
 # "cmds" (gmic_stdlib_community.h.commands, one command per line, from gmic_stdlib_commercial.sh).

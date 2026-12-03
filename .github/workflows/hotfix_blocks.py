@@ -6,8 +6,8 @@ the same fixes as the plug-in. The selection mirrors gmicGetHotfixes() in gmic_p
 them in sync: hotfix_compare.sh checks it), for the built-in library alone (no user file): a
 block is applied if the built-in definition of its command is its <original> checksum ('-': no
 definition) and its callees exist with their checksums; it is skipped if the definition is its
-<fixed> checksum or one of the <other> ones; anything else is left out with a warning, as the
-plug-in does (where the describe test fails on it).
+<fixed> checksum; anything else is left out with a warning, as the plug-in does (where the
+describe test fails on it).
 The definitions and checksums are those of gmicGetDefinitions() and gmicChecksum().
 
 usage: hotfix_blocks.py <gmic_stdlib_community.h> <gmic_hotfixes.gmic> <output .gmic>
@@ -78,21 +78,20 @@ def applied_blocks(stdlib, hotfixes):
     names = {head[0] for head in heads} | {c.split(':')[0] for head in heads for c in head[3:]}
     builtin = definitions(stdlib, names)
     out = []
-    for block, (command, original, sums, *callees) in zip(blocks, heads):
-        sums = sums.split(',')
+    for block, (command, original, fixed, *callees) in zip(blocks, heads):
         own = checksum(definitions(block, [command])[command])
-        if own != sums[0]:
-            raise ValueError('%s: the block has checksum %s, its #@hotfix line says %s' % (command, own, sums[0]))
+        if own != fixed:
+            raise ValueError('%s: the block has checksum %s, its #@hotfix line says %s' % (command, own, fixed))
         current = checksum(builtin[command]) if builtin[command] else None
-        if current in sums:
+        if current == fixed:
             continue
         ok = (current is None) if original == '-' else (current == original)
         for callee in callees:
             name, _, expected = callee.partition(':')
             ok = ok and bool(builtin[name]) and (not expected or checksum(builtin[name]) == expected)
         if not ok:  # (the plug-in warns too, and leaves the block out)
-            print('Warning: hot fix for %s left out: the built-in definition (checksum %s) is neither the one '
-                  'it fixes nor one it leaves alone' % (command, current), file=sys.stderr)
+            print('Warning: hot fix for %s left out: the built-in definition (checksum %s) is not the one '
+                  'it fixes' % (command, current), file=sys.stderr)
             continue
         out.append(block)
     return ''.join(out)

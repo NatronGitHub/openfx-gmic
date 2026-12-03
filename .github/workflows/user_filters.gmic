@@ -288,7 +288,7 @@ fc :
 
 # a definition of its own of a command that the plug-in hot-fixes (gmic_hotfixes.gmic): it is
 # kept, with a note (no filter here calls it)
-star_tone :
+fx_thin_edges :
   f 0
 
 # results of another size and position (#175), uniform opaque colours: with Resize Mode Dynamic

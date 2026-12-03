@@ -368,7 +368,7 @@ FRAME_MAX_PLUGIN = 'eu.gmic.UserFileFrameMax'
 GENERATOR_PLUGIN = 'eu.gmic.UserFileProbeGenerator'
 GENERATOR_NOTE = 'slow probes, cheaper at full size than the other probes'
 ROD_TOLERANCE = 1e-3
-KEPT_NOTE = "'star_tone'" + DEFINED_BY
+KEPT_NOTE = "'fx_thin_edges'" + DEFINED_BY
 HOTFIX_WARNING = 'Warning: hot fix'
 TIMEOUT = 120
 # rendered at render scales 1 and RENDER_SCALE (#179): its preview factor ends with "+"
@@ -2513,7 +2513,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_sequence(host, plugins, work)
     problems += check_scratch_folders(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
-        problems.append("no note that the file's own definition of 'star_tone' is kept")
+        problems.append("no note that the file's own definition of 'fx_thin_edges' is kept")
     if name == USER_FILE:
         # (the result-size checks: only with the user file, see the module docstring)
         problems += check_no_multires(host, plugins, work)
