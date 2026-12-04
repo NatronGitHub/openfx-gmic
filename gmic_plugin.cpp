@@ -4730,7 +4730,10 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 			const int sx1 = source.origin_x + at.x;
 			const int sy1 = at.bottom(source.origin_y, source.origin_y + source.height);
 			const int dx1 = out.origin_x, dy1 = out.origin_y;
-			const size_t dplane = (size_t)dw * (size_t)dh, splane = (size_t)sw * (size_t)sh;
+			// a result with a depth (a volume, or a stack of slices) shows its first slice, in its
+			// own colours, as in G'MIC-Qt (host_gimp.cpp: "The distance between two channels
+			// includes the depth, even if only the first slice is transferred")
+			const size_t dplane = (size_t)dw * (size_t)dh, splane = (size_t)sw * (size_t)sh * std::max(1u, res->depth);
 			float* const dst = out.data;
 			const float* const src = (const float*)res->data;
 			const unsigned int spectrum = res->spectrum;

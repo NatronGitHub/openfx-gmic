@@ -438,7 +438,7 @@ result to it.
 Pixels: G'MIC gets the pixels and colours as the host gives them, in its working colour space
 (linear in Natron), while G'MIC-Qt's hosts give sRGB-encoded values: for G'MIC-Qt's look, convert
 the input to sRGB before the node and back after it, and pick the colour parameters' values in
-sRGB.
+sRGB. A result with a depth (a stack of slices) shows its first slice, as in G'MIC-Qt.
 
 Layer inputs: the filters that use several layers in G'MIC-Qt have input
 clips Layer -1 to Layer -15 after Source, the layers below the active one, which is Source. The
