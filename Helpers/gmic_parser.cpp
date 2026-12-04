@@ -1663,18 +1663,7 @@ static bool getGuiLine(const string& content, size_t& pos, string& line)
 // collapsed and trimmed, as QTextDocument::toPlainText() does
 static string plainText(const string& s)
 {
-	const string t = strXmlToText(s);
-	string r;
-	r.reserve(t.size());
-	for (const char c : t) {
-		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-			if (!r.empty() && r.back() != ' ') r += ' ';
-		} else {
-			r += c;
-		}
-	}
-	if (!r.empty() && r.back() == ' ') r.pop_back();
-	return r;
+	return strCollapsedBlanks(strXmlToText(s));
 }
 
 // Is the #@gui line (without its leading blanks) G'MIC-Qt's "#@gui_en hide(path)" (FiltersModelReader.cpp,

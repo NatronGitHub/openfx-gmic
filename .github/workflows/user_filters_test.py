@@ -142,15 +142,17 @@ those of a host that converts it (hostDemo by default); also after the user sets
 again (hostDemo's -s Spot=0.5,0.5, as a Reset on that host).
 
 With the user file only (it is in G'MIC's folder), G'MIC-Qt's faves (#185). A faves file
-(gmic_qt_faves.json, FAVES) gives User File Faves, User File Faves Twin (the same commands) and
-User File Own Command (a fave of an older name) their faves, written with a byte-order mark:
-hostDemo's description must list them in the Fave parameter, one per name and commands (the last
-one), sorted by name, at the top of the panel, hidden for a filter without faves (User File
+(gmic_qt_faves.json, FAVES) gives User File Faves, User File Faves Twin (the same commands) and User
+File Own Command (a fave of an older name) their faves, written with a byte-order mark: hostDemo's
+description must list them in the Fave parameter, one per name and commands (the last one), sorted
+by name, each on one line, as G'MIC-Qt's rich text (control characters, markup and a leading "!"
+removed), and an option of its own (a fave named "-" gets a number, as G'MIC-Qt numbers a fave
+whose name is taken), at the top of the panel, hidden for a filter without faves (User File
 Override); picking one (-s Fave=<name>) must set the parameters (a point within Source, an empty
 text; a color with a channel that is not an integer keeps its value) and the output, and the
-choice goes back to "-". A fave that doesn't have one value per
-argument, and one whose commands are those of two filters, neither of its name, must be left out,
-with a log line.
+choice goes back to "-".
+A fave that doesn't have one value per argument, and one whose commands are those of two filters,
+neither of its name, must be left out, with a log line.
 Then GMIC_PATH moves G'MIC's folder (#206): the filters of $GMIC_PATH/gmic_ofx.gmic and of the user
 source $GMIC_PATH/.gmic must render, with a command that ~/.gmic, read after it, replaces, and the
 user file in ~/.config/gmic must not be read.
@@ -649,6 +651,23 @@ FAVES = [
     # a color with a channel that is not an integer is ignored (G'MIC-Qt's ColorParameter::setValue())
     fave('Bad Tint', 'User File Faves', 'fx_userfile_faves',
          ['0.3', '2', '1', '0', '255,abc,0', '50,50', 'bad']),
+    # (the Fave parameter's options: each on one line, as G'MIC-Qt's rich text shows it, and its own)
+    # a fave named as the first option, "-", or as another fave, gets a number, as a fave renamed
+    # in G'MIC-Qt (FavesModel::uniqueName): "- (3)", since a fave is named "- (2)"; control
+    # characters become blanks, then a fave whose name needed no change keeps it
+    fave('-', 'User File Faves', 'fx_userfile_faves',
+         ['0.6', '4', '2', '0', '40,50,60', '50,50', 'dash']),
+    fave('- (2)', 'User File Faves', 'fx_userfile_faves',
+         ['0.9', '6', '1', '0', '40,50,60', '50,50', 'numbered']),
+    fave('Tab\tNew\nLine', 'User File Faves', 'fx_userfile_faves',
+         ['0.2', '3', '0', '0', '40,50,60', '50,50', 'control']),
+    fave('Tab New Line', 'User File Faves', 'fx_userfile_faves',
+         ['0.4', '5', '0', '0', '40,50,60', '50,50', 'plain']),
+    fave('Warm &amp;  <i>Cold</i>\u2028', 'User File Faves', 'fx_userfile_faves',
+         ['0.5', '1', '0', '0', '40,50,60', '50,50', 'rich']),
+    # (a leading '!', G'MIC-Qt's warning mark, is not shown)
+    fave('!Bang', 'User File Faves', 'fx_userfile_faves',
+         ['0.5', '1', '0', '0', '40,50,60', '50,50', 'bang']),
     fave('Broken', 'User File Faves', 'fx_userfile_faves', ['0.5', '5']),
     fave('Ambiguous', 'User File Faves Old', 'fx_userfile_faves', ['0.5'] * 7),
     fave('Renamed', 'User File Own Old Name', 'fx_userfile_own', ['0.5']),
@@ -657,14 +676,23 @@ FAVES = [
 # the cases of check_faves(): plug-in id, the expected options of the Fave parameter, the fave to
 # pick (None: none), the output after it, and the expected parameter values
 FaveCase = collections.namedtuple('FaveCase', 'pid options pick output values')
+# (the options of FAVES_PLUGIN)
+FAVES_OPTIONS = [FAVE_NONE, '- (2)', '- (3)', 'Bad Tint', 'Bang', 'cool', 'Tab New Line',
+                 'Tab New Line (2)', 'Warm', 'Warm & Cold']
 FAVE_CASES = (
-    FaveCase(FAVES_PLUGIN, [FAVE_NONE, 'Bad Tint', 'cool', 'Warm'], 'Warm', (0.75, 1.0, 0.7),
+    FaveCase(FAVES_PLUGIN, FAVES_OPTIONS, 'Warm', (0.75, 1.0, 0.7),
              {'Red': 0.75, 'Steps': 7, 'Pick': 2, 'Flag': True,
               'Tint': [40 / 255.0, 50 / 255.0, 60 / 255.0], 'Spot': SPOT,
               'Label': r'after "quoted" \n',
               FAVE_PARAM: 0}),
+    FaveCase(FAVES_PLUGIN, FAVES_OPTIONS, '- (3)', (0.6, 1.0, 0.4),
+             {'Red': 0.6, 'Steps': 4, 'Pick': 2, 'Label': 'dash', FAVE_PARAM: 0}),
+    FaveCase(FAVES_PLUGIN, FAVES_OPTIONS, '- (2)', (0.9, 0.5, 0.6),
+             {'Red': 0.9, 'Steps': 6, 'Pick': 1, 'Label': 'numbered', FAVE_PARAM: 0}),
+    FaveCase(FAVES_PLUGIN, FAVES_OPTIONS, 'Tab New Line (2)', (0.2, 0.0, 0.3),
+             {'Red': 0.2, 'Steps': 3, 'Label': 'control', FAVE_PARAM: 0}),
     # (Tint keeps its default)
-    FaveCase(FAVES_PLUGIN, [FAVE_NONE, 'Bad Tint', 'cool', 'Warm'], 'Bad Tint', (0.3, 0.5, 0.2),
+    FaveCase(FAVES_PLUGIN, FAVES_OPTIONS, 'Bad Tint', (0.3, 0.5, 0.2),
              {'Red': 0.3, 'Steps': 2, 'Tint': [10 / 255.0, 20 / 255.0, 30 / 255.0], 'Label': 'bad',
               FAVE_PARAM: 0}),
     FaveCase(FAVES_TWIN, [FAVE_NONE, 'Twin Warm'], 'Twin Warm', (0.5, 0.5, 0.5),

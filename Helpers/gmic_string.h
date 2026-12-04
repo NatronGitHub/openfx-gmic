@@ -108,6 +108,10 @@ void appendUtf8(std::string& out, unsigned long cp);
 // G'MIC's "\251" replaced with their UTF-8 characters
 [[nodiscard]] std::string strXmlToText(std::string_view s);
 
+// s with each run of blanks (" \t\r\n") made one space, and none at its start or end, as
+// QTextDocument::toPlainText() gives rich text
+[[nodiscard]] std::string strCollapsedBlanks(std::string_view s);
+
 } // namespace gmic_ofx
 
 #endif
