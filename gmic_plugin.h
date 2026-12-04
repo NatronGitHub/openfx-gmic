@@ -250,7 +250,8 @@ struct GmicStatusRun
 // that the run leaves (MainWindow.cpp in GreycLab/gmic-qt: onPreviewImageAvailable(),
 // onGUIDynamismRunDone()): runs the preview command with sequenceData's values, as the run made
 // before the main command of a preview-first filter (see pluginProcess), on its input images
-// scaled down to G'MIC-Qt's preview size (at most 512 pixels), with G'MIC-Qt's _preview_timeout,
+// scaled down to G'MIC-Qt's preview size (at most 512 pixels; not for a filter whose preview is of
+// the full image, "*"), with G'MIC-Qt's _preview_timeout,
 // and sets in sequenceData the values that its status gives (FilterParametersWidget::setValues()
 // in G'MIC-Qt), and gives the visibilities (GmicStatusRun::visibility). Its own results are
 // discarded. Called from the instance changed action, for the press of a push button (issue

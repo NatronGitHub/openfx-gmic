@@ -1317,9 +1317,11 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 				"compares the input and the result.";
 		}
 		if (paramType == "button") {
-			globalDataP->param[p].hint = "Runs the filter's preview command once with this button pressed, on the input "
-				"scaled down to at most 512 pixels, then sets the parameters that the filter changes in that run, as "
-				"G'MIC-Qt does after a click. Renders get 0 for it.";
+			// (a preview of the full image, "*", runs on the input at full size: see pluginRunStatus)
+			const bool fullImage = effectData.previewFactor == EffectData::PreviewFactor::FullImage;
+			globalDataP->param[p].hint = string("Runs the filter's preview command once with this button pressed, on the input") +
+				(fullImage ? "" : " scaled down to at most 512 pixels") + ", then sets the parameters that the filter "
+				"changes in that run, as G'MIC-Qt does after a click. Renders get 0 for it.";
 		}
 		if (paramType == "pointenabled") {
 			globalDataP->param[p].hint = (param.removable < 0) ?
@@ -4732,7 +4734,9 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	// fits in kPressPreviewSize pixels (fullCommand then gives its size in _preview_width...), each
 	// one's offset from Source as well (issue #313), as G'MIC-Qt scales them (scaledSize,
 	// scaledOffset), and names them with it (GmicProcessor::updateImageNames). The status values
-	// that depend on the image size may differ slightly from a full-size run's.
+	// that depend on the image size may differ slightly from a full-size run's. Not for a filter
+	// whose preview is of the full image ("*", PreviewFactor::FullImage): G'MIC-Qt previews it on
+	// the inputs at full size (GmicProcessor::execute(), previewFromFullImage).
 	SequenceData proxy = sequenceData;
 	std::vector<std::vector<float>> proxyBuffers(nofImages);
 	{
@@ -4743,7 +4747,8 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 		// Resize Mode "Downsample 1/N" divides the size again (fullCommand): at most
 		// kPressPreviewSize in all
 		const int ds = downsampleFactorOf(&sequenceData, globalDataP);
-		if (extent > kPressPreviewSize * ds) {
+		const bool fullImage = effectData.previewFactor == EffectData::PreviewFactor::FullImage;
+		if (extent > kPressPreviewSize * ds && !fullImage) {
 			const double factor = (double)kPressPreviewSize * ds / extent;
 			const World& source = sequenceData.inWorld[0];
 			const int sourceTop = source.origin_y + scaledSize(source.height, factor);

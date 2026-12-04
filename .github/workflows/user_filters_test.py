@@ -48,6 +48,9 @@ With --ofxh, two instances in one process (clip_changes_host.py) must count thei
 failed render must leave the count, the press of a button must add to it (but not on a Source larger
 than the press's preview image, a smaller copy), and a change of Inputs or a fave picked must start
 it again, as G'MIC-Qt empties _persistent when its input mode changes or a fave is selected.
+With --ofxh, the press of User File Full Image Press's button, whose preview is of the full image
+("*"), must run its preview on a large Source at full size, as G'MIC-Qt does, not on its 512-pixel
+preview image, and the next render must start with the _persistent that the press left.
 User File Layer Place shows where Layer -1, smaller than Source and elsewhere, is relative to
 Source: the same with Resize Mode Dynamic, Downsample 1/2 and Downsample 1/4, which divide each
 input's size and position by N (#310). User File Layer Fill's Layer -1 output, that layer at its
@@ -748,6 +751,14 @@ PERSISTENT_STEPS = [
     (['render', 0], [2, 0]),
     (['render', 0], [4, 0]),
     (['render', 1], [3, 0]),
+]
+# a filter whose preview is of the full image ("*"): its press, on a Source larger than G'MIC-Qt's
+# preview image, must run on it at full size (check_full_image_press): (step, [Width, or the red of
+# a render, runs])
+FULL_PRESS_PLUGIN = 'eu.gmic.UserFileFullImagePress'
+FULL_PRESS_STEPS = [
+    (['press', 'Measure'], [640, 1]),
+    (['render', 0], [7, 0]),  # (the press's _persistent, for the full-size inputs)
 ]
 # (the same) on a Source larger than G'MIC-Qt's preview image: a press runs on a smaller copy,
 # and what it leaves is not a full-size render's
@@ -2006,6 +2017,24 @@ def check_persistent(host, plugins, work, ofxh_dir):
     return problems
 
 
+def check_full_image_press(plugins, work, ofxh_dir):
+    """Presses FULL_PRESS_PLUGIN's button on a large Source: its full-image preview gets it at full size.
+
+    Args:
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+        ofxh_dir: the directory of the ofxh module.
+
+    Returns:
+        A list of problems, empty if each of FULL_PRESS_STEPS gave its Width and runs.
+    """
+    problems = host_steps(plugins, work, ofxh_dir, FULL_PRESS_PLUGIN, 'Width', 'a large input', FULL_PRESS_STEPS,
+                          PERSISTENT_LARGE_SIZE)
+    if not problems:
+        print('full-image preview: the press on a %s Source runs at full size' % PERSISTENT_LARGE_SIZE)
+    return problems
+
+
 def host_steps(plugins, work, ofxh_dir, pid, param, name, cases, size=None):
     """Makes the steps of cases on a plug-in with clip_changes_host.py, and checks their results.
 
@@ -2889,6 +2918,8 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     else:
         print('status after clip changes (#304): not checked (no --ofxh)')
     problems += check_persistent(host, plugins, work, ofxh_dir)
+    if ofxh_dir:
+        problems += check_full_image_press(plugins, work, ofxh_dir)
     problems += check_downsample(host, plugins, work)
     problems += check_sequence(host, plugins, work)
     problems += check_scratch_folders(host, plugins, work)
