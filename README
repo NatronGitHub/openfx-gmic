@@ -24,7 +24,7 @@ code: only code compatible with the CeCILL-C option (pocketfft is BSD-3-Clause, 
 CeCILL-B). The default (GPL) build also includes community filters under other licences
 (CeCILL-only, GPL, non-commercial: see gmic_stdlib_commercial.txt), and GPL builds may link FFTW
 (GPL) instead of pocketfft (FFT=fftw3). The licence texts are installed in the bundle's
-Contents/Resources. COMMERCIAL builds are no longer CI-tested, and are low priority.
+Contents/Resources. COMMERCIAL builds are not CI-tested, and are low priority.
 
 Getting the sources
 -------------------
@@ -198,7 +198,7 @@ gmic_ofx_log) are in G'MIC's folder, where G'MIC and G'MIC-Qt keep theirs (G'MIC
 gmic_qt_faves.json, G'MIC's update file): $GMIC_PATH if it is set, else $XDG_CONFIG_HOME/gmic,
 else ~/.config/gmic if ~/.config exists, else ~/gmic (Windows: %GMIC_PATH%, else
 %XDG_CONFIG_HOME%\gmic, else %APPDATA%\gmic). Without these variables, it is ~/.config/gmic
-when ~/.config exists, as before (Windows: %APPDATA%\gmic).
+when ~/.config exists (Windows: %APPDATA%\gmic).
 
 The filters come from the first of these that the plug-in can use:
 - gmic_ofx.gmic in G'MIC's folder, if not empty;
@@ -249,8 +249,8 @@ files that the user chose: such a run reads the user's input folders (Map from R
 Folder), and a filter that writes in every run of its preview command writes into the user's
 folder then, as in G'MIC-Qt. Only the plug-in's measuring runs of a filter (the size prediction's
 probes and the sequence's length run) get, for every folder parameter, a temporary folder, and for
-every fileout() parameter (a file that the filter writes) a file in it, removed afterwards (issues
-#291, #314): e.g. Variable-Density Hilbert Curve's Output SVG File and Export RGB-565 File's
+every fileout() parameter (a file that the filter writes) a file in it, removed afterwards: e.g.
+Variable-Density Hilbert Curve's Output SVG File and Export RGB-565 File's
 Filename. Gradient [from Curve] only takes the name of its Save Gradient As file, and writes into
 GIMP's gradients folder in those runs too (then with a temporary path as the gradient's name).
 The parser also leaves out, before these rules, the interactive filters ("[interactive]" in their
@@ -359,7 +359,7 @@ without overlays, keep the host's own handles, if it has some.
 Rendering
 ---------
 
-Results of another size (issue #175): as in G'MIC-Qt, a filter's result may be larger, smaller or
+Results of another size: as in G'MIC-Qt, a filter's result may be larger, smaller or
 moved (Rotate, frames, crops, Upscale [Scale2x]..., or a pos(x,y) in the result's name, from
 Source's top-left corner). The Resize Mode (in Advanced Options) chooses the output:
 - Dynamic, the default: the result's size and position. If some result of the filter's run has a
@@ -369,7 +369,7 @@ Source's top-left corner). The Resize Mode (in Advanced Options) chooses the out
   e.g. Upscale [Scale2x], frames, rotations, montages, and also crops, downscales and tiles
   without a pos, which G'MIC-Qt places at the top-left corner) the result keeps Source's
   bottom-left corner, the origin of OFX images: a 2x upscale of a 1920x1080 Source at 0,0 is at
-  0,0-3840,2160, a 50% downscale at 0,0-960,540 (issue #238). OpenFX needs the
+  0,0-3840,2160, a 50% downscale at 0,0-960,540. OpenFX needs the
   size and position before the render: the plug-in runs the filter on opaque gradient images and
   predicts them:
   - three small probes with Source's long side at 64, 80 and 96 pixels (the inputs' proportions
@@ -398,8 +398,8 @@ Source's top-left corner). The Resize Mode (in Advanced Options) chooses the out
   where it blocks the GUI (in Natron, the interface can freeze that long after each edit), and
   30 min in a host that renders in the background (NatronRenderer, natron -b), so that slow
   filters such as Nonscape - Woods (about 3 min a probe on a CI runner) are usually not cropped
-  there, while a filter that never ends on the probe images doesn't hang the render (issue
-  #228). Another value replaces the interactive limit; in a background host, it only raises the
+  there, while a filter that never ends on the probe images doesn't hang the render.
+  Another value replaces the interactive limit; in a background host, it only raises the
   automatic one. Past the limit, the output keeps Source's size (a note on stderr, and the node's
   warning says to raise the limit), and the same values, sizes and limit are not tried again
   for 30 s. In a background render, a generator's first frame (every frame, with animated
@@ -412,7 +412,7 @@ Source's top-left corner). The Resize Mode (in Advanced Options) chooses the out
   When a prediction failed or ran out of time (e.g. Nonscape - Woods in the GUI), the first
   render keeps Source's size, cropped or padded, and the next renders with the same settings
   (the other frames, unless a parameter is animated or Output Layer is "Frame") get the size and
-  position that it found (issue #228).
+  position that it found.
   Natron keeps the region of definition of each frame until the next edit: the frame shown when
   you edit stays cropped or padded, also when a Write node renders it from the GUI (after a
   timeout, raise the node's Size Prediction Limit to avoid it). In a background render, a
@@ -420,26 +420,26 @@ Source's top-left corner). The Resize Mode (in Advanced Options) chooses the out
   render ends, and so can a filter slower than the limit.
 - Fixed (Inplace): Source's size and position. A result of another size is placed as with
   Dynamic, then cropped or padded to Source's rectangle, never resized: switching between Fixed
-  and Dynamic never moves the content (before #238, Fixed cropped from the top-left corner and
-  ignored pos).
+  and Dynamic never moves the content.
 - Downsample 1/N: the filter runs on the inputs downsampled N times (each one's size divided by
   N, rounded, at least 1 pixel, and its position from Source divided by N, truncated, as in
   G'MIC-Qt's zoomed preview, which leaves the position of a layer left of the image unscaled).
   Each result is then scaled back by N, its size and its position (by Source's size over its
   downsampled size, exactly N when N divides it), and placed as with Fixed: a lower-resolution
-  version of Fixed's output (before #318, every result was stretched to Source's rectangle).
+  version of Fixed's output.
   Like Fixed, it keeps Source's rectangle: for a filter that makes the image larger (a frame, a
-  border, a rotation), use Dynamic (#324).
-Results of Source's size render as before in every mode. The inputs may have any size and
-position (the plug-in supports OpenFX multi-resolution); a layer input elsewhere than Source gets
-its offset from Source as its pos(x,y), as in G'MIC-Qt. On hosts without multi-resolution, the
-output always has Source's size, and every mode resizes the result to it, as before.
+  border, a rotation), use Dynamic.
+A result of Source's size without a pos(x,y) has Source's rectangle in every mode. The inputs
+may have any size and position (the plug-in supports OpenFX multi-resolution); a layer input
+elsewhere than Source gets its offset from Source as its pos(x,y), as in G'MIC-Qt. On hosts
+without multi-resolution, the output always has Source's size, and every mode resizes the
+result to it.
 
-Layer inputs (issues #187, #289): the filters that use several layers in G'MIC-Qt have input
+Layer inputs: the filters that use several layers in G'MIC-Qt have input
 clips Layer -1 to Layer -15 after Source, the layers below the active one, which is Source. The
 filters that declare G'MIC-Qt's "Active and below" input mode (Blend [Fade], Fade Layers...) have
-Layer -1 only (#336), since G'MIC-Qt gives them the active layer and the one below it: a project
-saved before with Layer -2, Layer -3 or Layer -4 connected loses these connections (Natron logs
+Layer -1 only, since G'MIC-Qt gives them the active layer and the one below it: a project saved by
+an older version with Layer -2, Layer -3 or Layer -4 connected loses these connections (Natron logs
 "Could not find input named Layer -2" and shows its error log), and their time offsets, silently.
 The Inputs parameter of every filter with layer inputs is G'MIC-Qt's "Input layers": Active
 passes Source alone, and ignores the layer inputs; All (Active and below for the filters that
@@ -454,7 +454,7 @@ every input. A project saved before Inputs existed loads with its default: on a 
 declared input mode, connected layer inputs and Layers from Source are then ignored, on every
 host, until Inputs is set to All.
 
-Several results (issue #207): filters such as Light Leaks or Rooster make several layers, which
+Several results: filters such as Light Leaks or Rooster make several layers, which
 GIMP composites after G'MIC-Qt's Apply. Output Layer (in Advanced Options) picks the output:
 Merged, the default, is that composite (each result's mode, opacity and position, as G'MIC's
 gui_merge_layers merges them); Layer 0, Layer -1... one result, counted from the top of the
@@ -463,9 +463,9 @@ Layers) give the image back when Merged: pick Layer 0, Layer -1... to see one la
 play them over time. If gui_merge_layers fails on the results (e.g. a result with more than 4
 channels, or a layer name it can't read), Merged outputs Layer 0, with a warning on the node.
 
-Sequence generators (issue #255): the filters of G'MIC's Sequences folders (3D Text Pointcloud,
+Sequence generators: the filters of G'MIC's Sequences folders (3D Text Pointcloud,
 3D Tiles, Edges on Fire, Lava Lamp, Moiré Animation, Object Animation, Spatial Transition, and the
-ten [Animated] filters, issue #291) make an animation from one image, which G'MIC-Qt gives as
+ten [Animated] filters) make an animation from one image, which G'MIC-Qt gives as
 layers. The plug-in runs such a filter once, on Source (and its layer inputs) at the Input Frame,
 with its parameters' values at that frame, and outputs its results as a sequence: with Output
 Layer "Frame", their default, result k is frame Input Frame + Output Offset + k, and the output
@@ -478,7 +478,7 @@ results are kept as those of Output Layer "Frame", within the same memory budget
 change of Output Offset; past the budget, the filter runs for each frame of the sequence. G'MIC
 has no way to say that a filter can make one frame alone, so the plug-in always runs it whole.
 The frames before the sequence, and after it once its length has been measured (in the general
-context), don't run the filter, its size prediction or its inputs (issue #293): the host needn't
+context), don't run the filter, its size prediction or its inputs: the host needn't
 render the inputs for them.
 The [Animated] filters (3D Elevation, 3D Extrusion, 3D Image Object, B&W Pencil, B&W Stencil,
 Cartoon, Edges, Lissajous, Rodilius, Soft Glow) animate a filter's parameters from their starting
@@ -490,12 +490,12 @@ Mode Dynamic) save theirs into a temporary folder, which they remove (see "Filte
 (as) Frames off, the filter gives no frames: the output is Source, or with Output (as) Files on,
 the render fails (G'MIC's result is empty) once the files are saved.
 
-Inputs at other frames (issue #292): the sequence generators read Source at their Input Frame, and
+Inputs at other frames: the sequence generators read Source at their Input Frame, and
 the layer time offsets of the multi-layer filters read a layer at the frame rendered plus its
 offset. Both need the host's OpenFX temporal clip access (Natron has it). On a host without it,
 the plug-in reads no input at another frame, which OpenFX requires: a sequence generator's
 renders fail, with an error on the node, without running its length measure, its size prediction
-or its inputs (issue #302: its frame range is Source's), and the layer time offsets are ignored
+or its inputs (its frame range is Source's), and the layer time offsets are ignored
 (every layer at the frame rendered), with a warning on the node when one isn't 0 (both in the log,
 on a host without persistent messages).
 
