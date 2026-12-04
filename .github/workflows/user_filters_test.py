@@ -21,6 +21,8 @@ Source, its output must be declared opaque, but not User File Add Alpha's, whose
 alpha, nor User File Opaque Crop's, a smaller RGB result, which leaves the rest transparent. User
 File Keep gives its input back: on an image with alpha 0.5 that hostDemo says is opaque, the output
 must be opaque; unpremultiplied, it keeps the alpha.
+User File Empty File fills its output with 50 per argument: its empty File, the last parameter, is
+none for G'MIC, as in G'MIC-Qt (1), and a file name is one (2).
 User File Button and User File Status Visibility have push buttons (#174): renders get 0 for
 them, and a press (hostDemo's -s <button>, an instance changed action) runs the preview command
 once with 1, whose status sets parameter values, which the report's params then show, also as a
@@ -226,6 +228,8 @@ EXPECTED = {
     'eu.gmic.UserFileDepth': (1.0, 0.0, 0.0, 1.0),
     # 50 per channel of Source: 4, the test's input is RGBA (see check_input_channels)
     'eu.gmic.UserFileInputChannels': (200 / 255.0,) * 3 + (1.0,),
+    # 50 per argument: its empty File, last, is none, as in G'MIC-Qt (see check_empty_file)
+    'eu.gmic.UserFileEmptyFile': (50 / 255.0,) * 3 + (1.0,),
     # the main command's result, with the preview's _persistent (red) and status (green, blue;
     # #206), and with an image stored in _persistent
     'eu.gmic.UserFilePersistent': (0.75, 0.5, 0.3),
@@ -903,6 +907,8 @@ OPAQUE_CROP_PLUGIN = 'eu.gmic.UserFileOpaqueCrop'
 OPAQUE = 'OfxImageOpaque'
 PREMULTIPLIED = 'OfxImageAlphaPremultiplied'
 UNPREMULTIPLIED = 'OfxImageAlphaUnPremultiplied'
+# 50 per argument that it gets (see check_empty_file)
+EMPTY_FILE_PLUGIN = 'eu.gmic.UserFileEmptyFile'
 HALF_ALPHA_FILE = 'half_alpha.pfm'
 HALF_ALPHA = 0.5
 # (#291) the start of the name of the plug-in's temporary folders (ScratchFolders)
@@ -2585,6 +2591,26 @@ def check_input_channels(host, plugins, work):
     return problems
 
 
+def check_empty_file(host, plugins, work):
+    """Checks that a file name is an argument, while an empty file parameter, last, is none.
+
+    EMPTY_FILE_PLUGIN fills its output with 50 per argument: with its File set, it gets 2 (its
+    EXPECTED output, with File empty, is 1, as G'MIC-Qt's "" gives: G'MIC drops an empty last
+    argument).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the filter got 2 arguments.
+    """
+    found, _, _ = render_report(host, plugins, work, EMPTY_FILE_PLUGIN, ['-s', 'File=out.cimg'],
+                                (100 / 255.0,) * 3 + (1.0,))
+    return ['%s with a File: %s' % (EMPTY_FILE_PLUGIN, p) for p in found]
+
+
 def write_half_alpha(path):
     """Writes a Pf file of the test's input size, HALF_ALPHA everywhere.
 
@@ -3296,6 +3322,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_scratch_folders(host, plugins, work)
     problems += check_folder_size(host, plugins, work)
     problems += check_input_channels(host, plugins, work)
+    problems += check_empty_file(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
         problems.append("no note that the file's own definition of 'fx_thin_edges' is kept")
     if name == USER_FILE:
