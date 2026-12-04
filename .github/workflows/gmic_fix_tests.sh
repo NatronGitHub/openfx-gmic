@@ -69,4 +69,12 @@ check 243 "fill of a value-sequence-like formula whose run() re-allocates the im
 # G'MIC 4.1.0 (not reported upstream yet): the hot fix fx_thin_edges
 check 329 "Thin Edges' command, called by three community filters (fx_thin_edges)" "64,64,1,0,255,128" \
   64,64,1,1,'x<32?0:255' fx_thin_edges 0,15,0 e '{w},{h},{s},{im},{iM},{wh-is/255}'
+# Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
+# the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
+# which G'MIC 4.1.0 no longer reads as 'l[]').
+# GreycLab/gmic-community (upstream draft #333, not filed yet): the hot fix fx_rep_imgs2mapvals_preview
+check 333 "Map from Reference from a file (fx_rep_imgs2mapvals_preview)" "~^1,64,64,4,.*Available for Export!" \
+  64,64,1,3,'[x,y,x+y]*2' o ref.cimg rm 64,64,1,3,x _preview_area_width=64 _preview_area_height=64 \
+  fx_rep_imgs2mapvals_preview '1,0,"ref.cimg","",1,0,0,0,0,".","output",0,"","",50,0,0,"","","","","","","0,0","","",0,0' \
+  e '{$!},{w},{h},{s},${}'
 exit $status
