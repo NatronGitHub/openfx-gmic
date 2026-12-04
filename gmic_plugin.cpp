@@ -1208,6 +1208,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		float d4 = 0.f;
 		const EffectParameter& param = effectData.param[i];
 		std::string name = param.name;
+		std::string label = param.label; // (see EffectParameter::label)
 		// a filter parameter must not reuse the name of a parameter added below (none does in
 		// G'MIC 4.0.7, but a clash would make the host reject the duplicate parameter)
 		static const vector<string> reservedNames = [] {
@@ -1224,6 +1225,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		if (std::find(reservedNames.begin(), reservedNames.end(), name) != reservedNames.end() ||
 			(effectData.sequence && (name == kSequenceGroup || name == kInputFrameParam || name == kOutputOffsetParam))) {
 			name += " (filter)";
+			label += " (filter)";
 		}
 		const std::string& minValue = param.minValue;
 		const std::string& maxValue = param.maxValue;
@@ -1310,8 +1312,9 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		// the parser stores in defaultValue (it used to be passed as an empty string)
 		const std::string& paramText = (paramType == "value") ? defaultValue : text;
 		globalDataP->param[p] = Parameter(
-		  name, "", t, (float)stringToDouble(minValue), (float)stringToDouble(maxValue), d1, d2, d3, d4, paramText);
+		  name, label, t, (float)stringToDouble(minValue), (float)stringToDouble(maxValue), d1, d2, d3, d4, paramText);
 		globalDataP->param[p].flags = flags;
+		globalDataP->param[p].optionLabels = param.optionLabels;
 		// as G'MIC-Qt, "_0" hides the parameter and "_1" disables it (a hidden one still passes its value)
 		if (h || param.visibility == EffectParameter::Visibility::Hidden) {
 			globalDataP->param[p].displayStatus = DisplayStatus::Hidden;

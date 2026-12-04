@@ -3,9 +3,9 @@
 // change to these rules can't go unnoticed; and the value() placeholder rule in a locale with a
 // decimal comma (fr_FR or de_DE, "skipped" if the system has none); the name, command and
 // preview command of a filter as G'MIC-Qt reads them, the reader of G'MIC-Qt's faves file
-// (gmic_faves.cpp, #185), and the unescaping of texts (textUnescaped, #254). Exits 1 if a case
-// fails. Built and run by ci.yml with gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and
-// gmic_log.cpp (see there).
+// (gmic_faves.cpp, #185), the unescaping of texts (textUnescaped, #254), and the labels and
+// choice options that the host shows. Exits 1 if a case fails. Built and run by ci.yml with
+// gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and gmic_log.cpp (see there).
 #include <clocale>
 #include <cstdio>
 #include <string>
@@ -13,6 +13,7 @@
 
 #include "gmic_faves.h"
 #include "gmic_parser.h"
+#include "gmic_string.h"
 
 namespace {
 
@@ -154,6 +155,16 @@ const char* const kInputModes =
 	"#@gui : Source = choice(\"Layer(s)\",\"From File\")\n"
 	"#@gui Test Mode Text Not Layers : fx_mt, fx_mt\n"
 	"#@gui : Source = choice(\"Sublayer(s)\",\"From File\")\n";
+
+// The labels and choice options that the host shows (EffectParameter::label, optionLabels): as
+// G'MIC-Qt, the plain text of the HTML ones, the others as they are; the names and the options
+// themselves, which saved projects use, as written
+const char* const kLabels =
+	"#@gui Test Labels : fx_lb, fx_lb\n"
+	"#@gui : 10. Density &#40;&#37;&#41; = float(1,0,2)\n"
+	"#@gui : Mode = choice(\"On &#40;Extrapolate&#41;\",\"All 90&deg; Rotations\",\"<i>A</i>  &amp;  B\",\"Two  Spaces\")\n"
+	"#@gui : Center &#40;%&#41; = point(50,50,1)\n"
+	"#@gui : a < b = float(1,0,2)\n";
 
 // "<name>" in <category>[, no command][, sequence], or "hidden" (d null)
 std::string describe(const gmic_ofx::EffectData* d)
@@ -329,6 +340,27 @@ int main()
 		if (!ok) ++failed;
 		std::printf("%s textUnescaped(%s): %s (expected %s)\n", ok ? "ok" : "FAIL", c.text, visible(got).c_str(),
 			visible(c.expected).c_str());
+	}
+	// the labels: "name|label" per parameter, then the choice's "option|label" (';'-separated)
+	{
+		const std::vector<gmic_ofx::Filter> labelFilters = gmic_ofx::gmic_parse_multi(kLabels);
+		const gmic_ofx::EffectData* const d = find(labelFilters, "eu.gmic.TestLabels");
+		std::string got = d ? std::string() : std::string("hidden");
+		for (size_t i = 0; d && i < d->param.size(); ++i) {
+			const gmic_ofx::EffectParameter& p = d->param[i];
+			got += p.name + "|" + p.label + ";";
+			const std::vector<std::string> options = gmic_ofx::strSplit(p.text, '|');
+			for (size_t k = 0; p.paramType == "choice" && k < options.size(); ++k) {
+				got += options[k] + "|" + (k < p.optionLabels.size() ? p.optionLabels[k] : std::string("?")) + ";";
+			}
+		}
+		const std::string expected = "10. Density &#40;&#37;&#41;|10. Density (%);"
+			"Mode|Mode;On &#40;Extrapolate&#41;|On (Extrapolate);All 90&deg; Rotations|All 90\xc2\xb0 Rotations;"
+			"<i>A</i>  &amp;  B|A & B;Two  Spaces|Two  Spaces;"
+			"Center &#40;%&#41;|Center;Center &#40;%&#41; Enabled|Center Enabled;a < b|a < b;";
+		const bool ok = got == expected;
+		if (!ok) ++failed;
+		std::printf("%s eu.gmic.TestLabels: %s (expected %s)\n", ok ? "ok" : "FAIL", visible(got).c_str(), visible(expected).c_str());
 	}
 	// the declared input modes: the id, then multiLayer, activeAndBelow and declaredAll
 	const std::vector<gmic_ofx::Filter> modeFilters = gmic_ofx::gmic_parse_multi(kInputModes);

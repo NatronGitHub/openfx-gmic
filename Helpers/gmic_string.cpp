@@ -240,6 +240,8 @@ static long entityCodePoint(const string& e)
 		{ "amp", '&' }, { "lt", '<' }, { "gt", '>' }, { "quot", '"' }, { "apos", '\'' },
 		{ "nbsp", ' ' }, // a plain space, as before
 		{ "hearts", 0x2665 },
+		// the other named entities of the stdlib's names, choices and notes
+		{ "agrave", 0xE0 }, { "bull", 0x2022 }, { "copy", 0xA9 }, { "deg", 0xB0 },
 	};
 	if (e.size() >= 2 && e[0] == '#') {
 		const bool hex = (e[1] == 'x' || e[1] == 'X');

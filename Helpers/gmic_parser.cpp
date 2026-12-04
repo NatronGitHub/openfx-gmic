@@ -322,6 +322,15 @@ static void pointColormap(vector<EffectParameter>& params)
 	}
 }
 
+// G'MIC-Qt's plain text of a parameter's name or of a choice's option (HtmlTranslator::html2txt):
+// a text with HTML tags or entities without them, its blanks collapsed and trimmed (as
+// QTextDocument::toPlainText()); any other text as it is
+static string labelText(const string& s)
+{
+	const string text = strXmlToText(s);
+	return text == s ? s : strCollapsedBlanks(text);
+}
+
 static
 void processParam(const string& s, EffectParameter& cp)
 {
@@ -331,6 +340,7 @@ void processParam(const string& s, EffectParameter& cp)
 	cp.maxValue = "";
 	cp.defaultValue = "";
 	cp.text = "";
+	cp.optionLabels.clear();
 	int p2 = (int)r.find("=");
 	if (p2 < 0) return;
 	// skip a "#@gui :" style prefix if still present; a ':' ending the name itself
@@ -407,6 +417,9 @@ void processParam(const string& s, EffectParameter& cp)
 		}
 		cp.text += strTrim(c[(int)c.size() - 1]);
 		strReplace(cp.text, "\"", "");
+		for (const string& option : strSplit(cp.text, '|')) {
+			cp.optionLabels.push_back(labelText(option));
+		}
 		cp.minValue = "0";
 		cp.maxValue = std::to_string((int)c.size() - 1);
 	} else if (cp.paramType == "color") {
@@ -846,6 +859,11 @@ static void gmic_parse_single(const string& content, EffectData& cd)
 		e.maxValue = "1";
 		e.removable = cd.param[i].removable;
 		cd.param.insert(cd.param.begin() + i + 1, e);
+	}
+	// (a point's and its checkbox's without " (%)", also when the name writes it with entities)
+	for (EffectParameter& p : cd.param) {
+		const bool point = p.paramType == "point" || p.paramType == "pointenabled";
+		p.label = point ? pointDisplayName(labelText(p.name)) : labelText(p.name);
 	}
 	const char inputMode = declaredInputMode(content);
 	cd.multiLayer = usesSeveralLayers(content, inputMode);
