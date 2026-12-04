@@ -118,11 +118,14 @@ of the sequence (not after its end, whose length the time domain measured, #293)
 User File Sequence Files saves its frames into its Output Folder (#291): rendered on a large
 Source, the folder must hold only the render's frames, at the output's size, and its Last Frame
 file (#314), not those of the plug-in's length run and size probes, which write into temporary
-folders and remove them (nothing at frame 0, before the sequence); the
-press of User File Folder Export's button must export into its Folder.
+copies of the folders and remove them (nothing at frame 0, before the sequence); the
+press of User File Folder Export's button must export into its Folder. User File Folder Size,
+rendered on a large Source, sizes its result from an image in its Folder and saves its input
+there: the size probes must read the image (the output has its size, without a warning), and
+the folder must hold only the image and the render's file.
 User File Status Folders' status gives its folder() and fileout() back, and reads its file: after
 edits, on hostDemo and (with --ofxh) on clip_changes_host.py, they must keep the user's values and
-the runs for the status must have read the user's file (only the probes get temporary folders), and
+the runs for the status must have read the user's file (only the probes get temporary copies), and
 the render's main command, after its preview command, must get the user's folder and file. With
 --stdlib, the press of Premade Palette's Export Palette, whose status also gives its Output
 Location back, must export into that folder.
@@ -879,6 +882,15 @@ SEQUENCE_PLUGIN = 'eu.gmic.UserFileSequence'
 SEQUENCE_FILES_PLUGIN = 'eu.gmic.UserFileSequenceFiles'
 # (#291) exports into its Folder when its Export button is pressed (see check_scratch_folders)
 FOLDER_EXPORT_PLUGIN = 'eu.gmic.UserFileFolderExport'
+# (#291) sizes its result from an image in its Folder, and saves its input there (see
+# check_folder_size)
+FOLDER_SIZE_PLUGIN = 'eu.gmic.UserFileFolderSize'
+FOLDER_SIZE_IMAGE = 'openfx_test_size.pfm'
+FOLDER_SIZE = (200, 50)
+# more files than the plug-in copies for a measuring run (kScratchCopyFiles, 256)
+FOLDER_TOO_MANY = 300
+# User File Sequence Files's time domain: Input Frame 1, its 2 frames
+SEQUENCE_FILES_TIME_DOMAIN = [1, 2]
 # fills its output with 50 per channel of Source that it gets (see check_input_channels)
 INPUT_CHANNELS_PLUGIN = 'eu.gmic.UserFileInputChannels'
 # gives its input back (see check_input_channels), on an input whose alpha is HALF_ALPHA
@@ -2395,6 +2407,104 @@ def check_scratch_folders(host, plugins, work):
     return problems
 
 
+def check_folder_size(host, plugins, work):
+    """Checks that the plug-in's measuring runs read a folder() parameter and don't write into it.
+
+    FOLDER_SIZE_PLUGIN, rendered on the large Source with FOLDER_SIZE_IMAGE in its Folder, gives
+    a result of that image's size, and saves its input into the Folder: the size prediction's
+    probes, on smaller images, must read the image (the output has its size, without a warning
+    that the result doesn't match it), and write into a copy of the folder, so the folder must
+    hold only the image and the render's input, at Source's size in pixels; the temporary directory must
+    have no folder of the plug-in's (SCRATCH_PREFIX). With FOLDER_TOO_MANY other files in the
+    folder, which the plug-in doesn't copy (the probes get an empty copy, where the filter fails),
+    the size is not predicted: the output keeps Source's size, with the warning that the result
+    doesn't match it. SEQUENCE_FILES_PLUGIN, whose Output Folder holds FOLDER_TOO_MANY files, must
+    keep its sequence's time domain: its length run, which only writes into the folder, runs.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the folder was read and left as the render wrote it.
+    """
+    problems = []
+    misread = 'the result does not match the output: the probes did not read the folder'
+    # (each case: the number of other files in the folder, and whether the size is predicted:
+    # with more than the plug-in copies, the first render keeps Source's size, cropped, with a
+    # warning)
+    for others, predicted in ((0, True), (FOLDER_TOO_MANY, False)):
+        name = '%s with %d other files' % (FOLDER_SIZE_PLUGIN, others)
+        folder = tempfile.mkdtemp(prefix='folder.', dir=work)
+        tmp = tempfile.mkdtemp(prefix='tmp.', dir=work)
+        try:
+            render_plugins.write_input(os.path.join(folder, FOLDER_SIZE_IMAGE), *FOLDER_SIZE)
+            others_files = ['openfx_test_other_%03d.txt' % k for k in range(others)]
+            for f in others_files:
+                with open(os.path.join(folder, f), 'w', encoding='ascii') as stream:
+                    stream.write('x')
+            args = LARGE_SOURCE_ARGS + ['-s', 'Folder=' + folder]
+            result = render_plugins.render(host, args, plugins, work, TIMEOUT,
+                                           (FOLDER_SIZE_PLUGIN, CONTEXT, []),
+                                           extra_env={'TMPDIR': tmp, 'TMP': tmp, 'TEMP': tmp})
+            if result.problem:
+                problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+                continue
+            first = first_render(result.report)
+            output = first.get('output') or {}
+            # Source's size in pixels (hostDemo makes it, with its pixel aspect ratio)
+            src = source_rod(first)
+            source = LARGE_SOURCE
+            if len(src) == 4:
+                source = (round((src[2] - src[0]) / source_par(result.report)), round(src[3] - src[1]))
+            size = FOLDER_SIZE if predicted else source
+            if (output.get('w'), output.get('h')) != size:
+                problems.append('%s: the output is %sx%s, expected %dx%d'
+                                % ((name, output.get('w'), output.get('h')) + size))
+            if (GEOMETRY_WARNING in result.log) == predicted:
+                problems.append('%s: %s' % (name, misread if predicted else
+                                            'no warning that the result does not match the output'))
+            if predicted:
+                magenta = (1.0, 0.0, 1.0, 1.0)
+                problems += ['%s: %s' % (name, p) for p in check_output(result.report, magenta)]
+            found = sorted(os.listdir(folder))
+            written = 'openfx_test_input_%dx%d.cimg' % source
+            expected = sorted([FOLDER_SIZE_IMAGE, written] + others_files)
+            if found != expected:
+                problems.append('%s: the folder has %s, expected %s'
+                                % (name, [f for f in found if f not in others_files],
+                                   [f for f in expected if f not in others_files]))
+            left = sorted(f for f in os.listdir(tmp) if f.startswith(SCRATCH_PREFIX))
+            if left:
+                problems.append('%s: left in the temporary directory: %s' % (name, left))
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+            shutil.rmtree(tmp, ignore_errors=True)
+    folder = tempfile.mkdtemp(prefix='folder.', dir=work)
+    try:
+        for k in range(FOLDER_TOO_MANY):
+            other = os.path.join(folder, 'openfx_test_other_%03d.txt' % k)
+            with open(other, 'w', encoding='ascii') as stream:
+                stream.write('x')
+        name = '%s with %d files in its Output Folder' % (SEQUENCE_FILES_PLUGIN, FOLDER_TOO_MANY)
+        args = LARGE_SOURCE_ARGS + ['-s', 'Output Folder=' + folder,
+                                    '-s', 'Last Frame=' + os.path.join(folder, 'openfx_test_last.cimg')]
+        result = render_plugins.render(host, args, plugins, work, TIMEOUT,
+                                       (SEQUENCE_FILES_PLUGIN, GENERAL_CONTEXT, []), frame='1')
+        time_domain = ((result.report or {}).get('timeDomain') or {}).get('range')
+        if result.problem:
+            problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+        elif time_domain != SEQUENCE_FILES_TIME_DOMAIN:
+            problems.append('%s: time domain %s, expected %s'
+                            % (name, time_domain, SEQUENCE_FILES_TIME_DOMAIN))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if not problems:
+        print('folder parameter read by the size prediction (#291): checked')
+    return problems
+
+
 def check_input_channels(host, plugins, work):
     """Checks the channels that the filter gets of Source, with and without Ignore Alpha.
 
@@ -3184,6 +3294,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_downsample(host, plugins, work)
     problems += check_sequence(host, plugins, work)
     problems += check_scratch_folders(host, plugins, work)
+    problems += check_folder_size(host, plugins, work)
     problems += check_input_channels(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
         problems.append("no note that the file's own definition of 'fx_thin_edges' is kept")

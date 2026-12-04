@@ -247,12 +247,19 @@ Map from Reference's Export) and the runs of the preview command for its status 
 and before the main command of a filter that needs it, as G'MIC-Qt's preview) get the folders and
 files that the user chose: such a run reads the user's input folders (Map from Reference's From
 Folder), and a filter that writes in every run of its preview command writes into the user's
-folder then, as in G'MIC-Qt. Only the plug-in's measuring runs of a filter (the size prediction's
-probes and the sequence's length run) get, for every folder parameter, a temporary folder, and for
-every fileout() parameter (a file that the filter writes) a file in it, removed afterwards: e.g.
-Variable-Density Hilbert Curve's Output SVG File and Export RGB-565 File's
-Filename. Gradient [from Curve] only takes the name of its Save Gradient As file, and writes into
-GIMP's gradients folder in those runs too (then with a temporary path as the gradient's name).
+folder then, as in G'MIC-Qt. The plug-in's measuring runs of a filter (the size prediction's probes
+and the sequence's length run) read the user's folders and never write into them: each folder
+parameter is a temporary copy of the files directly in the folder (not its subfolders; an empty copy
+for an empty folder parameter, the home folder), so that a result sized from an image in the folder
+is predicted, again when the folder's files change, and what the run writes goes into the copy. A
+folder with more than 256 files or 64 MB in all gets an empty copy (a result sized from its files is
+then cropped or padded, with a warning). A folder that the filter writes into on every render is
+probed again after each render. Output Layer "Frame" keeps a filter's results when the files of a
+folder parameter change: change a parameter to run it again. Every fileout() parameter (a file that
+the filter writes) is a file in a temporary folder, e.g. Variable-Density Hilbert Curve's Output SVG
+File and Export RGB-565 File's Filename. All of it is removed afterwards.
+Gradient [from Curve] only takes the name of its Save Gradient As file, and writes into GIMP's
+gradients folder in those runs too (then with a temporary path as the gradient's name).
 The parser also leaves out, before these rules, the interactive filters ("[interactive]" in their
 definition: they open a display window, which a host's render can't have). The filters of the
 Sequences folders are sequence generators (see "Rendering"); the rule on batch converters (a file

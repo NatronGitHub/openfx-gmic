@@ -117,6 +117,7 @@ using namespace gmic_ofx;
 #include <memory>
 #include <vector>
 #include <cctype>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cassert>
@@ -206,17 +207,24 @@ static UniqueFile openUtf8FileForReading(const string& path)
 #endif
 }
 
+// The path of a file or folder from its UTF-8 name (empty if it is not valid UTF-8 on Windows,
+// see utf8ToWide)
+static std::filesystem::path utf8Path(const string& path)
+{
+#ifdef _WIN32
+	return std::filesystem::path(utf8ToWide(path));
+#else
+	return std::filesystem::path(path);
+#endif
+}
+
 // Are the files a and b (UTF-8 paths) the same file? The same path, or both exist and are the same
 // file (std::filesystem::equivalent: the same device and inode, on Windows the same volume and
 // file index), e.g. through a symbolic link, "." or a doubled separator (issue #308).
 static bool isSameFile(const string& a, const string& b)
 {
 	if (a == b) return true;
-#ifdef _WIN32
-	const std::filesystem::path pathA(utf8ToWide(a)), pathB(utf8ToWide(b));
-#else
-	const std::filesystem::path pathA(a), pathB(b);
-#endif
+	const std::filesystem::path pathA = utf8Path(a), pathB = utf8Path(b);
 	if (pathA.empty() || pathB.empty()) return false;
 	std::error_code error;
 	const bool same = std::filesystem::equivalent(pathA, pathB, error);
@@ -1763,21 +1771,105 @@ static bool isFileOutParam(const GlobalData* globalDataP, int i)
 	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == kParamFlagsTextFileOut;
 }
 
-// The plug-in's measuring runs of a filter don't write into the user's folders (issue #291,
-// maintainer's decisions): the size prediction's probes and the sequence's length run (probeRun),
-// whose images are not the render's. The other runs get the folders and files that the user chose,
-// as in G'MIC-Qt: a render, the press of a push button (as a click, it may export into the user's
-// folder, e.g. Map from Reference's Export), and the runs of the preview command for its status
-// (after an edit, pluginRunStatus, and before a render's main command), as G'MIC-Qt's preview,
-// which reads the user's input folders (Map from Reference's From Folder) and gives its status
-// (a status that gives a folder() back, e.g. Premade Palette's, gives the user's); a filter that
-// writes in every run of its preview command writes there too. While a measuring run runs, every
-// folder() parameter is a new temporary folder (sequenceData.scratchFolder), and every fileout()
-// a file of the same name in it (issue #314), removed with what the run wrote into it. A filter
-// that only takes a fileout()'s name and writes elsewhere still writes there (Gradient [from
-// Curve] writes <GIMP folder>/gradients/<name>.ggr). Nothing for a filter without a folder() or
-// fileout() parameter. If the folder can't be made, its path is passed anyway, so that a write
-// fails rather than go into the user's folder.
+// The folder of folder() parameter i, as the filter gets it (UTF-8): the user's, or the home
+// folder if it is empty, as in G'MIC-Qt (FolderParameter::setValue(), with Settings'
+// FolderParameterDefaultValue), with '/' as Qt gives it; empty if there is none.
+static string userFolder(const SequenceData* sequenceDataP, int i)
+{
+	string folder = sequenceDataP->textValue[i];
+	if (folder.empty()) {
+		folder = homeFolder();
+		std::replace(folder.begin(), folder.end(), '\\', '/');
+	}
+	return folder;
+}
+
+// the copy of folder() parameter i in a measuring run's temporary folder (see ScratchFolders)
+static string scratchCopyOf(const string& scratchFolder, int i)
+{
+	return scratchFolder + "/folder-" + std::to_string(i);
+}
+
+// at most this many files, of at most this many bytes in all, are copied from a folder()
+// parameter's folder for a measuring run (ScratchFolders)
+static constexpr size_t kScratchCopyFiles = 256;
+static constexpr std::uintmax_t kScratchCopyBytes = 64u << 20;
+
+// The files of folder() parameter i that a measuring run gets a copy of (see ScratchFolders):
+// those directly in the user's folder, not its subfolders. None for an empty parameter, the home
+// folder (its files are the user's own, e.g. credentials, and no filter sizes a result from
+// them). tooLarge, and no file, past kScratchCopyFiles or kScratchCopyBytes: the run gets an empty
+// copy, as for an output folder that holds many frames. fingerprint: their names and sizes, or
+// "too large", for the keys of the probes (probeKey).
+struct FolderFiles
+{
+	std::vector<std::filesystem::path> files;
+	string fingerprint;
+	bool tooLarge = false;
+};
+
+static FolderFiles folderFiles(const SequenceData* sequenceDataP, int i)
+{
+	namespace fs = std::filesystem;
+	FolderFiles r;
+	if (sequenceDataP->textValue[i].empty()) return r;
+	const fs::path folder = utf8Path(sequenceDataP->textValue[i]);
+	if (folder.empty()) return r;
+	std::error_code ec;
+	std::uintmax_t bytes = 0;
+	for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+		std::error_code fileError;
+		if (!it->is_regular_file(fileError) || fileError) continue;
+		const std::uintmax_t size = it->file_size(fileError);
+		if (fileError) continue;
+		bytes += size;
+		if (r.files.size() == kScratchCopyFiles || bytes > kScratchCopyBytes) {
+			r = FolderFiles();
+			r.tooLarge = true;
+			r.fingerprint = "too large";
+			return r;
+		}
+		r.files.push_back(it->path());
+		const auto name = it->path().filename().u8string(); // (std::u8string in C++20)
+		r.fingerprint += string(name.begin(), name.end()) + ' ' + std::to_string(size) + '\n';
+	}
+	return r;
+}
+
+// the fingerprints of the folder() parameters' files (folderFiles), for the keys of the probes:
+// a result sized from them is measured again when they change
+static string folderFingerprints(const SequenceData* sequenceDataP, const GlobalData* globalDataP)
+{
+	string f;
+	for (int i = 0; i < globalDataP->nofParams; ++i) {
+		if (isFolderParam(globalDataP, i)) f += "\nfolder " + std::to_string(i) + ":\n" + folderFiles(sequenceDataP, i).fingerprint;
+	}
+	return f;
+}
+
+// The plug-in's measuring runs of a filter read the user's folders, and never write into them
+// (issue #291, maintainer's decisions): the size prediction's probes and the sequence's length
+// run (probeRun), whose images are not the render's. The other runs get the folders and files
+// that the user chose, as in G'MIC-Qt: a render, the press of a push button (as a click, it may
+// export into the user's folder, e.g. Map from Reference's Export), and the runs of the preview
+// command for its status (after an edit, pluginRunStatus, and before a render's main command), as
+// G'MIC-Qt's preview, which reads the user's input folders (Map from Reference's From Folder) and
+// gives its status (a status that gives a folder() back, e.g. Premade Palette's, gives the
+// user's); a filter that writes in every run of its preview command writes there too.
+// G'MIC doesn't say whether a filter reads a folder() or writes into it (3D Video Conversion has
+// one of each). While a measuring run runs, every folder() parameter is a copy of the user's
+// folder in a new temporary folder (sequenceData.scratchFolder, scratchCopyOf), only the owner's,
+// with the files of folderFiles, so that the run reads what a render reads (a result sized from
+// an image in the folder is predicted), and what it writes goes into the copy. A folder with too
+// many files (tooLarge, e.g. an output folder of frames) gets an empty copy: a result sized from
+// its files is then mispredicted (cropped or padded, with a warning), but a run that only writes
+// into it (a sequence's length run) still measures it. A folder that the filter writes into on
+// every render changes after each one, and the next prediction runs its probes again. Every
+// fileout() is a file of the same name in the temporary folder (issue #314). All of it is removed
+// after the run. A filter that only takes a fileout()'s name and writes elsewhere still writes
+// there (Gradient [from Curve] writes <GIMP folder>/gradients/<name>.ggr). Nothing for a filter
+// without a folder() or fileout() parameter. If the temporary folder can't be made, its path is
+// passed anyway, so that a write fails rather than go into the user's folder.
 class ScratchFolders
 {
 public:
@@ -1798,6 +1890,8 @@ public:
 			_path = tmp / ("openfx-gmic-" + std::to_string(seed) + "-" + std::to_string(counter++));
 			_made = std::filesystem::create_directory(_path, ec) && !ec;
 		}
+		// (the copies of the user's files: only for the user, also in a shared /tmp)
+		if (_made) std::filesystem::permissions(_path, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ec);
 		_active = true;
 		if (!_made) {
 			gmicLog("openfx-gmic: could not make a temporary folder for the folder parameters of a measuring run\n");
@@ -1809,7 +1903,12 @@ public:
 		string path(u8.begin(), u8.end());
 		std::replace(path.begin(), path.end(), '\\', '/');
 		_sequenceData.scratchFolder = path;
+		for (int i = 0; i < globalDataP->nofParams; ++i) {
+			if (isFolderParam(globalDataP, i)) copyFolder(folderFiles(&sequenceData, i), utf8Path(scratchCopyOf(path, i)));
+		}
 	}
+	// a folder() parameter has too many files to copy (see above)
+	bool tooLarge() const { return _tooLarge; }
 	~ScratchFolders()
 	{
 		if (!_active) return;
@@ -1823,10 +1922,27 @@ public:
 	ScratchFolders& operator=(const ScratchFolders&) = delete;
 
 private:
+	// makes the folder copy, with the files of folder (none if it is tooLarge). The copies are
+	// writable: a read-only one would stop remove_all on Windows (libstdc++)
+	void copyFolder(const FolderFiles& folder, const std::filesystem::path& copy)
+	{
+		namespace fs = std::filesystem;
+		_tooLarge = _tooLarge || folder.tooLarge;
+		std::error_code ec;
+		fs::create_directory(copy, ec);
+		if (ec) return;
+		for (const fs::path& file : folder.files) {
+			// (a file that can't be copied, e.g. removed meanwhile, is left out)
+			const fs::path to = copy / file.filename();
+			if (fs::copy_file(file, to, ec)) fs::permissions(to, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::add, ec);
+		}
+	}
+
 	SequenceData& _sequenceData;
 	std::filesystem::path _path;
 	bool _made = false; // _path was made (and is removed)
 	bool _active = false; // this object set _sequenceData.scratchFolder
+	bool _tooLarge = false; // (see tooLarge)
 };
 
 // The G'MIC argument of filter parameter i (isGmicArgument), from its value in sequenceData.
@@ -1843,11 +1959,11 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 	case ParamType::Float:
 		return floatToString(fv[0]);
 	case ParamType::Text: {
-		string text = sequenceDataP->textValue[i];
-		// a folder() in one of the plug-in's measuring runs: their temporary folder; a fileout(): a
-		// file of the same name in it, empty if the user's is (ScratchFolders)
+		const string& text = sequenceDataP->textValue[i];
+		// a folder() in one of the plug-in's measuring runs: its copy in their temporary folder; a
+		// fileout(): a file of the same name in it, empty if the user's is (ScratchFolders)
 		if (!sequenceDataP->scratchFolder.empty()) {
-			if (isFolderParam(globalDataP, i)) return quotedArgument(globalDataP, i, sequenceDataP->scratchFolder);
+			if (isFolderParam(globalDataP, i)) return quotedArgument(globalDataP, i, scratchCopyOf(sequenceDataP->scratchFolder, i));
 			if (isFileOutParam(globalDataP, i) && !text.empty()) {
 				const size_t slash = text.find_last_of("/\\");
 				const string name = slash == string::npos ? text : text.substr(slash + 1);
@@ -1855,13 +1971,7 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 					sequenceDataP->scratchFolder + "/" + (name.empty() ? string("file") : name));
 			}
 		}
-		// an empty folder() is the home folder, as in G'MIC-Qt (FolderParameter::setValue(), with
-		// Settings' FolderParameterDefaultValue): Qt gives it with '/'. Empty if there is none.
-		if (isFolderParam(globalDataP, i) && text.empty()) {
-			text = homeFolder();
-			std::replace(text.begin(), text.end(), '\\', '/');
-		}
-		return quotedArgument(globalDataP, i, text);
+		return quotedArgument(globalDataP, i, isFolderParam(globalDataP, i) ? userFolder(sequenceDataP, i) : text);
 	}
 	case ParamType::Color: {
 		string arg = floatToString(kGmicValueScale * fv[0]) + "," + floatToString(kGmicValueScale * fv[1]) + "," +
@@ -3664,6 +3774,11 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 	const EffectData& effectData = effectDataOf(globalDataP);
 	// (after the key, made with the user's folders: the probe's own)
 	const ScratchFolders scratch(probe, globalDataP);
+	if (scratch.tooLarge()) {
+		// (once per key: a lookup that finds it returns above)
+		gmicLog("G'MIC: %s: a folder parameter has more than %zu files or %u MB: the run that measures the result "
+		        "gets an empty copy of it\n", effectData.name.c_str(), kScratchCopyFiles, (unsigned)(kScratchCopyBytes >> 20));
+	}
 	try {
 		// opaque, not uniform: filters that crop a uniform border (autocrop) or the transparent
 		// parts would find no or a smaller image on blank or transparent inputs
@@ -3782,8 +3897,9 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 
 // The key of a probe of these inputs: the command line of the render (without the thread count, and
 // without the status of a preview run, which only depends on what the key holds), and the inputs'
-// sizes, offsets and channel counts. Not the frame (Output Layer "Frame"): one run gives every
-// frame's result, unless G'MIC kept only one (selected), as in the render.
+// sizes, offsets and channel counts, and the files of the folder() parameters, which the probes
+// read (folderFingerprints). Not the frame (Output Layer "Frame"): one run gives every frame's
+// result, unless G'MIC kept only one (selected), as in the render.
 static string probeKey(SequenceData& probe, const GlobalData* globalDataP, unsigned int nofImages)
 {
 	SequenceData* const sequenceDataP = &probe;
@@ -3797,7 +3913,7 @@ static string probeKey(SequenceData& probe, const GlobalData* globalDataP, unsig
 		key += '\n' + gmicInputName(sequenceDataP, globalDataP, i) + ' ' + std::to_string(in.width) + 'x' + std::to_string(in.height) +
 			'x' + std::to_string(inputSpectrum(in));
 	}
-	return key;
+	return key + folderFingerprints(sequenceDataP, globalDataP);
 }
 
 // The geometry of the result that a render of probe's inputs (their sizes and offsets) outputs,
@@ -4571,6 +4687,10 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 
 	// a filter with no command never gets here: render() copies Source (pluginPassesSourceThrough)
 	assert(!effectData.command.empty());
+	// the prediction of the region of definition for these values (a lookup), before the run: a
+	// filter that writes into its folder() changes the prediction's key (folderFingerprints)
+	const bool dynamicRender = resizeModeOf(sequenceDataP, globalDataP) == kResizeModeDynamic && hostSupportsMultiResolution();
+	const RenderPrediction prediction = dynamicRender ? renderPrediction(*sequenceDataP, *globalDataP) : RenderPrediction();
 	const bool preview = (effectData.previewOnly || sequenceDataP->floatValue[PARAM_PREVIEW][0] > 0);
 	// G'MIC-Qt's Apply follows a run of the preview command, whose _persistent and status the main
 	// command gets (FilterThread.cpp, MainWindow.cpp in GreycLab/gmic-qt): the filters whose main
@@ -4824,7 +4944,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 			// (a refined prediction with a margin: a result within the output fits, see
 			// ResultGeometry; looked up in the cache, never predicted again)
 			const bool inside = sx1 >= dx1 && sy1 >= dy1 && sx1 + sw <= dx1 + dw && sy1 + sh <= dy1 + dh;
-			const RenderPrediction predicted = !same && dynamic ? renderPrediction(*sequenceDataP, *globalDataP) : RenderPrediction();
+			const RenderPrediction predicted = !same && dynamic ? prediction : RenderPrediction();
 			const bool withinMargin = inside && predicted.geometry && predicted.geometry->hasMargin();
 			if (!same && dynamic && !withinMargin) {
 				// the output doesn't have the size that the region of definition declared (a size that
