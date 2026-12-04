@@ -60,6 +60,7 @@
 #include "gmic_plugin.h"
 #include "gmic_log.h"
 #include "gmic_parameter.h"
+#include "gmic_point_style.h"
 #include "gmic_string.h"
 
 using gmic_ofx::DisplayStatus;
@@ -670,6 +671,13 @@ private:
 	bool pointIsOn(int i, double time) const;
 	std::vector<OFX::Param*> pointIsOnParams() const;
 	std::optional<OfxRectD> sourceRoD(double time) const;
+	// the image that the points are relative to (see pointsImage)
+	struct PointsImage
+	{
+		OfxRectD rect; // canonical
+		double par; // its pixel aspect ratio
+	};
+	std::optional<PointsImage> pointsImage(double time) const;
 	void pointChangedByUser(int i, double time, bool moveToSource = true);
 	bool pointIsDefault(const Parameter& param, double x, double y) const;
 	std::optional<OfxRectD> resultRoD(const OfxRectD& sourceRod, double time, const OfxPointD& renderScale) const;
@@ -1633,6 +1641,22 @@ std::optional<OfxRectD> GMICEffect::sourceRoD(double time) const
 	return std::nullopt;
 }
 
+// The image that the points are relative to at the time the filter runs at for time (runTime: a
+// sequence generator's Input Frame), as in a render (fetchInputs): Source's region of definition,
+// else the project's frame; none if the host gives neither (no project size, or an empty one)
+std::optional<GMICEffect::PointsImage> GMICEffect::pointsImage(double time) const
+{
+	time = runTime(time);
+	if (const std::optional<OfxRectD> rod = sourceRoD(time)) {
+		return PointsImage{ *rod, hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.) };
+	}
+	const std::optional<OfxPointD> size = hostQuery([this] { return getProjectSize(); });
+	if (!size || !(size->x > 0. && size->y > 0. && std::isfinite(size->x) && std::isfinite(size->y))) return std::nullopt;
+	const OfxPointD offset = hostQuery([this] { return getProjectOffset(); }).value_or(OfxPointD{ 0., 0. });
+	return PointsImage{ { offset.x, offset.y, offset.x + size->x, offset.y + size->y },
+		hostQuery([this] { return getProjectPixelAspectRatio(); }).value_or(1.) };
+}
+
 // kPointsFromSourceParam: "<parameter name>=<x>,<y>;" for each point the plug-in moved
 void GMICEffect::pointsFromSourceRead()
 {
@@ -2004,22 +2028,15 @@ void GMICEffect::applyFave(double time)
 	}
 }
 
-// The rectangle that points are relative to at time, as in a render (fetchInputs): Source's at
-// render scale 1, else the project's frame (firstRect and firstPAR; no images)
+// The rectangle that points are relative to at time, as in a render (fetchInputs): pointsImage
+// (Source's, else the project's frame; an empty one if the host gives neither) at render scale 1
+// (firstRect and firstPAR; no images)
 GmicInputs GMICEffect::pointsFrame(double time) const
 {
+	const PointsImage image = pointsImage(time).value_or(PointsImage{ OfxRectD{}, 1. });
 	GmicInputs frame;
-	OfxRectD rect{};
-	if (const std::optional<OfxRectD> rod = sourceRoD(time)) {
-		rect = *rod;
-		frame.firstPAR = hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.);
-	} else {
-		const OfxPointD offset = getProjectOffset(), size = getProjectSize();
-		rect = { offset.x, offset.y, offset.x + size.x, offset.y + size.y };
-		frame.firstPAR = getProjectPixelAspectRatio();
-	}
-	if (!(frame.firstPAR > 0.)) frame.firstPAR = 1.;
-	frame.firstRect = toPixelEnclosing(rect, { 1., 1. }, frame.firstPAR);
+	frame.firstPAR = (image.par > 0.) ? image.par : 1.;
+	frame.firstRect = toPixelEnclosing(image.rect, { 1., 1. }, frame.firstPAR);
 	return frame;
 }
 
@@ -2334,12 +2351,14 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 
 #ifndef OFX_GMIC_COMMERCIAL
 // The point handles: SupportExt's OFX::PointsInteract (GPL: COMMERCIAL builds keep the host's own
-// handles), one per point parameter, in the colour that point() gives it (pointHandleArgs in
-// gmic_parser.cpp). A point sets its value at each pen motion, so the host renders while it moves,
-// as G'MIC-Qt refreshes its preview during a drag (when the filter is fast enough: G'MIC 4.1.0's
-// point() has no _burst argument any more, which chose between this and a render at pen-up). A
-// point is shown when its parameter is enabled and visible (pointUpdateEnabled), and when it is in
-// use (GMICEffect::pointIsOn), for the hosts that don't follow the enabled state at run time.
+// handles), one per point parameter, drawn and picked as G'MIC-Qt's keypoints (pointStyle): a disk
+// in the colour, opacity and radius that point() gives it (pointHandleArgs in gmic_parser.cpp), with
+// G'MIC-Qt's halo, or, with its centre outside Source, at the nearest point of Source with a dotted
+// edge. A point sets its value at each pen motion, so the host renders while it moves, as G'MIC-Qt
+// refreshes its preview during a drag (when the filter is fast enough: G'MIC 4.1.0's point() has no
+// _burst argument any more, which chose between this and a render at pen-up). A point is shown
+// when its parameter is enabled and visible (pointUpdateEnabled), and when it is in use
+// (GMICEffect::pointIsOn), for the hosts that don't follow the enabled state at run time.
 class GMICPointsInteract final : public OFX::PointsInteract
 {
 public:
@@ -2365,7 +2384,15 @@ private:
 	static std::vector<int> pointIndices(const GlobalData& gd);
 	static std::vector<OFX::PointsInteractPoint> points(const GlobalData& gd);
 	bool isPointShown(int i, double time) const override;
+	OFX::PointsInteractStyle pointStyle(int i, double time, const OfxPointD& pixelScale) const override;
 	void setPointValue(int i, double time, const OfxPointD& p, bool firstChange, bool dragEnd) override;
+
+	// the canonical rectangle of the image the points are relative to, none if unknown
+	std::optional<OfxRectD> pointsRect(double time) const
+	{
+		const std::optional<GMICEffect::PointsImage> image = _effect.pointsImage(time);
+		return image ? std::optional<OfxRectD>(image->rect) : std::nullopt;
+	}
 
 	GMICEffect& _effect;
 	const std::vector<int> _param;
@@ -2398,19 +2425,49 @@ bool GMICPointsInteract::isPointShown(int i, double time) const
 	return _effect.pointIsOn(_param[i], time);
 }
 
+static_assert(gmic_ofx::kPointHandleMaxRadius == OFX::kPointsInteractMaxRadius, "G'MIC-Qt's and SupportExt's largest radius");
+
+// G'MIC-Qt's keypoint (see pointHandleStyle): its opacity, kept while dragged with a negative _A,
+// and its radius; drawn and picked within the image the filter gets at the run time
+// (GMICEffect::pointsImage: Source, else the project's frame), at its nearest point of the image
+// with a dotted edge if outside (drawInside, as G'MIC-Qt's keypointToVisiblePointInWidget)
+OFX::PointsInteractStyle GMICPointsInteract::pointStyle(int i, double time, const OfxPointD& pixelScale) const
+{
+	const PointHandle& handle = _effect.globalData().param[_param[i]].pointHandle;
+	const std::optional<OfxRectD> image = pointsRect(time);
+	const gmic_ofx::PointHandleStyle h = gmic_ofx::pointHandleStyle(handle, image, pixelScale);
+	OFX::PointsInteractStyle s;
+	s.styled = true;
+	s.opacity = h.opacity;
+	s.keepOpacityWhileDragged = h.keepOpacityWhileDragged;
+	s.radius = h.radius;
+	if (image) s.drawInside = *image;
+	return s;
+}
+
 // An edit block for every change, opened and closed here, so that the plug-in's bookkeeping
 // (pointChangedByUser: the hidden kPointsFromSourceParam) is in the same undo step as the value: at
-// the first change of the drag, and at its end. A drag is never a reset: a point dropped on its
-// project default stays there (no move within Source).
+// the first change of the drag, and at its end (a click, which moves the point to it, is both). A
+// drag is never a reset: a point dropped on its project default stays there (no move within
+// Source). The value stays within -200%..300% of the image the filter gets (GMICEffect::pointsImage),
+// as G'MIC-Qt's drag gives it (pointHandleDragValue): beyond, the pen's motions give the value the
+// point already has, which is not set again (SupportExt compares the pen's positions, not the
+// values set).
 void GMICPointsInteract::setPointValue(int i, double time, const OfxPointD& p, bool firstChange, bool dragEnd)
 {
+	OFX::Double2DParam* point = pointParam(i);
+	const OfxPointD v = gmic_ofx::pointHandleDragValue(p, pointsRect(time));
+	const std::optional<OfxPointD> current = hostQuery([point, time] { return point->getValueAtTime(time); });
+	const bool changed = !current || !pointValueIs(*current, v.x, v.y);
+	if (!changed && !firstChange && !dragEnd) return;
 	OFX::ParamSet::EditBlock block(_effect, "Move point", true, OFX::ParamSet::EditBlock::eBeginNow,
 		OFX::ParamSet::EditBlock::eHostErrorsIgnore);
-	OFX::Double2DParam* point = pointParam(i);
-	if (hostQuery([point] { return point->getNumKeys(); }).value_or(0) > 0) {
-		point->setValueAtTime(time, p.x, p.y); // animated: a key at time
-	} else {
-		point->setValue(p.x, p.y);
+	if (changed) {
+		if (hostQuery([point] { return point->getNumKeys(); }).value_or(0) > 0) {
+			point->setValueAtTime(time, v.x, v.y); // animated: a key at time
+		} else {
+			point->setValue(v.x, v.y);
+		}
 	}
 	if (firstChange || dragEnd) _effect.pointChangedByUser(_param[i], time, false);
 }

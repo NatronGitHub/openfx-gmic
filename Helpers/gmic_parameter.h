@@ -154,12 +154,19 @@ struct PluginInfo
 	int minor_version = 0;
 };
 
-// the handle of a point parameter (ParamType::Point) on the host's viewer (issue #176): its colour,
-// from the _R,_G,_B arguments of point(X,Y,_removable,_R,_G,_B,...), read by the parser
-// (pointHandleArgs, pointColormap in gmic_parser.cpp); drawn by GMICPointsInteract (gmic_ofx.cpp)
+// the handle of a point parameter (ParamType::Point) on the host's viewer (issue #176), from the
+// _R,_G,_B,_[-]A,_radius arguments of point(X,Y,_removable,_R,_G,_B,_[-]A,_radius[%]), as G'MIC-Qt
+// reads its keypoint (PointParameter::initFromText), read by the parser (pointHandleArgs,
+// pointColormap in gmic_parser.cpp); drawn by GMICPointsInteract (gmic_ofx.cpp), with the style
+// that pointHandleStyle (gmic_point_style.h) gives it
 struct PointHandle
 {
 	int color[3] = { 255, 255, 255 }; // RGB, 0..255
+	int alpha = 255; // the opacity, 0..255: |_A|
+	bool keepOpacityWhileDragged = false; // _A negative (also "-0"): the dragged handle keeps its opacity
+	// G'MIC-Qt's radius (KeypointList::Keypoint::radius), in -1000..10000: in screen pixels, or, if
+	// negative, in percent of the image's diagonal ("5%" and -5 are both 5 percent)
+	float radius = 9.f;
 };
 
 struct Parameter
