@@ -387,6 +387,21 @@ void clearImage(OFX::Image& dst)
 	}
 }
 
+// a value of G'MIC's result as a Pixel: as toPixel, but a float value that is not finite is
+// written as 8-bit writes it, NaN and -inf as 0 and +inf as 1 (255), since the host would spread
+// it (a blur or a resize downstream makes the pixels around it NaN)
+template <class Pixel>
+Pixel resultToPixel(float v)
+{
+	return toPixel<Pixel>(v);
+}
+
+template <>
+float resultToPixel<float>(float v)
+{
+	return std::isfinite(v) ? v : v > 0.f ? 1.f : 0.f; // (NaN > 0 is false)
+}
+
 // the planar buffer src (the bounds' size of dst), multiplied by factor, to the interleaved RGBA
 // image dst, of Pixels
 template <class Pixel>
@@ -400,7 +415,7 @@ void convertFromPlanar(const float* src, OFX::Image& dst, float factor)
 		Pixel* out = static_cast<Pixel*>(dst.getPixelAddress(b.x1, b.y2 - 1 - y));
 		for (int x = 0; x < width; x++) {
 			for (size_t c = 0; c < 4; ++c) {
-				*out++ = toPixel<Pixel>(in[plane * c + x] * factor);
+				*out++ = resultToPixel<Pixel>(in[plane * c + x] * factor);
 			}
 		}
 	}
@@ -2212,6 +2227,15 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 		premultiplyPlanar(outBuffer.data(), out.width, out.height, scale);
 	}
 
+	// the values that the conversion replaces (resultToPixel): those of G'MIC's result after the
+	// alpha steps above, in the log, where the render test counts them (the output no longer shows
+	// a filter that gives NaN)
+	const size_t nonFinite = static_cast<size_t>(std::count_if(outBuffer.begin(), outBuffer.end(),
+		[](float v) { return !std::isfinite(v); }));
+	if (nonFinite > 0) {
+		gmicLog("openfx-gmic: %s: at frame %g: %zu values of the result (alpha applied) are NaN or infinite\n",
+			_gd.pluginInfo.name.c_str(), time, nonFinite);
+	}
 	if (outputImg->getPixelDepth() == OFX::eBitDepthUByte) {
 		convertFromPlanar<unsigned char>(outBuffer.data(), *outputImg, 1.f / scale);
 	} else {

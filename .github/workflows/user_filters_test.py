@@ -186,6 +186,8 @@ EXPECTED = {
     'eu.gmic.UserFileOwnCommand': (0.25, 0.25, 0.25),
     'eu.gmic.UserFileBuiltinCommand': (0.5, 0.0, 1.0),
     'eu.gmic.UserFileOverride': (128 / 255.0,) * 3,
+    # NaN, +inf and -inf in G'MIC's result: 0, 1 and 0, as in an 8-bit output
+    'eu.gmic.UserFileNonFinite': (0.0, 1.0, 0.0),
     # the main command's result, with the preview's _persistent (red) and status (green, blue;
     # #206), and with an image stored in _persistent
     'eu.gmic.UserFilePersistent': (0.75, 0.5, 0.3),

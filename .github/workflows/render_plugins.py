@@ -7,11 +7,12 @@ included, gets the same image), in its own directory, which keeps the host's out
 with a timeout. A plug-in with layer inputs is rendered in each case of LAYER_CASES (#287): Source
 alone, Source and Layer -1, and every input connected. The test fails on any load, describe,
 instance or render error, and on a missing output (a crash is reported as "at exit" when hostDemo
-had written report.json and the outputs), and on NaN pixels in an output, except for the plug-ins
-of KNOWN_NAN. A few plug-ins are skipped
+had written report.json and the outputs), on NaN pixels in an output, and on NaN or infinite
+values in G'MIC's result (which the plug-in writes as an 8-bit output does, NaN and -inf as 0 and
++inf as 1, and counts in its log), except for the plug-ins of KNOWN_NAN. A few plug-ins are skipped
 (SKIP), are expected to fail with a given error (EXPECTED_FAIL), or have a longer timeout
 (TIMEOUT), with the reason; the test also fails when an expected failure renders (XPASS), when a
-plug-in of KNOWN_NAN renders without NaN (with --subset all; a warning otherwise), or when fewer
+plug-in of KNOWN_NAN renders without them (with --subset all; a warning otherwise), or when fewer
 than --min-rendered plug-ins rendered (default: 100 with --subset pr, 700 with --subset all). It
 warns when a listed plug-in, or a filter that uses the FFT, is not in the list of plug-ins, except
 for COMMERCIAL builds (--stdlib is their standard library), which leave many out. A plug-in whose
@@ -135,19 +136,23 @@ EXPECTED_FAIL = {
                                 "test: its default mode needs a single layer, and gets the connected layer inputs",
                                 (TWO_INPUTS, ALL_INPUTS)),
 }
-# Plug-ins whose output has NaN values with their default parameters, as seen with G'MIC 4.0.8 in
-# the full Linux run (--subset all), and with 4.1.0 in one full macOS run so far (the same four;
-# MSPatchNR: 292 there): what is known. With 4.0.8, the counts were the same in every run (6 Linux
-# runs checked), so they are not from a race; their cause in the filters is not found yet. Any
-# other plug-in with NaN values fails. A listed plug-in that renders without them fails with
-# --subset all, so that the list never goes stale, and only gets a warning in the pr subsets,
-# which run on other platforms and FFT libraries.
+# Plug-ins whose G'MIC result has NaN or infinite values with their default parameters, as seen
+# with G'MIC 4.0.8 in the full Linux run (--subset all), and with 4.1.0 in one full macOS run so far
+# (the same four): what is known, with the counts of NaN or infinite values in the plug-in's log
+# (NONFINITE_LOG: the plug-in replaces them, see resultToPixel), summed over the renders of a run.
+# With 4.0.8, the counts of NaN output values were the same in every run (6 Linux runs checked), so
+# they are not from a race; except for Shaded Segmentation (see its reason), their cause in the
+# filters is not found yet. Any other plug-in with NaN or infinite values fails. A listed plug-in
+# that renders without them fails with --subset all, so that the list never goes stale, and only
+# gets a warning in the pr subsets, which run on other platforms and FFT libraries.
 KNOWN_NAN = {
-    'eu.gmic.MSPatchNR': '288 NaN values in G\'MIC\'s result, in every full Linux run',
-    'eu.gmic.PosterizeRelief': '2 NaN values in G\'MIC\'s result, in every full Linux run',
-    'eu.gmic.ShadedSegmentation': '38400 NaN values in G\'MIC\'s result (2 channels of every pixel), in every full '
-                                  'Linux run',
-    'eu.gmic.TargetColorSpot': '4 NaN values in G\'MIC\'s result, in every full Linux run',
+    'eu.gmic.MSPatchNR': '292 in one macOS run (146 per render; 288 NaN output values with 4.0.8, in every full '
+                         'Linux run)',
+    'eu.gmic.PosterizeRelief': '6 in one macOS run (2 NaN output values with 4.0.8, in every full Linux run)',
+    'eu.gmic.ShadedSegmentation': '115200 in one macOS run (3 channels of every pixel): segment_watershed finds '
+                                  'no seed on the test input\'s plateaus and gives one region, whose distance '
+                                  'to an edge is 3.4e38, then NaN (38400 NaN output values with 4.0.8)',
+    'eu.gmic.TargetColorSpot': '12 in one macOS run (4 NaN output values with 4.0.8, in every full Linux run)',
 }
 # Slow plug-ins (minutes on a CI runner): their own timeout (seconds); not in the pr subset
 TIMEOUT = {
@@ -157,6 +162,11 @@ TIMEOUT = {
 # the warning of a render whose result doesn't fit the region of definition that the plug-in
 # declared (#175: a size that depends on the pixels); listed, not a failure
 GEOMETRY_MISMATCH = "doesn't match the output"
+# the plug-in's log line (gmic_ofx.cpp, render) with the number of NaN or infinite values in
+# G'MIC's result (after its alpha handling), which it replaces (resultToPixel): the output no longer
+# has them
+NONFINITE_LOG = re.compile(r'^openfx-gmic: .*: at frame \S+: (\d+) values of the result \(alpha applied\) are NaN '
+                           r'or infinite$', re.MULTILINE)
 # the end of that warning when there was no prediction (#228), and the plug-in's log lines that
 # tell why: the prediction ran out of time (a slow filter), or its probe failed in G'MIC (a filter
 # that fails on the probe's gradient). Listed apart: the next frames get the result's size.
@@ -375,7 +385,7 @@ class RenderResult(typing.NamedTuple):
         pid: the plug-in id.
         rc: hostDemo's exit status (negative: a signal), None if it timed out.
         problem: why the render failed, None if it rendered.
-        nan: the number of NaN values in the outputs.
+        nan: the number of NaN or infinite values in the results, alpha applied (the plug-in's log).
         seconds: the render time.
         errors: the first error lines of the log.
         log: hostDemo's output, with the plug-in's log.
@@ -513,12 +523,15 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
                     for name in o['files']:
                         if not os.path.exists(os.path.join(d, name)):
                             problem = 'missing output file ' + name
-                    nan += sum(o.get('nan') or 0) if isinstance(o.get('nan'), list) else (o.get('nan') or 0)
+                    out_nan = sum(o.get('nan') or 0) if isinstance(o.get('nan'), list) else (o.get('nan') or 0)
+                    if out_nan and problem is None:
+                        problem = '%d NaN values in the output (the plug-in should write them as 0)' % out_nan
             updates = sum(pr.get('updates') or 0 for pr in report.get('progress', []))
             if problem is None:
                 problem = _progress_problem(report)
         except (OSError, ValueError) as e:
             problem = 'no report: %s' % e
+    nan = sum(int(n) for n in NONFINITE_LOG.findall(log.replace('\r', '')))
     # the log lines that the caller expects (e.g. a test of a status mismatch) are no problem
     checked = '\n'.join(l for l in log.splitlines() if not any(e in l for e in expected_log))
     if problem is None and PREVIEW_FIRST_FAILED in checked:
@@ -750,9 +763,10 @@ def main():
     new_nans = [name for pid, name, _ in nans if pid not in KNOWN_NAN]
     for pid, name, nan in nans:
         if pid in KNOWN_NAN:
-            print('WARNING: %s: %d NaN values in its output (KNOWN_NAN: %s)' % (name, nan, KNOWN_NAN[pid]))
+            print('WARNING: %s: %d NaN or infinite values in the result, alpha applied (KNOWN_NAN: %s)'
+                  % (name, nan, KNOWN_NAN[pid]))
         else:
-            print('FAIL %s: %d NaN values in its output' % (name, nan))
+            print('FAIL %s: %d NaN or infinite values in the result, alpha applied' % (name, nan))
     if unpredicted:
         print('NOTE: %d renders whose result\'s size was not predicted (#228: the first frame keeps Source\'s '
               'size, cropped or padded; the next renders with the same settings get the result\'s): %s'
@@ -777,16 +791,16 @@ def main():
             len(xpasses), ', '.join(xpasses)))
         status = 1
     if new_nans:
-        print('FAIL: %d plug-ins have NaN values in their output, fix them or add them to KNOWN_NAN: %s' % (
-            len(new_nans), ', '.join(new_nans)))
+        print('FAIL: %d plug-ins have NaN or infinite values in their result, fix them or add them to '
+              'KNOWN_NAN: %s' % (len(new_nans), ', '.join(new_nans)))
         status = 1
     if stale_nans and args.subset == 'all':
-        print('FAIL: %d plug-ins of KNOWN_NAN rendered without NaN values, remove them from KNOWN_NAN: %s' % (
-            len(stale_nans), ' '.join(stale_nans)))
+        print('FAIL: %d plug-ins of KNOWN_NAN rendered without NaN or infinite values, remove them from '
+              'KNOWN_NAN: %s' % (len(stale_nans), ' '.join(stale_nans)))
         status = 1
     elif stale_nans:
-        print('WARNING: %d plug-ins of KNOWN_NAN rendered without NaN values here (the list is checked with '
-              '--subset all): %s' % (len(stale_nans), ' '.join(stale_nans)))
+        print('WARNING: %d plug-ins of KNOWN_NAN rendered without NaN or infinite values here (the list is '
+              'checked with --subset all): %s' % (len(stale_nans), ' '.join(stale_nans)))
     if rendered < min_rendered:
         print('FAIL: only %d plug-ins rendered, fewer than %d (--min-rendered)' % (rendered, min_rendered))
         status = 1

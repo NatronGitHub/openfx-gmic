@@ -20,6 +20,12 @@ fx_userfile_builtin :
 fx_userfile_override :
   fc 10,20,30
 
+# a result with NaN (red), +inf (green) and -inf (blue): a float output gets them as an 8-bit output
+# does, 0, 1 (255) and 0, so that the host never gets a value that is not finite
+#@gui User File Non Finite : fx_userfile_nonfinite, fx_userfile_nonfinite
+fx_userfile_nonfinite :
+  to_rgb f "[nan,inf,-inf]"
+
 # fills the image with G'MIC's $_cpus, the thread count that the plug-in sets (#188)
 #@gui User File Cpus : fx_userfile_cpus, fx_userfile_cpus
 fx_userfile_cpus :
