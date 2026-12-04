@@ -577,12 +577,14 @@ static bool usesSeveralLayers(const string& content, char inputMode)
 	const string lc = strLowercase(content);
 	// also a note asking for two images, or a choice/note naming another input: "requires 2 images
 	// as input" (Save Noise Print), "Two input images" (Fast Median Stack), "at least 2 layer"
-	// (Tiled Form), "another image" (Softlight), "Other Layer (Image)" (Page Curl); not the
-	// plural "other images" ("may work on other images as well")
+	// (Tiled Form), "another image" (Softlight), "Other Layer (Image)" (Page Curl), "layer(s)", one
+	// layer or more (Map from Reference's "Reference Images Source" "Layer(s)", which " layers"
+	// doesn't match, #336); not the plural "other images" ("may work on other images as well")
 	static const char* const refs[] = { "top layer", "bottom layer", "upper layer", "lower layer",
 	                                    "top-layer", "bottom-layer", "upper-layer", "lower-layer",
 	                                    "2 images", "two images", "2 input images", "two input images",
-	                                    "2 layer", "another image", "another layer", "other layer" };
+	                                    "2 layer", "another image", "another layer", "other layer",
+	                                    "layer(s)" };
 	for (size_t i = 0; i < sizeof(refs) / sizeof(refs[0]); ++i) {
 		size_t pos = lc.find(refs[i]);
 		while (pos != string::npos) {
