@@ -3,9 +3,10 @@
 // change to these rules can't go unnoticed; and the value() placeholder rule in a locale with a
 // decimal comma (fr_FR or de_DE, "skipped" if the system has none); the name, command and
 // preview command of a filter as G'MIC-Qt reads them, the reader of G'MIC-Qt's faves file
-// (gmic_faves.cpp, #185), the unescaping of texts (textUnescaped, #254), and the labels and
-// choice options that the host shows. Exits 1 if a case fails. Built and run by ci.yml with
-// gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and gmic_log.cpp (see there).
+// (gmic_faves.cpp, #185), the unescaping of texts (textUnescaped, #254), the labels and choice
+// options that the host shows, and the parameters that G'MIC-Qt randomizes ("~"). Exits 1 if a
+// case fails. Built and run by ci.yml with gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and
+// gmic_log.cpp (see there).
 #include <clocale>
 #include <cstdio>
 #include <string>
@@ -165,6 +166,15 @@ const char* const kLabels =
 	"#@gui : Mode = choice(\"On &#40;Extrapolate&#41;\",\"All 90&deg; Rotations\",\"<i>A</i>  &amp;  B\",\"Two  Spaces\")\n"
 	"#@gui : Center &#40;%&#41; = point(50,50,1)\n"
 	"#@gui : a < b = float(1,0,2)\n";
+
+// "~" before a parameter's type, alone or with "_" (G'MIC-Qt's acceptRandom), and its type
+const char* const kRandom =
+	"#@gui Test Random : fx_rd, fx_rd\n"
+	"#@gui : A = ~float(1,0,2)\n"
+	"#@gui : B = _~int(1,0,2)\n"
+	"#@gui : C = ~_choice(\"x\",\"y\")\n"
+	"#@gui : D = float(1,0,2)\n"
+	"#@gui : E = _bool(0)\n";
 
 // "<name>" in <category>[, no command][, sequence], or "hidden" (d null)
 std::string describe(const gmic_ofx::EffectData* d)
@@ -361,6 +371,20 @@ int main()
 		const bool ok = got == expected;
 		if (!ok) ++failed;
 		std::printf("%s eu.gmic.TestLabels: %s (expected %s)\n", ok ? "ok" : "FAIL", visible(got).c_str(), visible(expected).c_str());
+	}
+	// the "~" flag: "name:type:random" per parameter
+	{
+		const std::vector<gmic_ofx::Filter> randomFilters = gmic_ofx::gmic_parse_multi(kRandom);
+		const gmic_ofx::EffectData* const d = find(randomFilters, "eu.gmic.TestRandom");
+		std::string got = d ? std::string() : std::string("hidden");
+		for (size_t i = 0; d && i < d->param.size(); ++i) {
+			const gmic_ofx::EffectParameter& p = d->param[i];
+			got += p.name + ":" + p.paramType + ":" + (p.random ? "1" : "0") + ";";
+		}
+		const char* const expected = "A:float:1;B:int:1;C:choice:1;D:float:0;E:bool:0;";
+		const bool ok = got == expected;
+		if (!ok) ++failed;
+		std::printf("%s eu.gmic.TestRandom: %s (expected %s)\n", ok ? "ok" : "FAIL", got.c_str(), expected);
 	}
 	// the declared input modes: the id, then multiLayer, activeAndBelow and declaredAll
 	const std::vector<gmic_ofx::Filter> modeFilters = gmic_ofx::gmic_parse_multi(kInputModes);

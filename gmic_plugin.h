@@ -59,6 +59,10 @@ constexpr const char* kPredictionLimitParam = "Size Prediction Limit (s)";
 // option, kFaveNone. Not saved, not animated, no render; hidden for a filter without faves.
 constexpr const char* kFaveParam = "Fave";
 constexpr const char* kFaveNone = "-";
+// the push button that gives the filter's "~" parameters (Parameter::random) random values, as
+// G'MIC-Qt's randomize button (see pluginRandomize), at the top of the panel, for the filters
+// that have such parameters only. Its name is no G'MIC parameter's: its label is "Randomize".
+constexpr const char* kRandomizeParam = "RandomizeParameters";
 constexpr int kResizeModeFixed = 0;
 constexpr int kResizeModeDynamic = 1;
 // Sequence generators (issue #255, EffectData::sequence): the frame that the filter runs at, and
@@ -273,6 +277,13 @@ std::vector<gmic_ofx::Fave> pluginReadFaves(const gmic_ofx::GlobalData& globalDa
 // for every parameter if the fave has none, or not one per value, logged); nothing changes if the
 // fave doesn't have one value per G'MIC argument (pluginSetup leaves such faves out).
 GmicStatusRun pluginApplyFave(const gmic_ofx::Fave& fave, const gmic_ofx::GlobalData& globalData, gmic_ofx::SequenceData& sequenceData);
+
+// Gives the filter's "~" parameters (Parameter::random) in sequenceData random values, as
+// G'MIC-Qt's randomize(): a float or an integer in its range, a choice's option, a boolean, a
+// colour's RGB channels in 0..255 and its alpha (if it has one) in 164..255, a point in 0..100% of
+// Source, and a text of 5 to 30 random letters, digits and spaces. The other parameters keep their
+// values. Returns the parameters whose value changed.
+std::vector<int> pluginRandomize(const gmic_ofx::GlobalData& globalData, gmic_ofx::SequenceData& sequenceData);
 
 // kOfxActionPurgeCaches: drop the results kept for Output Layer "Frame", of every instance, and
 // the _persistent of the instance's node (instanceData), which a filter rebuilds: the host asks

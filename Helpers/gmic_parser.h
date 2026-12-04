@@ -96,6 +96,8 @@ struct EffectParameter {
 	// name the parameter (and, on Natron, the option) by them.
 	std::string label;
 	std::vector<std::string> optionLabels;
+	// "~type": G'MIC-Qt's randomize button gives it a random value (AbstractParameter::acceptRandom)
+	bool random = false;
 	EffectParameter() : removable(0), splitPreview(false) {}
 };
 

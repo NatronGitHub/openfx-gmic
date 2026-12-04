@@ -1202,7 +1202,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		static const vector<string> reservedNames = [] {
 			vector<string> names = { kInputsParam, kLayerTimesGroup, kLayersFromSourceParam, "Command", "Advanced Options",
 				kOutputLayerParam, "Resize Mode", kPredictionLimitParam, "Ignore Alpha", kDraftModeParam,
-				"Global Random Seed", kAnimateSeedParam, "Log Verbosity", kFaveParam };
+				"Global Random Seed", kAnimateSeedParam, "Log Verbosity", kFaveParam, kRandomizeParam };
 			for (int k = 1; k <= kNofLayerInputs; ++k) {
 				names.push_back(layerInputName(k));
 				names.push_back(layerInputName(k) + kTimeOffsetParamSuffix);
@@ -1303,6 +1303,12 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		  name, label, t, (float)stringToDouble(minValue), (float)stringToDouble(maxValue), d1, d2, d3, d4, paramText);
 		globalDataP->param[p].flags = flags;
 		globalDataP->param[p].optionLabels = param.optionLabels;
+		// "~": as G'MIC-Qt, for the types whose randomize() sets a value (a push button has none),
+		// in a filter that G'MIC-Qt previews (MainWindow::onRandomizeParameters)
+		const bool randomType = t == ParamType::Float || t == ParamType::Int || t == ParamType::Select ||
+			(t == ParamType::Bool && flags != kParamFlagsPointEnabled) || t == ParamType::Color || t == ParamType::Point ||
+			paramType == "text";
+		globalDataP->param[p].random = param.random && randomType && !h && !effectData.noPreview && !effectData.command.empty();
 		// as G'MIC-Qt, "_0" hides the parameter and "_1" disables it (a hidden one still passes its value)
 		if (h || param.visibility == EffectParameter::Visibility::Hidden) {
 			globalDataP->param[p].displayStatus = DisplayStatus::Hidden;
@@ -5409,6 +5415,65 @@ std::vector<Fave> pluginReadFaves(const GlobalData& globalData)
 	const vector<Fave> faves = readFaves(gmicFolder(), FaveMessages::kQuiet);
 	return filterFaves(faves, faveFilters(faves, pluginGlobalData().filters, FaveMessages::kQuiet), &globalData,
 	                   FaveMessages::kQuiet);
+}
+
+vector<int> pluginRandomize(const GlobalData& globalData, SequenceData& sequenceData)
+{
+	// seeded on each press from the system's entropy, as G'MIC-Qt's QRandomGenerator::global(), and
+	// not shared: no mutable static or thread-local state (thread-local storage keeps macOS from
+	// unloading the binary, see tests/regression's plugin_unload)
+	std::mt19937 generator{ std::random_device{}() };
+	const auto randomInt = [&generator](int lowest, int highest) {
+		return std::uniform_int_distribution<int>(lowest, highest)(generator);
+	};
+	// (G'MIC-Qt's randomReal(), in [lowest, highest), also for lowest > highest)
+	const auto randomReal = [&generator](double lowest, double highest) {
+		return lowest + std::uniform_real_distribution<double>(0., 1.)(generator) * (highest - lowest);
+	};
+	const SequenceData before = sequenceData;
+	for (int i = 1; i <= globalData.nofFilterParams; ++i) {
+		const Parameter& param = globalData.param[i];
+		if (!param.random) continue;
+		float* const value = sequenceData.floatValue[i].data();
+		switch (param.paramType) {
+		case ParamType::Float:
+			value[0] = (float)randomReal(param.minValue, param.maxValue);
+			break;
+		case ParamType::Int:
+			if (param.minValue <= param.maxValue) value[0] = (float)randomInt((int)param.minValue, (int)param.maxValue);
+			break;
+		case ParamType::Select: { // (the options that the host has, see describeInContext)
+			const int count = std::min((int)param.maxValue + 1, (int)strSplit(param.text, '|').size());
+			if (count > 0) value[0] = (float)randomInt(0, count - 1);
+		} break;
+		case ParamType::Bool:
+			value[0] = (float)randomInt(0, 1);
+			break;
+		case ParamType::Color:
+			for (int c = 0; c < 3; ++c) value[c] = (float)randomInt(0, 255) / kGmicValueScale;
+			if (param.flags == kParamFlagsColorRGBA) value[3] = (float)randomInt(164, 255) / kGmicValueScale;
+			break;
+		case ParamType::Point:
+			value[0] = (float)randomReal(0., 100.);
+			value[1] = (float)randomReal(0., 100.);
+			break;
+		case ParamType::Text: {
+			static const string kCharset = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234567890      ";
+			string text(randomInt(5, 30), ' ');
+			for (char& c : text) c = kCharset[randomInt(0, (int)kCharset.size() - 1)];
+			sequenceData.textValue[i] = text;
+		} break;
+		default:
+			break;
+		}
+	}
+	vector<int> changed;
+	for (int i = 1; i <= globalData.nofFilterParams; ++i) {
+		if (sequenceData.floatValue[i] != before.floatValue[i] || sequenceData.textValue[i] != before.textValue[i]) {
+			changed.push_back(i);
+		}
+	}
+	return changed;
 }
 
 GmicStatusRun pluginApplyFave(const Fave& fave, const GlobalData& globalData, SequenceData& sequenceData)

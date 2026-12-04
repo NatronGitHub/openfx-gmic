@@ -689,6 +689,22 @@ fx_userfile_folder_size :
 fx_userfile_labels :
   fill_color {$1*255},{$2*127.5},0
 
+# "~" parameters of each type that G'MIC-Qt's randomize button sets, and two that it doesn't: Kept,
+# without "~", and a button, which has no value. The render's green is Kept.
+#@gui User File Randomize : fx_userfile_randomize, fx_userfile_randomize
+#@gui : Kept = float(0.5,0,1)
+#@gui : Level = ~float(0.25,0,1)
+#@gui : Steps = ~int(1,0,10)
+#@gui : Mode = ~choice("A","B","C")
+#@gui : Flag = ~bool(0)
+#@gui : Tint = ~color(10,20,30)
+#@gui : Glass = ~color(10,20,30,40)
+#@gui : Spot = ~point(25,75)
+#@gui : Label = ~text("before")
+#@gui : Press = ~button()
+fx_userfile_randomize :
+  fill_color 0,{$1*255},0
+
 # more parameters than the plug-in had room for before (256, with the ones it adds): as G'MIC-Qt,
 # no limit. The render's color is the last three.
 #@gui User File Many Parameters : fx_userfile_many_params, fx_userfile_many_params

@@ -689,6 +689,8 @@ private:
 	void applyStatusVisibility(const std::vector<std::pair<int, DisplayStatus>>& visibility);
 	void favesUpdateOptions();
 	void applyFave(double time);
+	GmicInputs pointsFrame(double time) const;
+	void randomize(double time);
 	void setParamValue(int i, const SequenceData& sd, const GmicInputs& in, const OfxPointD& renderScale, double time,
 		std::optional<double> exact = std::nullopt);
 
@@ -1441,6 +1443,12 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 		return;
 	}
 
+	// the Randomize button pressed, by the user or a script (Natron reports both as user edits)
+	if (paramName == kRandomizeParam) {
+		if (args.reason == OFX::eChangeUserEdit) randomize(args.time);
+		return;
+	}
+
 	// Output Layer changed in any way: no longer Frame, the results kept for it can go
 	if (paramName == kOutputLayerParam) {
 		pluginOutputLayerChanged(_gmic, _outputLayer->getValue());
@@ -1971,21 +1979,8 @@ void GMICEffect::applyFave(double time)
 	// (at the time the filter runs at, as in a render: a sequence generator's Input Frame, whose
 	// parameters and Source it reads)
 	time = runTime(time);
-	// the rectangle that points are relative to, as in a render (fetchInputs): Source's at
-	// render scale 1, else the project's frame
-	GmicInputs frame;
-	OfxRectD rect{};
-	if (const std::optional<OfxRectD> rod = sourceRoD(time)) {
-		rect = *rod;
-		frame.firstPAR = hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.);
-	} else {
-		const OfxPointD offset = getProjectOffset(), size = getProjectSize();
-		rect = { offset.x, offset.y, offset.x + size.x, offset.y + size.y };
-		frame.firstPAR = getProjectPixelAspectRatio();
-	}
-	if (!(frame.firstPAR > 0.)) frame.firstPAR = 1.;
+	const GmicInputs frame = pointsFrame(time);
 	const OfxPointD renderScale = { 1., 1. };
-	frame.firstRect = toPixelEnclosing(rect, renderScale, frame.firstPAR);
 	SequenceData sd(_gd.nofParams);
 	fetchParamValues(sd, frame.firstRect, frame.firstPAR, time, renderScale);
 	const GmicStatusRun run = pluginApplyFave(fave, _gd, sd);
@@ -2003,6 +1998,52 @@ void GMICEffect::applyFave(double time)
 	// _persistent emptied, as when G'MIC-Qt selects a fave (FiltersPresenter::setCurrentFilter()),
 	// after the fave's values: a render that started before them can't keep its state
 	_gmic.persistent()->clear();
+	if (_gd.statusOnEdit) {
+		_statusPending = true;
+		_statusTime = time;
+	}
+}
+
+// The rectangle that points are relative to at time, as in a render (fetchInputs): Source's at
+// render scale 1, else the project's frame (firstRect and firstPAR; no images)
+GmicInputs GMICEffect::pointsFrame(double time) const
+{
+	GmicInputs frame;
+	OfxRectD rect{};
+	if (const std::optional<OfxRectD> rod = sourceRoD(time)) {
+		rect = *rod;
+		frame.firstPAR = hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.);
+	} else {
+		const OfxPointD offset = getProjectOffset(), size = getProjectSize();
+		rect = { offset.x, offset.y, offset.x + size.x, offset.y + size.y };
+		frame.firstPAR = getProjectPixelAspectRatio();
+	}
+	if (!(frame.firstPAR > 0.)) frame.firstPAR = 1.;
+	frame.firstRect = toPixelEnclosing(rect, { 1., 1. }, frame.firstPAR);
+	return frame;
+}
+
+// The Randomize button pressed (kRandomizeParam): as G'MIC-Qt's randomize button, the filter's
+// "~" parameters get random values (pluginRandomize), set at the time the filter runs at (a
+// sequence generator's Input Frame, see runTime) as a user's edit sets them (at that time if they
+// are animated, see setValueOrKey), the points within Source (the project's frame without a
+// Source). The values that change are one undo step (an edit block); a statusOnEdit
+// filter then runs its status (see endChanged), as G'MIC-Qt's preview after a randomize. From the
+// instance changed action only.
+void GMICEffect::randomize(double time)
+{
+	time = runTime(time);
+	const GmicInputs frame = pointsFrame(time);
+	const OfxPointD renderScale = { 1., 1. };
+	SequenceData sd(_gd.nofParams);
+	fetchParamValues(sd, frame.firstRect, frame.firstPAR, time, renderScale);
+	const std::vector<int> changed = pluginRandomize(_gd, sd);
+	EditBlock editBlock(*this, "Randomize", EditBlock::eBeginOnChange, EditBlock::eHostErrorsIgnore);
+	for (const int i : changed) {
+		editBlock.open();
+		// a value that the host refuses doesn't keep the others from being set
+		hostTry([&] { setParamValue(i, sd, frame, renderScale, time); });
+	}
 	if (_gd.statusOnEdit) {
 		_statusPending = true;
 		_statusTime = time;
@@ -2568,6 +2609,15 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 		fave->setCanUndo(false);
 		fave->setIsSecret(gd.faves.empty());
 		previous = fave;
+	}
+	// the Randomize button (see GMICEffect::randomize), for a filter with "~" parameters
+	if (std::any_of(gd.param.begin(), gd.param.end(), [](const Parameter& p) { return p.random; })) {
+		OFX::PushButtonParamDescriptor* randomize = desc.definePushButtonParam(kRandomizeParam);
+		randomize->setLabel("Randomize");
+		randomize->setHint("Gives random values to the parameters that the filter lets G'MIC-Qt randomize, as G'MIC-Qt's "
+			"randomize button: each one in its range, at the current frame (a sequence generator's Input Frame), as one "
+			"undo step. The other parameters keep their values.");
+		previous = randomize;
 	}
 	if (hasPoints(gd)) {
 		OFX::StringParamDescriptor* points = desc.defineStringParam(kPointsFromSourceParam);

@@ -310,6 +310,15 @@ when the host loads the plug-in; Natron reads them again when it creates a node,
 added in G'MIC-Qt appear in new nodes without a restart. Faves are made, renamed and removed in
 G'MIC-Qt: the plug-in only reads them.
 
+The filters that let G'MIC-Qt randomize some of their parameters (those that its dice button
+sets) have a Randomize push button at the top of their panel. A press gives each of these
+parameters a random value, as G'MIC-Qt does: a number in its range, an option of a choice, a
+checkbox on or off, a colour (with an alpha of at least 164 of 255, if it has one), a point
+within Source (or the project's frame), a text of 5 to 30 random letters, digits and spaces. The
+other parameters keep their values, and so does a push button, which has none. The changes are
+one undo step, made at the current frame as an edit of yours (an animated parameter gets a key
+there; in a sequence generator, at its Input Frame, where the filter reads them).
+
 Choosing the plug-ins
 ---------------------
 

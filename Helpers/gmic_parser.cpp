@@ -341,6 +341,7 @@ void processParam(const string& s, EffectParameter& cp)
 	cp.defaultValue = "";
 	cp.text = "";
 	cp.optionLabels.clear();
+	cp.random = false;
 	int p2 = (int)r.find("=");
 	if (p2 < 0) return;
 	// skip a "#@gui :" style prefix if still present; a ':' ending the name itself
@@ -358,7 +359,8 @@ void processParam(const string& s, EffectParameter& cp)
 	if (p1 < 0) return;
 	cp.paramType = strTrim(r.substr(0, p1));
 	strReplace(cp.paramType, "_", ""); // "_type": no preview refresh
-	strReplace(cp.paramType, "~", ""); // "~type" (G'MIC >= 3): not randomized
+	cp.random = cp.paramType.find('~') != string::npos; // "~type" (G'MIC >= 3): randomized
+	strReplace(cp.paramType, "~", "");
 	cp.paramType = strLowercase(cp.paramType);
 	// a value whose delimiter is never closed ("float(0,1"), which G'MIC-Qt rejects
 	// (AbstractParameter::parseText, "cannot find closing"): gmic_parse_single() ended it with the
