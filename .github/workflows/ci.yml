@@ -98,10 +98,12 @@ on:
   schedule:
     - cron: '17 3 * * 6' # weekly, Saturday 03:17 UTC: also builds the variants (see above)
   # pushes to master (and tags) only: pull requests are built by the pull_request trigger,
-  # so that each PR push is not built twice
+  # so that each PR push is not built twice. Not the rolling natron_testing tag of the weekly
+  # packages' pre-release, (re)created or moved by hand or by Natron's sdk_release.sh: its commit
+  # was already built.
   push:
     branches: [ master ]
-    tags: [ '*' ]
+    tags: [ '*', '!natron_testing' ]
     paths-ignore:
       - COPYING
       - README
