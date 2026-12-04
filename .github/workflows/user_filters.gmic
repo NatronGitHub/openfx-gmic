@@ -26,6 +26,12 @@ fx_userfile_override :
 fx_userfile_nonfinite :
   to_rgb f "[nan,inf,-inf]"
 
+# a result with a depth, three red slices: the output is its first slice, red and opaque, as in
+# G'MIC-Qt, whose channels are the depth's slices apart (they came from the next slices before)
+#@gui User File Depth : fx_userfile_depth, fx_userfile_depth
+fx_userfile_depth :
+  rm 32,32,3,3,"c==0?255:0"
+
 # fills the image with G'MIC's $_cpus, the thread count that the plug-in sets (#188)
 #@gui User File Cpus : fx_userfile_cpus, fx_userfile_cpus
 fx_userfile_cpus :

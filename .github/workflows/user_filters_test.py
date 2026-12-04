@@ -12,10 +12,12 @@ string, or an image from 'store') and the status that their preview command sets
 outputs show that the plug-in ran the preview command first, and gave both to the main
 command. User File Run Variables fills it with what the plug-in gives G'MIC on every run, as
 G'MIC-Qt ($_host, $_input_layers, $_output_mode, the input's layer name), and User File Five
-Channels returns 5 channels, which must fail the render (#206). User File Button and User File
-Status Visibility have push buttons (#174): renders get 0 for them, and a press (hostDemo's -s
-<button>, an instance changed action) runs the preview command once with 1, whose status sets
-parameter values, which the report's params then show, also as a key of an animated parameter.
+Channels returns 5 channels, which must fail the render (#206). User File Depth's result has a
+depth of three red slices: the output must be the first slice, red and opaque, as in G'MIC-Qt.
+User File Button and User File Status Visibility have push buttons (#174): renders get 0 for
+them, and a press (hostDemo's -s <button>, an instance changed action) runs the preview command
+once with 1, whose status sets parameter values, which the report's params then show, also as a
+key of an animated parameter.
 User File Press Place's press must give the pos(x,y) and size of Layer -1, smaller than Source
 and elsewhere, on the press's image: as it is, and on a large Source scaled down with Source, as
 G'MIC-Qt's preview image (#313).
@@ -207,6 +209,8 @@ EXPECTED = {
     'eu.gmic.UserFileOverride': (128 / 255.0,) * 3,
     # NaN, +inf and -inf in G'MIC's result: 0, 1 and 0, as in an 8-bit output
     'eu.gmic.UserFileNonFinite': (0.0, 1.0, 0.0),
+    # the first slice of a result with a depth, in its own colours, opaque (as in G'MIC-Qt)
+    'eu.gmic.UserFileDepth': (1.0, 0.0, 0.0, 1.0),
     # the main command's result, with the preview's _persistent (red) and status (green, blue;
     # #206), and with an image stored in _persistent
     'eu.gmic.UserFilePersistent': (0.75, 0.5, 0.3),
