@@ -332,13 +332,15 @@ eff_change_vis={$execute_branch?2:1}
 
 u "{"$choice_1"}_"{2-$single_layer}"{"$choice_2"}_"$single_layer"{$3}_"$ref_file_vis"{$4}_"$ref_folder_vis"{$5}_"$ref_layer_vis"{$6}_"$is_imp_mode"{$7}_"$eff_change_vis"{$8}_"$eff_change_vis"{$9}_"$eff_change_vis"{$10}_"$eff_change_vis"{"$std_output"}_"$eff_change_vis"{0}_"$is_name_exportable"{"$message_1"}""{"$message_2"}_"{$n_message==2?2}"{$15}_"{$multi_output?1+!$17}"{$16}_"{$execute_branch?2}"{$17}_"$multi_output"{"$num_of_layers"}""{"$choice_1"}""{$7}""{"$source"}""{$8}""{$9}""{"$_preview_area_width,$_preview_area_height"}""{"$file_loc"}""{"$folder_loc"}""{"$has_cached_file"}""{"$has_cached_folder"}"
 
-#@hotfix fx_rep_premade_palette_preview a13df9d5b39c59d3 e25a9b846cfb008f
+#@hotfix fx_rep_premade_palette_preview a13df9d5b39c59d3 d3e384eb3fa383f4
 # Premade Palette's Export Palette wrote a hidden file named '.gpl' ('.txt', '.pal') in the
 # Output Location instead of '<File Name>.gpl': the file name was "$11"/$new_out, and $new_out is
-# never set ($std_output is the checked name, which the status gives too). From
-# include/reptorian.gmic of gmic-community, as in G'MIC 4.1.0 (continuation lines joined), with
-# $std_output. Upstream: not reported yet (draft: https://github.com/NatronGitHub/openfx-gmic/issues/334). Remove it once
-# G'MIC's library has the fix.
+# never set ($std_output is the checked name, which the status gives too). Its 'rm.' after the
+# export then removed the preview image: rep_output_<format> already removes the palette that
+# '$pal' inserted. From include/reptorian.gmic of gmic-community, as in G'MIC 4.1.0 (continuation
+# lines joined), with $std_output and without the 'rm.'. Upstream: not reported yet (draft:
+# https://github.com/NatronGitHub/openfx-gmic/issues/334). Remove it once G'MIC's library has the
+# fix.
 fx_rep_premade_palette_preview:
 skip "${11=}","${12=}","${15=}","${16=}","${17=}"
 
@@ -363,7 +365,6 @@ if $is_exportable
 	if $14
 		$pal
 		rep_output_$format_choice. "$11"/$std_output
-		rm.
 		message_1="Successfully Exported!"
 	else
 		message_1="Available for Export!"

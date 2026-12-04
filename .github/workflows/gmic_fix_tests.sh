@@ -77,13 +77,13 @@ check 333 "Map from Reference from a file (fx_rep_imgs2mapvals_preview)" "~^1,64
   64,64,1,3,'[x,y,x+y]*2' o ref.cimg rm 64,64,1,3,x _preview_area_width=64 _preview_area_height=64 \
   fx_rep_imgs2mapvals_preview '1,0,"ref.cimg","",1,0,0,0,0,".","output",0,"","",50,0,0,"","","","","","","0,0","","",0,0' \
   e '{$!},{w},{h},{s},${}'
-# Premade Palette's Export Palette, in each format: the file is '<File Name>.<extension>' (with the
-# bug, '.gpl', '.txt' or '.pal').
+# Premade Palette's Export Palette, in each format: the file is '<File Name>.<extension>', and the
+# preview image is still there (with the bugs, '.gpl', '.txt' or '.pal', and no image).
 # GreycLab/gmic-community (upstream draft #334, not filed yet): the hot fix
 # fx_rep_premade_palette_preview
 for ext in 0:gpl 1:txt 2:pal; do
-  check 334 "Premade Palette's Export Palette, .${ext#*:} (fx_rep_premade_palette_preview)" "1,0" \
+  check 334 "Premade Palette's Export Palette, .${ext#*:} (fx_rep_premade_palette_preview)" "1,0,1,32,32" \
     32,32,1,3,128 fx_rep_premade_palette_preview 1,1,1,16,12,0,2,0,0,1,.,mypal,${ext%%:*},1,,,,1 \
-    e "{isfile('mypal.${ext#*:}')},{isfile('.${ext#*:}')}"
+    e "{isfile('mypal.${ext#*:}')},{isfile('.${ext#*:}')},{\$!},{w},{h}"
 done
 exit $status
