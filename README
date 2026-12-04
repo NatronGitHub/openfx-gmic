@@ -438,7 +438,13 @@ result to it.
 Pixels: G'MIC gets the pixels and colours as the host gives them, in its working colour space
 (linear in Natron), while G'MIC-Qt's hosts give sRGB-encoded values: for G'MIC-Qt's look, convert
 the input to sRGB before the node and back after it, and pick the colour parameters' values in
-sRGB. A result with a depth (a stack of slices) shows its first slice, as in G'MIC-Qt.
+sRGB. An input that the host says is opaque (its premultiplication is Opaque, e.g. a JPEG or a Read
+with Output Premult set to Opaque in Natron, or an RGB clip) reaches the filter as RGB, without
+alpha, as G'MIC-Qt gives a layer without alpha; a gray or RGB result then comes out opaque. The
+node's output is then declared opaque if the filter's result has no alpha and Source's size and
+place (a run on small probe images finds it, kept until a parameter changes), so that a G'MIC node
+after it gets RGB too. A result with a depth (a stack of slices) shows its first slice, as in
+G'MIC-Qt.
 
 Layer inputs: the filters that use several layers in G'MIC-Qt have input
 clips Layer -1 to Layer -15 after Source, the layers below the active one, which is Source. The

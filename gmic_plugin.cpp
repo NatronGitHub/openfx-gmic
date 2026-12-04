@@ -1105,8 +1105,9 @@ static string ignoreAlphaNote(const EffectData& effectData)
 	if (!effectData.multiLayer) return string();
 	return "\n\nIgnore Alpha: the alpha of each input is put back on the gray or RGB result at the same "
 		"position (a result with its own alpha is kept as is). With only Source connected, every result "
-		"gets Source's alpha. With several inputs connected, if the filter returns a different number of "
-		"images than it got, only the first result gets the first input's alpha. Gray or RGB results "
+		"gets Source's alpha (none for an input that the host says is opaque). With several inputs "
+		"connected, if the filter returns a different number of images than it got, only the first "
+		"result gets the first input's alpha. Gray or RGB results "
 		"whose size changed (frames, rotation, crop, resize...) are opaque.";
 }
 
@@ -1484,7 +1485,8 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	++p;
 	globalDataP->param[p] = Parameter("Ignore Alpha", "", ParamType::Bool, 0, 1, 0, 0, 0, 0, "");
 	globalDataP->param[p].hint = "Run the filter on the RGB channels only, then give the inputs' alpha back to the results. "
-		"Gray or RGB results of another size than the input (frames, rotation, crop, resize...) are opaque.";
+		"Gray or RGB results of another size than the input (frames, rotation, crop, resize...) are opaque. "
+		"An input that the host says is opaque reaches the filter without alpha anyway, as in G'MIC-Qt.";
 	++p;
 	globalDataP->param[p] = Parameter(kDraftModeParam, "", ParamType::Bool, 0, 1, 0, 0, 0, 0, "");
 	if (effectData.command == effectData.preview_command) {
@@ -2227,7 +2229,11 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 		// whose size differs from the processed input get an opaque alpha (see kOpaqueResizedCommand).
 		cmd = downsample + " " + cmd;
 		if (render) {
-			cmd += " -_openfx_gmic_opaque_resized " + std::to_string(processedW) + "," + std::to_string(processedH);
+			// (not for an opaque Source, whose output gets no input alpha: its results keep their
+			// channels, so that a result without alpha makes the output opaque, see pluginResultIsOpaque)
+			if (!source.opaque) {
+				cmd += " -_openfx_gmic_opaque_resized " + std::to_string(processedW) + "," + std::to_string(processedH);
+			}
 			const string sourceSize = std::to_string(source.width) + "," + std::to_string(source.height);
 			if (!hostSupportsMultiResolution()) {
 				cmd += " -resize " + sourceSize;
@@ -3101,6 +3107,12 @@ static void appendHash(std::string& key, const void* data, size_t size)
 	key += buf;
 }
 
+// the number of channels that G'MIC gets of an input: RGB, or RGBA (see gmicInputImages)
+static unsigned int inputSpectrum(const World& in)
+{
+	return in.opaque ? 3 : 4;
+}
+
 static string gmicInputName(const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int i); // (below)
 
 // the key of the results: the plug-in, the command line and the input images (see above), each
@@ -3111,8 +3123,9 @@ static std::string frameCacheKey(const GlobalData* globalDataP, const std::strin
 	std::string key = std::to_string(globalDataP->pluginIndex) + "\n" + cmd;
 	for (unsigned int i = 0; i < nofImages; ++i) {
 		const World& w = sequenceDataP->inWorld[i];
-		key += "\n" + gmicInputName(sequenceDataP, globalDataP, i) + " " + std::to_string(w.width) + "x" + std::to_string(w.height) + ":";
-		appendHash(key, w.data, (size_t)w.width * (size_t)w.height * 4 * sizeof(float));
+		key += "\n" + gmicInputName(sequenceDataP, globalDataP, i) + " " + std::to_string(w.width) + "x" + std::to_string(w.height) +
+			"x" + std::to_string(inputSpectrum(w)) + ":";
+		appendHash(key, w.data, (size_t)w.width * (size_t)w.height * inputSpectrum(w) * sizeof(float));
 	}
 	return key;
 }
@@ -3489,6 +3502,7 @@ struct ProbeResult
 	std::vector<ResultGeometry> results;
 	bool selected = false;
 	bool outside = false; // selected, a sequence generator's frame outside the results (isFrameOutside)
+	bool anyAlpha = false; // a result has an alpha channel (2 or 4 channels, see pluginResultIsOpaque)
 };
 
 // The probes' results, by command line and input sizes, shared by all instances and their render
@@ -3675,7 +3689,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 			images[i].width = in.width;
 			images[i].height = in.height;
 			images[i].data = p;
-			images[i].spectrum = 4;
+			images[i].spectrum = inputSpectrum(in);
 			images[i].depth = 1;
 			images[i].format = E_FORMAT_FLOAT;
 			images[i].is_interleaved = false;
@@ -3744,6 +3758,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 		const bool layout = runIsLayout(images, n);
 		for (unsigned int i = 0; i < n; i++) {
 			result.results.push_back(images[i].data ? resultGeometryOf(images[i], layout) : ResultGeometry());
+			result.anyAlpha = result.anyAlpha || images[i].spectrum == 2 || images[i].spectrum == 4;
 		}
 		store.keep = true;
 		if (n == 0) {
@@ -3767,8 +3782,8 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 
 // The key of a probe of these inputs: the command line of the render (without the thread count, and
 // without the status of a preview run, which only depends on what the key holds), and the inputs'
-// sizes and offsets. Not the frame (Output Layer "Frame"): one run gives every frame's result,
-// unless G'MIC kept only one (selected), as in the render.
+// sizes, offsets and channel counts. Not the frame (Output Layer "Frame"): one run gives every
+// frame's result, unless G'MIC kept only one (selected), as in the render.
 static string probeKey(SequenceData& probe, const GlobalData* globalDataP, unsigned int nofImages)
 {
 	SequenceData* const sequenceDataP = &probe;
@@ -3779,7 +3794,8 @@ static string probeKey(SequenceData& probe, const GlobalData* globalDataP, unsig
 	instance.options().custom_commands = NULL;
 	for (unsigned int i = 0; i < nofImages; i++) {
 		const World& in = sequenceDataP->inWorld[i];
-		key += '\n' + gmicInputName(sequenceDataP, globalDataP, i) + ' ' + std::to_string(in.width) + 'x' + std::to_string(in.height);
+		key += '\n' + gmicInputName(sequenceDataP, globalDataP, i) + ' ' + std::to_string(in.width) + 'x' + std::to_string(in.height) +
+			'x' + std::to_string(inputSpectrum(in));
 	}
 	return key;
 }
@@ -3962,6 +3978,18 @@ static SequenceData scaledProbe(const SequenceData& sequenceData, unsigned int n
 	return probe;
 }
 
+// A Source no larger than the probes would be (the small ones, about 15k pixels, the thin ones and
+// the check probe): resultGeometry makes one probe at its own size, exact. (Over a small Source,
+// the thin probes span too little to keep the joint fit within a pixel: e.g. rotations of 160x120
+// by 12.5 degrees, 2 off.)
+static bool probesAtOwnSize(const World& source)
+{
+	const int longSide = std::max(source.width, source.height);
+	const double checkPixels = (double)kCheckSize * std::max(1., std::round((double)kCheckSize * std::min(source.width, source.height) / longSide));
+	return longSide <= kCheckSize ||
+		(double)source.width * source.height <= (double)kThinSize * (source.width + source.height) + kSmallProbesPixels + checkPixels;
+}
+
 // one probe of the inputs scaled by (sx, sy) (Source's size at the probe: W, H), its result's
 // geometry in g; false if it failed
 static bool probeScaled(const SequenceData& sequenceData, const GlobalData* globalDataP, unsigned int nofImages, double sx, double sy,
@@ -4024,15 +4052,7 @@ static std::optional<ResultGeometry> resultGeometry(const SequenceData& sequence
 		}
 		return full;
 	};
-	// a Source no larger than the probes would be (the small ones, about 15k pixels, the thin ones
-	// and the check probe): one probe at its own size, exact. (Over a small Source, the thin probes
-	// span too little to keep the joint fit within a pixel: e.g. rotations of 160x120 by 12.5
-	// degrees, 2 off.)
-	const double checkPixels = (double)kCheckSize * std::max(1., std::round((double)kCheckSize * std::min(source.width, source.height) / longSide));
-	if (longSide <= kCheckSize ||
-		(double)source.width * source.height <= (double)kThinSize * (source.width + source.height) + kSmallProbesPixels + checkPixels) {
-		return fullSize(nullptr);
-	}
+	if (probesAtOwnSize(source)) return fullSize(nullptr);
 	// [0..2]: the small probes, [3..4]: the thin ones, [5]: the check probe
 	const int kN = 6;
 	int W[kN], H[kN], w[kN], h[kN], x[kN], y[kN];
@@ -4253,6 +4273,59 @@ std::optional<ResultGeometry> pluginResultGeometry(const SequenceData& sequenceD
 	return std::nullopt;
 }
 
+// (see gmic_plugin.h) One run of the filter, as the render runs it (with Ignore Alpha, Output
+// Layer...), on opaque gradient probes of the inputs, with each input's channels (World::opaque),
+// kept for its key (with the probes' cache) and within the Size Prediction Limit. A result with 2
+// or 4 channels, among all those of the run, has an alpha; a result of another size or place than
+// Source leaves the output's other pixels transparent.
+std::optional<bool> pluginResultIsOpaque(const SequenceData& sequenceData, const GlobalData& globalData)
+{
+	const GlobalData* const globalDataP = &globalData;
+	const EffectData& effectData = effectDataOf(globalDataP);
+	if (effectData.command.empty() || effectData.sequence) return std::nullopt;
+	try {
+		unsigned int nofImages = 0;
+		for (int i = 0; i < globalDataP->nofInputs && i < kMaxLayers; i++) {
+			const World& in = sequenceData.inWorld[i];
+			if (!sequenceData.inputConnected[i] || in.width <= 0 || in.height <= 0) break;
+			nofImages++;
+		}
+		if (nofImages == 0) return std::nullopt;
+		// the images of the size prediction's first probe (resultGeometry), and outside Output Layer
+		// "Frame" its key and command line too, so that one run serves both
+		const World& source = sequenceData.inWorld[0];
+		const double scale = probesAtOwnSize(source) ? 1. : (double)kProbeSizes[0] / std::max(source.width, source.height);
+		SequenceData probe = scaledProbe(sequenceData, nofImages, scale, scale);
+		const string key = (outputIsFrame(&probe, globalDataP) ? "channels\n" : "") + probeKey(probe, globalDataP, nofImages);
+		const double limit = predictionTimeLimit(sequenceData, globalData);
+		// a timeout is remembered as the size prediction's (its first probe is this run, or with
+		// Output Layer "Frame" the same with a selection after it): neither runs again until
+		// kTimeoutMemory has passed, and the render measures the result's size (issue #228)
+		unsigned int predicted = 0;
+		const string timeoutKey = predictionKey(sequenceData, globalDataP, predicted);
+		if (timedOutRecently(timeoutKey, limit)) return std::nullopt;
+		PredictionRun run;
+		run.limit = limit;
+		run.deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+			std::chrono::duration<double>(limit));
+		const ProbeResult r = probeRun(probe, globalDataP, nofImages, key, string(), run);
+		if (run.timedOut) rememberTimeout(timeoutKey, limit);
+		if (r.results.empty()) return std::nullopt;
+		// (and every result at Source's place and size: a smaller or moved one, or a margin, leaves
+		// parts of the output transparent, as on a host's layer around a smaller result)
+		const World& probed = probe.inWorld[0];
+		for (const ResultGeometry& g : r.results) {
+			if (g.x != 0 || g.y != 0 || g.width != probed.width || g.height != probed.height) return false;
+		}
+		return !r.anyAlpha;
+	} catch (const std::bad_alloc&) {
+		gmicLog("G'MIC: %s: not enough memory to find whether the result has an alpha channel\n", effectData.name.c_str());
+	} catch (...) {
+		gmicLog("G'MIC: %s: could not find whether the result has an alpha channel\n", effectData.name.c_str());
+	}
+	return std::nullopt;
+}
+
 bool pluginIsSequence(const GlobalData& globalData)
 {
 	return effectDataOf(&globalData).sequence;
@@ -4416,7 +4489,9 @@ static GmicCall previewStateCall(const string& cmd, unsigned int* nofImages, gmi
 }
 
 // The input images of a G'MIC run: those of sequenceData, up to the first one that is missing,
-// into images[] (at least globalData's nofInputs entries). Returns their number.
+// into images[] (at least globalData's nofInputs entries), each with its RGB and alpha planes, or
+// its RGB planes only if the host says that it is opaque (World::opaque), as G'MIC-Qt gives a
+// layer without alpha. Returns their number.
 static unsigned int gmicInputImages(const SequenceData* sequenceDataP, const GlobalData* globalDataP, gmic_interface_image* images)
 {
 	unsigned int nofImages = 0;
@@ -4428,7 +4503,7 @@ static unsigned int gmicInputImages(const SequenceData* sequenceDataP, const Glo
 		images[i].width = sequenceDataP->inWorld[i].width;
 		images[i].height = sequenceDataP->inWorld[i].height;
 		images[i].data = sequenceDataP->inWorld[i].data;
-		images[i].spectrum = 4;
+		images[i].spectrum = inputSpectrum(sequenceDataP->inWorld[i]);
 		images[i].depth = 1;
 		images[i].format = E_FORMAT_FLOAT;
 		images[i].is_interleaved = false;
@@ -4818,6 +4893,11 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	}
 	if (!mergeWarning.empty()) {
 		warning = warning.empty() ? mergeWarning : mergeWarning + "\n" + warning;
+	}
+	if (result == 0 && sequenceDataP->outputOpaque && sequenceDataP->resultHasAlpha) {
+		// (the host kept an opaque output from other values: see getClipPreferences)
+		const string opaqueWarning = "The output is declared opaque, but the result has an alpha channel, which is ignored.";
+		warning = warning.empty() ? opaqueWarning : opaqueWarning + "\n" + warning;
 	}
 	if (result != 0 && !aborted) {
 		// persistent message on the node, instead of a modal message on every render

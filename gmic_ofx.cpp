@@ -253,6 +253,18 @@ std::optional<OfxRangeD> frameRangeOf(const OFX::Clip& clip)
 	return hostQuery([&clip] { return clip.getFrameRange(); });
 }
 
+// Does the host say that the clip has no alpha? Its premultiplication is kOfxImageOpaque ("the
+// alpha component in all pixels is set to the white point", the OFX programming reference), or
+// its unmapped components are RGB (an RGB clip, which the host maps to RGBA for the plug-in).
+// G'MIC then gets its RGB channels only, as G'MIC-Qt gets a layer without alpha (host_gimp.cpp:
+// 3 channels for RGB, plus 1 if the layer has an alpha channel). Both properties are in OFX 1.0.
+// The render and the prediction of its size ask the same (World::opaque).
+bool clipIsOpaque(const OFX::Clip& clip)
+{
+	return hostQuery([&clip] { return clip.getPreMultiplication(); }) == OFX::eImageOpaque ||
+		hostQuery([&clip] { return clip.getUnmappedPixelComponentsProperty(); }) == std::string(kOfxImageComponentRGB);
+}
+
 // the default of a point parameter in normalised coordinates, as declared to the host (G'MIC gives
 // it in percent of the image, its y going down; OFX normalised y goes up)
 OfxPointD pointNormalisedDefault(const Parameter& param)
@@ -1153,6 +1165,7 @@ GMICEffect::PredictionValues GMICEffect::predictionValues(const OfxRectD& source
 		const OfxRectI r = toPixelEnclosing(*inRod, renderScale, par);
 		World& in = sd->inWorld[i];
 		in.name = inputName(c);
+		in.opaque = clipIsOpaque(*clip);
 		in.origin_x = r.x1;
 		in.origin_y = r.y1;
 		in.width = r.x2 - r.x1;
@@ -1315,22 +1328,38 @@ bool GMICEffect::cantRenderOnHost() const
 	return _inputFrame != nullptr && !hostHasTemporalClipAccess();
 }
 
-// Premultiplication (issue #43). G'MIC filters work on straight (unpremultiplied) colours: premultiplied
-// inputs are unpremultiplied before G'MIC. The output is declared premultiplied (and the result is
-// premultiplied back) only if the main input is premultiplied. Otherwise it is declared
-// unpremultiplied: the result has straight colours, and for an input flagged opaque whose alpha isn't 1
-// (e.g. a Read with "Output Premult" set to Opaque) multiplying by that alpha would darken the image;
-// declaring the output opaque would be wrong as soon as the result has an alpha other than 1, which
-// the plug-in can't know before rendering.
+// Premultiplication (issue #43). G'MIC filters work on straight (unpremultiplied) colours:
+// premultiplied inputs are unpremultiplied before G'MIC. The output is declared premultiplied (and
+// the result is premultiplied back) only if the main input is premultiplied. If Source is opaque
+// (clipIsOpaque: G'MIC gets it as RGB) and the filter's result has no alpha channel
+// (pluginResultIsOpaque, one run on small probes), the output is declared opaque, as G'MIC-Qt's
+// result on a layer without alpha has none: a G'MIC node after it then gets RGB too.
+// kOfxImageEffectPropPreMultiplication, "out args property in the
+// kOfxImageEffectActionGetClipPreferences action (read/write)", has kOfxImageOpaque among its valid
+// values (ofxImageEffect.h; the guide's "Specifying Premultiplication" only names the other two),
+// and the property is in OFX 1.0, so this works on OFX 1.4 hosts; the render then gives every pixel
+// an alpha of 1 ("the alpha component in all pixels is set to the white point"), also if a run on
+// other images gives an alpha after all. Otherwise it is declared unpremultiplied: the result has
+// straight colours, and its alpha isn't known to be 1.
 void GMICEffect::getClipPreferences(OFX::ClipPreferencesSetter& clipPreferences)
 {
 	// the output clip only supports RGBA (render writes 4 channels), even for an Alpha input.
 	// The output depth is not set: the plug-in doesn't support multiple clip depths, so the host
 	// gives all clips the same depth (and a spec-conformant host refuses the write).
 	clipPreferences.setClipComponents(*_output, OFX::ePixelComponentRGBA);
-	const OFX::Clip* source = _inputs[0];
+	OFX::Clip* const source = _inputs[0];
 	const bool premultiplied = hostQuery([source] { return source->getPreMultiplication(); }) == OFX::eImagePreMultiplied;
-	clipPreferences.setOutputPremultiplication(premultiplied ? OFX::eImagePreMultiplied : OFX::eImageUnPreMultiplied);
+	OFX::PreMultiplicationEnum premult = premultiplied ? OFX::eImagePreMultiplied : OFX::eImageUnPreMultiplied;
+	if (!premultiplied && source->isConnected() && clipIsOpaque(*source) && !cantRenderOnHost()) {
+		// (at the host's current frame, at full scale)
+		const double t = hostQuery([this] { return timeLineGetTime(); }).value_or(0.);
+		const std::optional<OfxRectD> sourceRod = hostQuery([&] { return source->getRegionOfDefinition(t); });
+		if (sourceRod && !isEmpty(*sourceRod) &&
+			pluginResultIsOpaque(predictionValues(*sourceRod, t, OfxPointD{ 1., 1. }).values, _gd).value_or(false)) {
+			premult = OFX::eImageOpaque;
+		}
+	}
+	clipPreferences.setOutputPremultiplication(premult);
 	// Output Layer "Frame": the output changes with the frame, also for still inputs. Not set for
 	// the layer times: a host keys the images by time when an input varies (inputs fetched at
 	// other frames), and a frame varying output would re-render still inputs every frame.
@@ -2107,6 +2136,7 @@ InputsResult GMICEffect::fetchInputs(double time, SequenceData& sd, GmicInputs& 
 		}
 		World& w = sd.inWorld[i];
 		w.name = clipName;
+		w.opaque = clipIsOpaque(*clip);
 		w.origin_x = srcRect.x1;
 		w.origin_y = srcRect.y1;
 		w.width = srcRect.x2 - srcRect.x1;
@@ -2216,6 +2246,7 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 	std::vector<float> outBuffer((size_t)out.width * (size_t)out.height * 4);
 	out.data = outBuffer.data();
 
+	sd.outputOpaque = outputImg->getPreMultiplication() == OFX::eImageOpaque;
 	// here we call the actual processing function of the plugin! If G'MIC failed, the output
 	// buffer holds no valid image: fail the render instead of converting garbage
 	if (!pluginProcess(sd, _gd, _gmic, *this)) {
@@ -2229,9 +2260,15 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 		multiplyByInputAlphaPlanar(out, sd.inWorld[0], scale);
 	}
 	// premultiply if the output image is premultiplied: the host's value, normally the one
-	// declared in getClipPreferences
-	if (outputImg->getPreMultiplication() == OFX::eImagePreMultiplied) {
+	// declared in getClipPreferences. An opaque output (see getClipPreferences) has an alpha of 1.
+	const OFX::PreMultiplicationEnum outputPremult = outputImg->getPreMultiplication();
+	if (outputPremult == OFX::eImagePreMultiplied) {
 		premultiplyPlanar(outBuffer.data(), out.width, out.height, scale);
+	} else if (outputPremult == OFX::eImageOpaque) {
+		// (also where the result doesn't cover the output; a result's alpha has a warning, see
+		// pluginProcess)
+		const size_t plane = (size_t)out.width * (size_t)out.height;
+		std::fill(outBuffer.begin() + (std::ptrdiff_t)(3 * plane), outBuffer.end(), scale);
 	}
 
 	// the values that the conversion replaces (resultToPixel): those of G'MIC's result after the
@@ -2446,6 +2483,34 @@ void GMICPluginFactory::describe(OFX::ImageEffectDescriptor& desc)
 	OFX::PropertySet& props = desc.getPropertySet();
 	props.propSetString(kOfxImageEffectPropClipPreferencesSlaveParam, kAnimateSeedParam, 0);
 	props.propSetString(kOfxImageEffectPropClipPreferencesSlaveParam, kOutputLayerParam, 1);
+	// and the values of the filter and of Ignore Alpha, Preview/Draft Mode, Global Random Seed
+	// and Inputs, on which the result's alpha depends (an opaque output, see getClipPreferences)
+	int slaves = 2;
+	bool inputsListed = false;
+	for (int i = 0; i < gd.nofParams; i++) {
+		const Parameter& param = gd.param[i];
+		switch (param.paramType) {
+		case ParamType::Float:
+		case ParamType::Int:
+		case ParamType::Bool:
+		case ParamType::Select:
+		case ParamType::Color:
+		case ParamType::Point:
+		case ParamType::Text:
+			// (listed above, or no effect on the result's channels)
+			if (param.paramName == kAnimateSeedParam || param.paramName == kOutputLayerParam ||
+				param.paramName == kResizeModeParam || param.paramName == kPredictionLimitParam ||
+				param.paramName == kFaveParam || param.paramName == "Log Verbosity") break;
+			inputsListed = inputsListed || param.paramName == kInputsParam;
+			props.propSetString(kOfxImageEffectPropClipPreferencesSlaveParam, param.paramName, slaves++);
+			break;
+		default:
+			break;
+		}
+	}
+	if (hasLayerTimes(gd) && !inputsListed) {
+		props.propSetString(kOfxImageEffectPropClipPreferencesSlaveParam, kInputsParam, slaves++);
+	}
 
 	if (hasLayerTimes(gd) || pluginIsSequence(gd)) {
 		// layer times, and a sequence generator's Input Frame: inputs at other frames (getFramesNeeded)
