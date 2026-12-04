@@ -311,4 +311,19 @@ string strXmlToText(string_view s)
 	return utf8Entities(strRemoveXmlTags(s));
 }
 
+string strCollapsedBlanks(string_view s)
+{
+	string r;
+	r.reserve(s.size());
+	for (const char c : s) {
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			if (!r.empty() && r.back() != ' ') r += ' ';
+		} else {
+			r += c;
+		}
+	}
+	if (!r.empty() && r.back() == ' ') r.pop_back();
+	return r;
+}
+
 } // namespace gmic_ofx

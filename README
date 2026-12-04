@@ -288,17 +288,20 @@ the viewer's wipe instead.
 
 G'MIC-Qt's faves (its saved settings of a filter, gmic_qt_faves.json in G'MIC's folder) are in the
 Fave choice at the top of their filter's panel, sorted by name as in G'MIC-Qt; it is hidden for a
-filter without faves. Picking one sets the filter's parameters to its values, as G'MIC-Qt does
-(an animated parameter gets a key at the current frame; a point is placed within Source, or within
-the project's frame if Source is not connected): these changes are one undo step. The choice then
-goes back to "-": it is not saved in projects, and is not animated. A fave belongs to the filter
-with its command and preview command, and with its original name if several filters have these
-commands: unlike G'MIC-Qt, a fave still finds its filter after the filter is renamed. A fave that
-doesn't have one value per parameter of its filter (saved with another version of the filter) is
-left out, with a message (see "Messages"). The faves are read when the host loads the plug-in;
-Natron reads them again when it creates a node, so that the faves added in G'MIC-Qt appear in new
-nodes without a restart. Faves are made, renamed and removed in G'MIC-Qt: the plug-in only reads
-them.
+filter without faves. Each fave is an option of its own, its name on one line as G'MIC-Qt shows it
+(without markup or a leading "!", control characters as blanks): a fave whose name is already an
+option (e.g. "-", the first one) gets a number, as G'MIC-Qt numbers a fave whose name is taken
+("- (2)"); a name that needed no change keeps it. Picking one sets the filter's parameters to its
+values, as G'MIC-Qt does (an animated parameter gets a key at the current frame; a point is placed
+within Source, or within the project's frame if Source is not connected): these changes are one
+undo step. The choice then goes back to "-": it is not saved in projects, and is not animated.
+A fave belongs to the filter with its command and preview command, and with its original name if
+several filters have these commands: unlike G'MIC-Qt, a fave still finds its filter after the
+filter is renamed. A fave that doesn't have one value per parameter of its filter (saved with
+another version of the filter) is left out, with a message (see "Messages"). The faves are read
+when the host loads the plug-in; Natron reads them again when it creates a node, so that the faves
+added in G'MIC-Qt appear in new nodes without a restart. Faves are made, renamed and removed in
+G'MIC-Qt: the plug-in only reads them.
 
 Choosing the plug-ins
 ---------------------

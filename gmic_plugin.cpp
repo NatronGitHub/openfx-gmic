@@ -117,6 +117,7 @@ using namespace gmic_ofx;
 #include <cassert>
 #include <fstream>
 #include <iterator>
+#include <numeric>
 #include <chrono>
 #include <condition_variable>
 #include <exception>
@@ -4685,11 +4686,127 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	return run;
 }
 
+// A fave's name as G'MIC-Qt's Faves folder shows it, rich text as a filter's name
+// (FilterTreeItemDelegate), without a leading '!' (FilterTreeAbstractItem, which marks the item as
+// a warning, as the parser drops it from a filter's name): its plain text (strXmlToText), on one
+// line: its control characters (U+0000 to U+001F, U+007F to U+009F) and line and paragraph
+// separators (U+2028, U+2029) are blanks, then each run of blanks one space, none at its ends
+// (strCollapsedBlanks)
+static string faveLineName(const string& name)
+{
+	const bool warning = !name.empty() && name[0] == '!';
+	const string text = strXmlToText(std::string_view(name).substr(warning ? 1 : 0));
+	const auto byte = [&text](size_t k) { return k < text.size() ? (unsigned char)text[k] : 0u; };
+	string line;
+	line.reserve(text.size());
+	size_t k = 0;
+	while (k < text.size()) {
+		// (the length of the character in UTF-8, if it becomes a blank)
+		size_t blank = 0;
+		if (byte(k) < 0x20 || byte(k) == 0x7f) {
+			blank = 1;
+		} else if (byte(k) == 0xc2 && byte(k + 1) >= 0x80 && byte(k + 1) <= 0x9f) {
+			blank = 2;
+		} else if (byte(k) == 0xe2 && byte(k + 1) == 0x80 && (byte(k + 2) == 0xa8 || byte(k + 2) == 0xa9)) {
+			blank = 3;
+		}
+		if (blank > 0) {
+			line += ' ';
+			k += blank;
+		} else {
+			line += text[k++];
+		}
+	}
+	return strCollapsedBlanks(line);
+}
+
+// A name with a " (n)" suffix (any number of blanks, then n in parentheses, at its end)
+struct NumberedName {
+	string base; // the name without the suffix
+	int number; // n, 0 if it is not an int (as QString::toInt())
+};
+
+// name's numbered form, if it has one
+static std::optional<NumberedName> numberedName(const string& name)
+{
+	if (name.empty() || name.back() != ')') return std::nullopt;
+	const size_t close = name.size() - 1;
+	size_t open = close;
+	while (open > 0 && std::isdigit((unsigned char)name[open - 1])) --open;
+	if (open == close || open == 0 || name[open - 1] != '(') return std::nullopt;
+	long long n = 0;
+	for (size_t k = open; k < close && n <= std::numeric_limits<int>::max(); ++k) {
+		n = n * 10 + (name[k] - '0');
+	}
+	size_t base = open - 1;
+	while (base > 0 && name[base - 1] == ' ') --base;
+	return NumberedName{ name.substr(0, base), n <= std::numeric_limits<int>::max() ? (int)n : 0 };
+}
+
+// name, or another name if one of taken has it, as G'MIC-Qt's FavesModel::uniqueName() makes it:
+// its base name (without a " (n)" suffix) with " (n)", n one more than the largest n of the taken
+// names of that base name (2 if only the base name itself is taken)
+static string uniqueFaveName(const string& name, const vector<string>& taken)
+{
+	const std::optional<NumberedName> own = numberedName(name);
+	const string base = own ? own->base : name;
+	bool unique = true;
+	long long nMax = -1; // (not an int: nMax + 1 below)
+	for (const string& t : taken) {
+		if (t == name) unique = false;
+		if (const std::optional<NumberedName> numbered = numberedName(t)) {
+			if (numbered->base == base) nMax = std::max(nMax, (long long)numbered->number);
+		} else if (t == base && nMax == -1) {
+			nMax = 1;
+		}
+	}
+	if (unique || nMax == -1) return name;
+	return base + " (" + std::to_string(nMax + 1) + ")";
+}
+
+// The names of faves as the Fave parameter's options, which follow its first one, kFaveNone: each
+// on one line (faveLineName), and, as G'MIC-Qt shows each fave as an item of its own, an option of
+// its own. A fave keeps its name if no option has it, the names that faveLineName leaves as they
+// are first, then in the order of the names; the others get G'MIC-Qt's numbered name
+// (uniqueFaveName): a fave named "-" is "- (2)", or "- (3)" if another fave is named "- (2)". A
+// name that is only markup or blanks is an empty option, as G'MIC-Qt shows an empty item
+static vector<string> faveOptions(const vector<Fave>& faves)
+{
+	const size_t n = faves.size();
+	vector<string> lines(n);
+	for (size_t i = 0; i < n; ++i) {
+		lines[i] = faveLineName(faves[i].name);
+	}
+	vector<size_t> order(n);
+	std::iota(order.begin(), order.end(), size_t{ 0 });
+	std::stable_sort(order.begin(), order.end(), [&lines](size_t a, size_t b) { return lines[a] < lines[b]; });
+	vector<string> taken{ kFaveNone };
+	vector<string> options(n);
+	vector<bool> named(n, false);
+	for (const bool asIs : { true, false }) {
+		for (const size_t i : order) {
+			const bool unchanged = lines[i] == faves[i].name;
+			const bool free = std::find(taken.begin(), taken.end(), lines[i]) == taken.end();
+			if (unchanged != asIs || !free) continue;
+			options[i] = lines[i];
+			named[i] = true;
+			taken.push_back(lines[i]);
+		}
+	}
+	for (const size_t i : order) {
+		if (named[i]) continue;
+		options[i] = uniqueFaveName(lines[i], taken);
+		taken.push_back(options[i]);
+	}
+	return options;
+}
+
 // The faves of faves (and their filters, faveFilters, see PluginGlobalData) that are the plug-in's
 // filter's, as G'MIC-Qt lists them: one per name, command and preview command (G'MIC-Qt keys its
 // faves by a hash of them: the last one wins), sorted by name, ignoring ASCII case (its Faves
 // folder); without those that don't have one value per G'MIC argument (logged: G'MIC-Qt warns,
-// and keeps the parameters' default values, FilterParametersWidget::build())
+// and keeps the parameters' default values, FilterParametersWidget::build()). Each name is then
+// its option in the Fave parameter (faveOptions), by which they are sorted.
 static vector<Fave> filterFaves(const vector<Fave>& faves, const vector<int>& faveFilters, const GlobalData* globalDataP,
 	FaveMessages messages)
 {
@@ -4713,6 +4830,10 @@ static vector<Fave> filterFaves(const vector<Fave>& faves, const vector<int>& fa
 		} else {
 			result.push_back(fave);
 		}
+	}
+	const vector<string> options = faveOptions(result);
+	for (size_t i = 0; i < result.size(); ++i) {
+		result[i].name = options[i];
 	}
 	std::stable_sort(result.begin(), result.end(), [](const Fave& a, const Fave& b) {
 		const string la = strLowercase(a.name), lb = strLowercase(b.name);
