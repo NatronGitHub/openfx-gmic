@@ -2376,14 +2376,16 @@ private:
 		, _param(pointIndices(effect.globalData()))
 	{
 		// redrawn when the checkboxes or Preview/Draft Mode change, which isPointShown reads (the base
-		// class slaves the points)
+		// class slaves the points), and when a sequence generator's Input Frame changes (runTime)
 		for (OFX::Param* p : effect.pointIsOnParams()) addParamToSlaveTo(p);
+		if (effect._inputFrame) addParamToSlaveTo(effect._inputFrame);
 	}
 
 	// the index in GlobalData::param of each point, in the order of points()
 	static std::vector<int> pointIndices(const GlobalData& gd);
 	static std::vector<OFX::PointsInteractPoint> points(const GlobalData& gd);
 	bool isPointShown(int i, double time) const override;
+	double pointTime(int i, double time) const override;
 	OFX::PointsInteractStyle pointStyle(int i, double time, const OfxPointD& pixelScale) const override;
 	void setPointValue(int i, double time, const OfxPointD& p, bool firstChange, bool dragEnd) override;
 
@@ -2420,9 +2422,17 @@ std::vector<OFX::PointsInteractPoint> GMICPointsInteract::points(const GlobalDat
 	return points;
 }
 
+// The points are shown, drawn and set at the time the filter reads them, runTime(time): a
+// sequence generator's Input Frame (an animated point is drawn at its value there, and a drag sets
+// its key there), else the viewer's time.
 bool GMICPointsInteract::isPointShown(int i, double time) const
 {
-	return _effect.pointIsOn(_param[i], time);
+	return _effect.pointIsOn(_param[i], _effect.runTime(time));
+}
+
+double GMICPointsInteract::pointTime(int /*i*/, double time) const
+{
+	return _effect.runTime(time);
 }
 
 static_assert(gmic_ofx::kPointHandleMaxRadius == OFX::kPointsInteractMaxRadius, "G'MIC-Qt's and SupportExt's largest radius");
@@ -2455,6 +2465,7 @@ OFX::PointsInteractStyle GMICPointsInteract::pointStyle(int i, double time, cons
 // values set).
 void GMICPointsInteract::setPointValue(int i, double time, const OfxPointD& p, bool firstChange, bool dragEnd)
 {
+	// (time is pointTime() of the viewer's time: the run time, see isPointShown)
 	OFX::Double2DParam* point = pointParam(i);
 	const OfxPointD v = gmic_ofx::pointHandleDragValue(p, pointsRect(time));
 	const std::optional<OfxPointD> current = hostQuery([point, time] { return point->getValueAtTime(time); });
