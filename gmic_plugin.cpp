@@ -54,6 +54,11 @@
 constexpr int kPluginVersionMajor = 2;
 constexpr int kPluginVersionMinor = 0;
 constexpr const char* kPluginDescription = "Wrapper for the G'MIC framework (http://gmic.eu) written by Tobias Fleischer (http://www.reduxfx.com) and Frederic Devernay.";
+// The pixel values that G'MIC gets, in every plug-in's description (pluginDescription): the
+// pixels and colours pass raw, in the host's working space, which G'MIC-Qt's hosts don't do
+constexpr const char* kPixelValuesNote = "G'MIC gets the pixels and colours as the host gives them, in its working colour "
+	"space (linear in Natron), while G'MIC-Qt's hosts give sRGB-encoded values: for G'MIC-Qt's look, convert the input to "
+	"sRGB before this node and back after it, and pick the colour parameters' values in sRGB.";
 
 // Layout of the last parameters (see pluginSetup): Command, [Advanced Options group start], Output Layer,
 // Resize Mode, Size Prediction Limit, Ignore Alpha, Preview/Draft Mode, Global Random Seed, Animate
@@ -1134,14 +1139,14 @@ static string sequenceNote(const EffectData& effectData)
 }
 
 // The plug-in's description: the filter's notes (with those of its note() parameters), the notes
-// on Ignore Alpha, Layer Times and sequences, and the plug-in's own.
+// on Ignore Alpha, Layer Times and sequences, the one on pixel values, and the plug-in's own.
 static string pluginDescription(const EffectData& effectData)
 {
 	// OFX strings are UTF-8, as G'MIC's: no transliteration on the OFX path
 	string d = strXmlToText(effectData.notes);
 	strReplace(d, "<", "(");
 	strReplace(d, ">", ")");
-	return d + ignoreAlphaNote(effectData) + layerTimesNote(effectData) + sequenceNote(effectData) + "\n" + kPluginDescription;
+	return d + ignoreAlphaNote(effectData) + layerTimesNote(effectData) + sequenceNote(effectData) + "\n" + kPixelValuesNote + "\n" + kPluginDescription;
 }
 
 #if defined(cimg_use_fftw3) && !defined(cimg_use_fftw3_singlethread)
