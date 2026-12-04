@@ -5,7 +5,7 @@ Each plug-in is rendered at frame 0 with its default parameters, on a small fixe
 (160x120 float RGB with gradients, stripes and a rectangle: every input clip, the extra layers
 included, gets the same image), in its own directory, which keeps the host's output (hostDemo.log),
 with a timeout. A plug-in with layer inputs is rendered in each case of LAYER_CASES (#287): Source
-alone, Source and Layer -1, and every input connected. The test fails on any load, describe,
+alone, Source and Layer -1, and every input (if more). The test fails on any load, describe,
 instance or render error, and on a missing output (a crash is reported as "at exit" when hostDemo
 had written report.json and the outputs), on NaN pixels in an output, and on NaN or infinite
 values in G'MIC's result (which the plug-in writes as an 8-bit output does, NaN and -inf as 0 and
@@ -352,15 +352,21 @@ def layer_case_renders(plugin):
 
     Returns:
         A list of (case, plugin with the connected input clips, more hostDemo arguments): the other
-        layer inputs get none. The case is None for a plug-in without layer inputs.
+        layer inputs get none. The case is None for a plug-in without layer inputs. A case that
+        connects the same inputs as the one before, with the same arguments (every input, for a
+        plug-in with Layer -1 only), is left out.
     """
     pid, context, clips = plugin
     layers = [c for c in clips if c.startswith('Layer ')]
     if not layers:
         return [(None, plugin, [])]
     renders = []
+    previous = None
     for case, connected, args in LAYER_CASES:
         n = len(layers) if connected is None else connected
+        if (n, args) == previous:
+            continue
+        previous = (n, args)
         unconnected = []
         for c in layers[n:]:
             unconnected += ['-i', c + '=none']
