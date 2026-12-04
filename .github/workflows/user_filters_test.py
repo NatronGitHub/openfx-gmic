@@ -178,7 +178,9 @@ again (hostDemo's -s Spot=0.5,0.5, as a Reset on that host).
 
 User File Labels has HTML entities in a parameter's name and in its choice options: hostDemo's
 description must show their plain text as the labels and options, as G'MIC-Qt, and keep the name
-as written, which saved projects use.
+as written, which saved projects use. User File Many Parameters has 300 parameters, more than the
+plug-in had room for before: hostDemo's description must have them all, and the render gets the
+last ones.
 
 With the user file only (it is in G'MIC's folder), G'MIC-Qt's faves (#185). A faves file
 (gmic_qt_faves.json, FAVES) gives User File Faves, User File Faves Twin (the same commands) and User
@@ -257,6 +259,8 @@ EXPECTED = {
     'eu.gmic.UserFileFaves': (0.1, 0.0, 0.1),
     'eu.gmic.UserFileFavesTwin': (0.1, 0.0, 0.1),
     'eu.gmic.UserFileLabels': (0.5, 0.5, 0.0),
+    # its last three parameters (of 300)
+    'eu.gmic.UserFileManyParameters': (64 / 255.0, 128 / 255.0, 192 / 255.0),
 }
 TOLERANCE = 1e-4
 DEFINED_BY = ' is defined by '  # the note of a kept definition of a hot-fixed command
@@ -3160,6 +3164,31 @@ def check_labels(host, plugins, work):
     return problems
 
 
+MANY_PARAMS_PLUGIN = 'eu.gmic.UserFileManyParameters'
+MANY_PARAMS = 300
+
+
+def check_many_params(host, plugins, work):
+    """Checks that MANY_PARAMS_PLUGIN has its MANY_PARAMS parameters, P1 to P300.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the description has every parameter.
+    """
+    problem, params, _ = describe(host, plugins, work, MANY_PARAMS_PLUGIN)
+    if problem:
+        return ['%s: %s' % (MANY_PARAMS_PLUGIN, problem)]
+    missing = ['P%d' % k for k in range(1, MANY_PARAMS + 1) if 'P%d' % k not in params]
+    if missing:
+        return ['%s: no parameters %s' % (MANY_PARAMS_PLUGIN, ', '.join(missing))]
+    print('many parameters: %d described' % MANY_PARAMS)
+    return []
+
+
 def check_faves(host, plugins, work):
     """Checks the Fave parameter (#185) with the faves file FAVES, for each of FAVE_CASES.
 
@@ -3350,6 +3379,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_channels(host, plugins, work)
     problems += check_buttons(host, plugins, work)
     problems += check_labels(host, plugins, work)
+    problems += check_many_params(host, plugins, work)
     problems += check_status(host, plugins, work)
     problems += check_layers(host, plugins, work)
     if ofxh_dir:

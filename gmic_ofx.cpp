@@ -231,7 +231,7 @@ std::string validateXMLString(const std::string& s)
 // does the plug-in have layer times? (see the LayerTimes)
 bool hasLayerTimes(const GlobalData& gd)
 {
-	return std::any_of(gd.param, gd.param + gd.nofParams, [](const Parameter& p) {
+	return std::any_of(gd.param.begin(), gd.param.end(), [](const Parameter& p) {
 		return p.paramType == ParamType::Int && p.paramName == kLayersFromSourceParam;
 	});
 }
@@ -239,7 +239,7 @@ bool hasLayerTimes(const GlobalData& gd)
 // does the plug-in have point parameters? (see pointsMoveToSource)
 bool hasPoints(const GlobalData& gd)
 {
-	return std::any_of(gd.param, gd.param + gd.nofParams, [](const Parameter& p) { return p.paramType == ParamType::Point; });
+	return std::any_of(gd.param.begin(), gd.param.end(), [](const Parameter& p) { return p.paramType == ParamType::Point; });
 }
 
 bool isEmpty(const OfxRectD& r)
@@ -902,7 +902,7 @@ void GMICEffect::fetchParamValues(SequenceData& sd, const OfxRectI& dstRect, dou
 {
 	for (int i = 0; i < _gd.nofParams; i++) {
 		const Parameter& param = _gd.param[i];
-		float* const value = sd.floatValue[i];
+		float* const value = sd.floatValue[i].data();
 		switch (param.paramType) {
 		case ParamType::Float:
 			value[0] = static_cast<float>(std::get<OFX::DoubleParam*>(_params[i])->getValueAtTime(t));
@@ -1105,6 +1105,7 @@ double canonicalEdge(int p, double par, double scale, bool high)
 // pixel aspect ratio
 struct GMICEffect::PredictionValues
 {
+	explicit PredictionValues(int nofParams) : values(nofParams) {}
 	SequenceData values;
 	OfxRectI sourcePixels{};
 	double par = 1.;
@@ -1141,12 +1142,12 @@ std::optional<OfxRectD> GMICEffect::resultRoD(const OfxRectD& sourceRod, double 
 // (see PredictionValues)
 GMICEffect::PredictionValues GMICEffect::predictionValues(const OfxRectD& sourceRod, double time, const OfxPointD& renderScale) const
 {
-	PredictionValues v;
+	PredictionValues v(_gd.nofParams);
 	SequenceData& values = v.values;
 	SequenceData* const sd = &values;
 	for (int i = 0; i < _gd.nofParams; i++) {
 		sd->textValue[i] = _gd.param[i].text;
-		std::copy(_gd.param[i].defaultValue, _gd.param[i].defaultValue + 4, sd->floatValue[i]);
+		std::copy(_gd.param[i].defaultValue, _gd.param[i].defaultValue + 4, sd->floatValue[i].begin());
 	}
 	setFrameTimes(values, time);
 	const double runT = sd->time;
@@ -1841,7 +1842,7 @@ void GMICEffect::runStatus(double time, std::optional<int> button)
 	} statusRunning(_statusRunning);
 	if (pluginPassesSourceThrough(_gd)) return;
 	if (!press && !_inputs[0]->isConnected()) return; // (nothing to log for every edit)
-	SequenceData sd;
+	SequenceData sd(_gd.nofParams);
 	GmicInputs inputs;
 	const InputsResult fetched = fetchInputs(time, sd, inputs);
 	if (fetched.status != InputsStatus::kOk) {
@@ -1882,14 +1883,14 @@ void GMICEffect::runStatus(double time, std::optional<int> button)
 	EditBlock editBlock(*this, what, press, EditBlock::eBeginOnChange, EditBlock::eHostErrorsIgnore);
 	// the values now: the user may have changed some during the run (the host processes its events
 	// while the run's progress shows), and these changes win over the status
-	SequenceData now;
+	SequenceData now(_gd.nofParams);
 	if (!run.changed.empty()) {
 		now = atPress;
 		fetchParamValues(now, inputs.firstRect, inputs.firstPAR, runT, renderScale);
 	}
 	for (const int i : run.changed) {
 		if (now.textValue[i] != atPress.textValue[i] ||
-			!std::equal(now.floatValue[i], now.floatValue[i] + 4, atPress.floatValue[i])) {
+			now.floatValue[i] != atPress.floatValue[i]) {
 			continue;
 		}
 		editBlock.open();
@@ -1985,7 +1986,7 @@ void GMICEffect::applyFave(double time)
 	if (!(frame.firstPAR > 0.)) frame.firstPAR = 1.;
 	const OfxPointD renderScale = { 1., 1. };
 	frame.firstRect = toPixelEnclosing(rect, renderScale, frame.firstPAR);
-	SequenceData sd;
+	SequenceData sd(_gd.nofParams);
 	fetchParamValues(sd, frame.firstRect, frame.firstPAR, time, renderScale);
 	const GmicStatusRun run = pluginApplyFave(fave, _gd, sd);
 	// one undo step, begun at the first change only; best-effort: without an undo block if the host
@@ -2026,7 +2027,7 @@ void GMICEffect::setParamValue(int i, const SequenceData& sd, const GmicInputs& 
 	std::optional<double> exact)
 {
 	const Parameter& param = _gd.param[i];
-	const float* const value = sd.floatValue[i];
+	const float* const value = sd.floatValue[i].data();
 	switch (param.paramType) {
 	case ParamType::Float: // (exact: the status's number, which sd only has as a float)
 		setValueOrKey(std::get<OFX::DoubleParam*>(_params[i]), time, exact.value_or(static_cast<double>(value[0])));
@@ -2082,7 +2083,7 @@ InputsResult GMICEffect::fetchInputs(double time, SequenceData& sd, GmicInputs& 
 	const float scale = kGmicValueScale;
 	for (int i = 0; i < _gd.nofParams; i++) {
 		sd.textValue[i] = _gd.param[i].text;
-		std::copy(_gd.param[i].defaultValue, _gd.param[i].defaultValue + 4, sd.floatValue[i]);
+		std::copy(_gd.param[i].defaultValue, _gd.param[i].defaultValue + 4, sd.floatValue[i].begin());
 	}
 	// (a sequence generator's inputs at its Input Frame)
 	setFrameTimes(sd, time);
@@ -2216,7 +2217,7 @@ void GMICEffect::render(const OFX::RenderArguments& args)
 	// image(s); the parameters are fetched afterwards, since point parameters are relative to the
 	// first input's rectangle (the image G'MIC processes), not the output's (their defaults are
 	// moved within Source when it is connected, see pointsMoveToSource)
-	SequenceData sd;
+	SequenceData sd(_gd.nofParams);
 	GmicInputs inputs;
 	inputs.firstRect = dstRect;
 	inputs.firstPAR = outputImg->getPixelAspectRatio();
