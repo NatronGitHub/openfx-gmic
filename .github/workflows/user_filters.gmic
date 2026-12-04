@@ -413,7 +413,7 @@ fx_userfile_layer_stack :
   repeat $n if abs(i(#$>,0,0,0,0)-255*$>/16)>0.5 ok=0 fi done
   k[0] fill_color {255*$n/16},{255*$ok},{255*0$_input_layers/16},255
 
-# the same, with G'MIC-Qt's input mode "+" (Active and below, two layers): it keeps 4 layer inputs
+# the same, with G'MIC-Qt's input mode "+" (Active and below, two layers): Layer -1 only (#336)
 #@gui User File Layer Pair : fx_userfile_layer_stack, fx_userfile_layer_stack : +
 
 # the same, with no input mode: the parser's text rules give it layer inputs ("another layer"), and

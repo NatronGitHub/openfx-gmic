@@ -30,7 +30,8 @@ as G'MIC-Qt (#254).
 User File Layer Stack gets Source and its 15 layer inputs (#187), each a solid color: its output
 shows how many images it got, and whether they came in order; with Layer -9 unconnected, it gets
 the first 9 only. User File Layer Pair, the same filter with G'MIC-Qt's input mode "+" (Active and
-below), must have only 4 layer inputs, as before #187. With --ofxh (openfx's HostSupport Python
+below), must have Layer -1 only, and get Source and Layer -1, as G'MIC-Qt's active layer and the one
+below it (#336; 4 layer inputs before). With --ofxh (openfx's HostSupport Python
 bindings), User File Layer Status, whose status counts the images it gets, must run its status
 after a user connects or disconnects a layer input that it gets, as after a change of Source
 (#304): hostDemo can't change a clip, clip_changes_host.py does.
@@ -397,10 +398,10 @@ LAYER_CASES = [
 # 16 (#286), 2 (All) for input mode "*".
 STACK_PLUGIN = 'eu.gmic.UserFileLayerStack'
 STACK_LAYERS = 15
-# the same filter with input mode "+" (Active and below): the filters with layer inputs that keep 4,
-# and get $_input_layers 3 (#286)
+# the same filter with input mode "+" (Active and below): Layer -1 only (#336), and $_input_layers 3
+# (#286)
 PAIR_PLUGIN = 'eu.gmic.UserFileLayerPair'
-PAIR_LAYERS = 4
+PAIR_LAYERS = 1
 # the same filter with no input mode, whose Inputs defaults to Active (#289)
 DEFAULT_PLUGIN = 'eu.gmic.UserFileLayerDefault'
 # (#289) Inputs, with every layer input connected: (case, plug-in, its number of layer inputs, the
@@ -1664,6 +1665,35 @@ def check_active_inputs(pid, report):
     return problems
 
 
+def check_pair_params(host, plugins, work):
+    """Checks the layer time parameters of PAIR_PLUGIN (input mode "+"), which has Layer -1 only.
+
+    Layers from Source must go up to 1, and Layer -1 must be the only layer input with a time
+    offset.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the parameters are these.
+    """
+    problem, params, _ = describe(host, plugins, work, PAIR_PLUGIN)
+    if problem:
+        return ['%s: %s' % (PAIR_PLUGIN, problem)]
+    problems = []
+    from_source_max = (params.get('Layers from Source') or {}).get('max')
+    if from_source_max != PAIR_LAYERS:
+        problems.append('%s: Layers from Source goes up to %r, expected %d'
+                        % (PAIR_PLUGIN, from_source_max, PAIR_LAYERS))
+    offsets = sorted(n for n in params if n.endswith(' Time Offset'))
+    expected = ['Layer -%d Time Offset' % k for k in range(1, PAIR_LAYERS + 1)]
+    if offsets != expected:
+        problems.append('%s: time offsets %s, expected %s' % (PAIR_PLUGIN, offsets, expected))
+    return problems
+
+
 def check_layers(host, plugins, work):
     """Renders LAYERS_PLUGIN with each Output Layer of LAYER_CASES, and the other layer plug-ins.
 
@@ -1671,7 +1701,8 @@ def check_layers(host, plugins, work):
     hostDemo, on the node, without the log line of a warning that the host didn't show; on
     hostDemo --ofx11, which refuses persistent messages, in that log line (#274).
     STACK_PLUGIN must get its layer inputs in order, up to the first unconnected one (STACK_CASES).
-    PAIR_PLUGIN (input mode "+") must have 4 layer inputs only, and get them in order. Inputs at
+    PAIR_PLUGIN (input mode "+") must have Layer -1 only, and get Source and Layer -1; its layer
+    times, Layers from Source up to 1 and Layer -1's time offset only (check_pair_params). Inputs at
     Active must give Source alone, ask nothing of the layer clips and hide Layer Times, the other
     option must give the layers (INPUTS_CASES).
 
@@ -1718,8 +1749,9 @@ def check_layers(host, plugins, work):
                                      ((PAIR_LAYERS + 1) / 16.0, 1.0, 3 / 16.0), clips=())
     stack_problems += ['%s: %s' % (PAIR_PLUGIN, p) for p in found]
     stack_problems += check_inputs(PAIR_PLUGIN, report, PAIR_LAYERS)
+    stack_problems += check_pair_params(host, plugins, work)
     if not stack_problems:
-        print('layer inputs (#187): %d cases checked' % (len(STACK_CASES) + 1))
+        print('layer inputs (#187, #336): %d cases checked' % (len(STACK_CASES) + 2))
     inputs_problems = []
     for name, pid, layers, args, active, output in INPUTS_CASES:
         found, report, _ = render_report(host, plugins, work, pid, stack_inputs(layers=layers) + args, output,
