@@ -52,7 +52,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
 #include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
@@ -262,13 +264,15 @@ static std::optional<int> pointIntArg(const string& s)
 	return v;
 }
 
-// The handle colour of a point(X,Y,_removable,_R,_G,_B,...) (its arguments, without the empty
-// ones), as G'MIC-Qt reads its keypoint (PointParameter::initFromText): _R alone is a gray, _R,_G
-// has blue 0. The other arguments (the opacity and radius of G'MIC-Qt's keypoint) are not used.
-// G'MIC 4.1.0 removed the _burst argument that came before _R (G'MIC-Qt now decides by itself
-// whether a drag refreshes its preview): a filter file written for older versions gives its
-// _burst as _R, as in G'MIC-Qt. G'MIC-Qt rejects a filter with a malformed argument: here only
-// that argument is ignored. Without _R, the colour is the next one of G'MIC-Qt's colormap (see
+// The handle of a point(X,Y,_removable,_R,_G,_B,_[-]A,_radius[%]) (its arguments, without the
+// empty ones), as G'MIC-Qt reads its keypoint (PointParameter::initFromText): _R alone is a gray,
+// _R,_G has blue 0; _A's magnitude is the opacity (at most 255), and a negative _A (also "-0") keeps
+// it while the handle is dragged; _radius is in screen pixels, or, with a '%' or negative, in
+// percent of the image's diagonal (stored negative), within -1000..10000. G'MIC 4.1.0 removed the
+// _burst argument that came before _R (G'MIC-Qt now decides by itself whether a drag refreshes its
+// preview): a filter file written for older versions gives its _burst as _R, as in G'MIC-Qt.
+// G'MIC-Qt rejects a filter with a malformed argument: here only that argument is ignored (its
+// default stays). Without _R, the colour is the next one of G'MIC-Qt's colormap (see
 // pointColormap).
 static void pointHandleArgs(const vector<string>& a, EffectParameter& cp)
 {
@@ -289,6 +293,23 @@ static void pointHandleArgs(const vector<string>& a, EffectParameter& cp)
 		if (const std::optional<int> b = pointIntArg(a[5])) h.color[2] = *b;
 	}
 	for (int& c : h.color) c = std::clamp(c, 0, 255); // (QColor's range)
+	if (a.size() >= 7) {
+		if (const std::optional<int> alpha = pointIntArg(a[6])) {
+			h.keepOpacityWhileDragged = a[6][0] == '-';
+			// (on a wider type: -INT_MIN overflows)
+			h.alpha = static_cast<int>(std::min(std::llabs(static_cast<long long>(*alpha)), 255LL));
+		}
+	}
+	if (a.size() >= 8) {
+		string r = a[7];
+		const bool percent = r.back() == '%';
+		if (percent) r.pop_back();
+		// (a float in G'MIC-Qt: a value beyond float's range is malformed)
+		const std::optional<double> radius = parseDecimal(r, DecimalSyntax::SignedDecimal);
+		if (radius && std::fabs(*radius) <= FLT_MAX) {
+			h.radius = std::clamp(static_cast<float>(percent ? -*radius : *radius), -1000.f, 10000.f);
+		}
+	}
 }
 
 // The colours of the points without _R: G'MIC-Qt's default colormap

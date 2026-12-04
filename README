@@ -364,12 +364,17 @@ actually loaded, set OFX_GMIC_WRITE_PLUGIN_LIST (see "Environment").
 Points
 ------
 
-A filter's points (its point() parameters) are handles on the host's viewer, as G'MIC-Qt's
-keypoints are on its preview, each in the colour that the filter gives it. Drag a point to move
-it: the host renders while it is dragged, as G'MIC-Qt refreshes its preview during the drag (since
-G'MIC 4.1.0, point() no longer chooses between this and a render at release). A removable point
-that is off (its "Enabled" checkbox), or a point that only the filter's preview uses without
-Preview/Draft Mode, has no handle. COMMERCIAL builds, and hosts
+A filter's points (its point() parameters) are handles on the host's viewer, drawn as G'MIC-Qt's
+keypoints are on its preview: a disk in the colour, opacity and radius that the filter gives it,
+with a dark halo (a point of opacity 0 is invisible, but can still be dragged; a radius in percent
+is of Source's diagonal on the screen). A point outside Source is drawn at the nearest point of
+Source, darker and with a dotted edge, also while it is dragged. Click on a point to move its
+centre to the click, or drag it: its centre follows the pen, up to twice Source's width and height
+beyond its edges, as in G'MIC-Qt. The dragged point is opaque, unless the filter gives a negative
+opacity, and the host renders while it is dragged, as G'MIC-Qt refreshes its preview during the
+drag (since G'MIC 4.1.0, point() no longer chooses between this and a render at release). A
+removable point that is off (its "Enabled" checkbox), or a point that only the filter's preview
+uses without Preview/Draft Mode, has no handle. COMMERCIAL builds, and hosts
 without overlays, keep the host's own handles, if it has some.
 
 Rendering
