@@ -91,7 +91,8 @@ std::unique_ptr<gmic_ofx::GlobalData> pluginSetup(int pluginIndex, const gmic_of
 // for the status read and replace it. A run reads it once, when it starts (shared, not copied: a
 // value is never modified, only replaced), and replaces it when it ends: of two runs at the same
 // time, the one that ends last wins. A run that started before clear() can't replace it (the
-// generation changed).
+// generation changed). Its memory counts in the budget of the results kept for Output Layer
+// "Frame" (OFX_GMIC_FRAME_CACHE_MB), which may empty it, as clear() (see gmic_plugin.cpp).
 class GmicPersistent
 {
 public:
@@ -104,30 +105,22 @@ public:
 		std::vector<std::pair<int, std::string>> statusArguments;
 		unsigned long long generation = 0; // the clears before it
 	};
-	Value get() const
-	{
-		std::lock_guard<std::mutex> lock(_mutex);
-		return _value;
-	}
+	GmicPersistent() = default;
+	// (its memory is counted with the results kept for Output Layer "Frame": see gmic_plugin.cpp)
+	~GmicPersistent();
+	GmicPersistent(const GmicPersistent&) = delete;
+	GmicPersistent& operator=(const GmicPersistent&) = delete;
+	Value get() const;
 	// replaces the value with "value" (its generation is ignored), left by a run that started with
-	// "start" (get()): nothing if clear() was called since
-	void set(const Value& start, Value value)
-	{
-		std::lock_guard<std::mutex> lock(_mutex);
-		if (start.generation != _value.generation) return;
-		value.generation = _value.generation;
-		_value.bytes.swap(value.bytes); // (the old value is freed after unlocking)
-		_value.inputs.swap(value.inputs);
-		_value.statusArguments.swap(value.statusArguments);
-	}
-	void clear()
-	{
-		Value old; // (freed after unlocking)
-		std::lock_guard<std::mutex> lock(_mutex);
-		old = std::move(_value);
-		_value = Value();
-		_value.generation = old.generation + 1;
-	}
+	// "start" (get()): nothing if clear() was called since. A value larger than the memory budget
+	// is not kept (none instead): then true, with a log line, unless the budget is 0.
+	bool set(const Value& start, Value value);
+	void clear();
+	// clear(), without counting the memory again (for gmic_plugin.cpp's budget, which is locked):
+	// the old value, for the caller to free after unlocking
+	Value take();
+	// the size of the value, in bytes
+	size_t size() const;
 
 private:
 	mutable std::mutex _mutex;

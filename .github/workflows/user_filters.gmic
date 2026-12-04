@@ -105,6 +105,23 @@ fx_userfile_full_press :
 fx_userfile_full_press_preview :
   if $2 u "{"{w}"}{0}" _persistent=7 fi
 
+# keeps Kilobytes of random values in _persistent (an image, from 'store'), which counts in the
+# memory budget of the results kept for Output Layer "Frame" (OFX_GMIC_FRAME_CACHE_MB): red is 255
+# if the render started with it (kept since the previous one), else 0. With Fail, the render fails
+# after it read it. Input mode "*", for Inputs.
+#@gui User File Persistent Size : fx_userfile_persistent_size, fx_userfile_persistent_size_preview : *
+#@gui : Kilobytes = int(400,1,4096)
+#@gui : Fail = bool(0)
+fx_userfile_persistent_size :
+  r=0 if narg($_persistent) r=255 fi
+  if $2 error "Fail is on" fi
+  {$1*256},1,1,1,u store. _persistent
+  k[0] fill_color $r,0,0,255
+
+fx_userfile_persistent_size_preview :
+  skip $*
+  k[0]
+
 # its preview command sets _persistent, and Ready with its status, as filters whose state goes with
 # parameter values that their status sets (Array [Random] [Jumble by Px]): it fails if _persistent
 # is set and Ready is not. The plug-in can't set Ready from a render's status (G'MIC-Qt sets it

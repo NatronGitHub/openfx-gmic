@@ -51,6 +51,12 @@ it again, as G'MIC-Qt empties _persistent when its input mode changes or a fave 
 With --ofxh, the press of User File Full Image Press's button, whose preview is of the full image
 ("*"), must run its preview on a large Source at full size, as G'MIC-Qt does, not on its 512-pixel
 preview image, and the next render must start with the _persistent that the press left.
+With --ofxh, User File Persistent Size keeps Kilobytes in _persistent, with a 1 MB budget
+(OFX_GMIC_FRAME_CACHE_MB): the values that the plug-in counts (its OFX_GMIC_TEST_PERSISTENT_LOG
+lines) must be those of the nodes, over the budget the least recently used must go, as a reset, a
+value larger than the budget must not be kept, a failed render must leave the value, a change of
+Inputs or a node destroyed must free it, and none may be counted once the nodes are destroyed (not
+checked: an aborted render, Natron's render clones, the purge of the caches, which ofxh can't make).
 User File Layer Place shows where Layer -1, smaller than Source and elsewhere, is relative to
 Source: the same with Resize Mode Dynamic, Downsample 1/2 and Downsample 1/4, which divide each
 input's size and position by N (#310). User File Layer Fill's Layer -1 output, that layer at its
@@ -751,6 +757,54 @@ PERSISTENT_STEPS = [
     (['render', 0], [2, 0]),
     (['render', 0], [4, 0]),
     (['render', 1], [3, 0]),
+]
+# the filter whose _persistent is Kilobytes of values (check_persistent_memory), with a 1 MB budget,
+# where two nodes' 400 KB fit, not 700 + 400 KB: (step, [Kilobytes after a change, or 255 if the
+# render started with its value, 0 if not (None: failed); runs], (nodes with a value, their
+# total in KB) after the step, from the plug-in's OFX_GMIC_TEST_PERSISTENT_LOG lines). Over the
+# budget, the least recently used value goes (a value in use stays), as a reset; a value larger
+# than the budget is not kept, alone (the others stay, also with Output Layer "Frame"), with a log
+# line and a warning on the node; a node destroyed, or a change of Inputs, frees its value; and all
+# are freed once the nodes are destroyed.
+PERSISTENT_SIZE_PLUGIN = 'eu.gmic.UserFilePersistentSize'
+PERSISTENT_SIZE_ENV = {'OFX_GMIC_FRAME_CACHE_MB': '1', 'OFX_GMIC_TEST_PERSISTENT_LOG': '1'}
+PERSISTENT_LOG = re.compile(r'openfx-gmic: test: _persistent: (\d+) bytes in (\d+) nodes')
+PERSISTENT_SIZE_STEPS = [
+    (['render', 0], [0, 0], (1, 400)),
+    (['render', 0], [255, 0], (1, 400)),
+    (['render', 1], [0, 0], (2, 800)),
+    (['render', 1], [255, 0], (2, 800)),
+    (['set', 'Fail', True], [400, 0], (2, 800)),
+    (['render', 0], [None, 0], (2, 800)),  # (a failed run leaves the value, and frees its own)
+    (['set', 'Fail', False], [400, 0], (2, 800)),
+    (['render', 0], [255, 0], (2, 800)),
+    (['set', 'Kilobytes', 700], [700, 0], (2, 800)),
+    (['render', 0], [255, 0], (1, 700)),  # (node 1's value, the least recently used, goes)
+    (['render', 1], [0, 0], (1, 400)),  # (... as a reset; then node 0's goes)
+    (['set', 'Kilobytes', 2000], [2000, 0], (1, 400)),
+    (['render', 0], [0, 0], (1, 400)),  # (larger than the budget: not kept, and node 1's stays)
+    (['render', 1], [255, 0], (1, 400)),
+    # (with Output Layer "Frame", whose result is kept before the run ends: node 1's still stays)
+    (['set', 'Output Layer', 11], [2000, 0], (1, 400)),
+    (['render', 0], [0, 0], (1, 400)),
+    (['set', 'Output Layer', 0], [2000, 0], (1, 400)),
+    (['render', 0], [0, 0], (1, 400)),
+    (['set', 'Kilobytes', 100], [100, 0], (1, 400)),
+    (['render', 0], [0, 0], (2, 500)),
+    (['set', 'Inputs', 0], [100, 0], (1, 400)),  # (a reset frees it)
+    (['render', 0], [0, 0], (2, 500)),
+    (['destroy', 1], [None, 0], (1, 100)),  # (a node destroyed frees its value)
+]
+# the plug-in's log line when a value larger than the budget is not kept (PERSISTENT_SIZE_STEPS
+# makes three)
+PERSISTENT_TOO_LARGE = 'is larger than the memory budget (OFX_GMIC_FRAME_CACHE_MB): not kept'
+# ... and the warning on the node, by the render
+PERSISTENT_TOO_LARGE_WARNING = "persistent warning: The filter's _persistent variable is larger than the memory budget"
+# (the same filter) with OFX_GMIC_FRAME_CACHE_MB=0, which keeps no value, without a message
+PERSISTENT_NONE_ENV = {'OFX_GMIC_FRAME_CACHE_MB': '0', 'OFX_GMIC_TEST_PERSISTENT_LOG': '1'}
+PERSISTENT_NONE_STEPS = [
+    (['render', 0], [0, 0]),
+    (['render', 0], [0, 0]),
 ]
 # a filter whose preview is of the full image ("*"): its press, on a Source larger than G'MIC-Qt's
 # preview image, must run on it at full size (check_full_image_press): (step, [Width, or the red of
@@ -2006,9 +2060,9 @@ def check_persistent(host, plugins, work, ofxh_dir):
     with open(path, 'w', encoding='utf-8') as f:
         json.dump([PERSISTENT_FAVE], f, indent=4)
     try:
-        problems += host_steps(plugins, work, ofxh_dir, PERSISTENT_PLUGIN, 'Step', 'two nodes', PERSISTENT_STEPS)
+        problems += host_steps(plugins, work, ofxh_dir, PERSISTENT_PLUGIN, 'Step', 'two nodes', PERSISTENT_STEPS)[0]
         problems += host_steps(plugins, work, ofxh_dir, PERSISTENT_PLUGIN, 'Step', 'a large input',
-                               PERSISTENT_LARGE_STEPS, PERSISTENT_LARGE_SIZE)
+                               PERSISTENT_LARGE_STEPS, PERSISTENT_LARGE_SIZE)[0]
     finally:
         os.remove(path)
     if not problems:
@@ -2029,13 +2083,63 @@ def check_full_image_press(plugins, work, ofxh_dir):
         A list of problems, empty if each of FULL_PRESS_STEPS gave its Width and runs.
     """
     problems = host_steps(plugins, work, ofxh_dir, FULL_PRESS_PLUGIN, 'Width', 'a large input', FULL_PRESS_STEPS,
-                          PERSISTENT_LARGE_SIZE)
+                          PERSISTENT_LARGE_SIZE)[0]
     if not problems:
         print('full-image preview: the press on a %s Source runs at full size' % PERSISTENT_LARGE_SIZE)
     return problems
 
 
-def host_steps(plugins, work, ofxh_dir, pid, param, name, cases, size=None):
+def check_persistent_memory(plugins, work, ofxh_dir):
+    """Checks that the nodes' _persistent values count in the memory budget, and are all freed.
+
+    Args:
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+        ofxh_dir: the directory of the ofxh module.
+
+    Returns:
+        A list of problems, empty if each of PERSISTENT_SIZE_STEPS gave its result and left its
+        values counted (a stored image is its Kilobytes and a header: at most 4 KB more), and if
+        none was counted once the nodes were destroyed.
+    """
+    cases = [(step, expected) for step, expected, _ in PERSISTENT_SIZE_STEPS]
+    problems, log = host_steps(plugins, work, ofxh_dir, PERSISTENT_SIZE_PLUGIN, 'Kilobytes', 'memory', cases,
+                               extra_env=PERSISTENT_SIZE_ENV)
+    if problems:
+        return problems
+    counted, after = (0, 0), {}
+    for line in log.splitlines():
+        m = PERSISTENT_LOG.search(line)
+        if m:
+            counted = (int(m.group(2)), int(m.group(1)))
+        elif line.startswith('clip_changes_host: step '):
+            after[int(line.split()[-1])] = counted
+        elif line == 'clip_changes_host: destroyed':
+            after['destroyed'] = counted
+    for k, (step, _, (nodes, kilobytes)) in enumerate(PERSISTENT_SIZE_STEPS):
+        got_nodes, got_bytes = after.get(k, (None, None))
+        if got_nodes != nodes or got_bytes is None or not kilobytes * 1024 <= got_bytes <= kilobytes * 1024 + 4096 * nodes:
+            problems.append('%s, after %s: %r nodes with %r bytes counted, expected %d with %d KB'
+                            % (PERSISTENT_SIZE_PLUGIN, step, got_nodes, got_bytes, nodes, kilobytes))
+    for text in (PERSISTENT_TOO_LARGE, PERSISTENT_TOO_LARGE_WARNING):
+        if log.count(text) != 3:
+            problems.append('%s: %d lines "%s", expected 3' % (PERSISTENT_SIZE_PLUGIN, log.count(text), text))
+    found, log = host_steps(plugins, work, ofxh_dir, PERSISTENT_SIZE_PLUGIN, 'Kilobytes', 'no budget',
+                            PERSISTENT_NONE_STEPS, extra_env=PERSISTENT_NONE_ENV)
+    problems += found
+    if 'larger than the memory budget' in log or not log.rstrip().endswith('clip_changes_host: destroyed'):
+        problems.append('%s, OFX_GMIC_FRAME_CACHE_MB=0: a message that the value is too large, or no end: %s'
+                        % (PERSISTENT_SIZE_PLUGIN, log[-500:]))
+    if after.get('destroyed') != (0, 0):
+        problems.append('%s: %r (nodes, bytes) counted once the nodes were destroyed, expected none'
+                        % (PERSISTENT_SIZE_PLUGIN, after.get('destroyed')))
+    if not problems:
+        print('_persistent in the memory budget: %d steps checked, all freed; none kept with no budget'
+              % len(PERSISTENT_SIZE_STEPS))
+    return problems
+
+
+def host_steps(plugins, work, ofxh_dir, pid, param, name, cases, size=None, extra_env=None):
     """Makes the steps of cases on a plug-in with clip_changes_host.py, and checks their results.
 
     Args:
@@ -2047,11 +2151,14 @@ def host_steps(plugins, work, ofxh_dir, pid, param, name, cases, size=None):
         name: what the cases check, for the problems.
         cases: (step, [param's value or a render's red, runs]) pairs, as PERSISTENT_STEPS.
         size: the inputs' size, 'WxH' (None: the host's default).
+        extra_env: environment variables of the host, if any.
 
     Returns:
-        A list of problems, empty if each step gave its result.
+        (problems, log): a list of problems, empty if each step gave its result, and the host's
+        stderr (with the plug-in's messages).
     """
     env = render_plugins.render_env(plugins, work)
+    env.update(extra_env or {})
     env['PYTHONPATH'] = os.pathsep.join(p for p in (ofxh_dir, env.get('PYTHONPATH')) if p)
     env['OMP_NUM_THREADS'] = os.environ.get('OMP_NUM_THREADS', '2')
     cmd = [sys.executable, os.path.join(HERE, 'clip_changes_host.py'), plugins, pid, param,
@@ -2060,19 +2167,19 @@ def host_steps(plugins, work, ofxh_dir, pid, param, name, cases, size=None):
         p = subprocess.run(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            timeout=TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
-        return ['%s: %s: timeout after %ds' % (pid, name, TIMEOUT)]
+        return ['%s: %s: timeout after %ds' % (pid, name, TIMEOUT)], ''
+    log = p.stderr.decode('utf-8', 'replace')
     if p.returncode != 0:
-        return ['%s: %s: exit status %d: %s'
-                % (pid, name, p.returncode, p.stderr.decode('utf-8', 'replace')[-2000:])]
+        return ['%s: %s: exit status %d: %s' % (pid, name, p.returncode, log[-2000:])], log
     lines = p.stdout.decode('utf-8').splitlines()
     if not lines:
-        return ['%s: %s: no output' % (pid, name)]
+        return ['%s: %s: no output' % (pid, name)], log
     results = json.loads(lines[-1])
     problems = ['%s, %s, after %s: [%s or red, runs] %r, expected %r' % (pid, name, step, param, got, expected)
                 for (step, expected), got in zip(cases, results) if got != expected]
     if len(results) != len(cases):
         problems.append('%s: %s: %d results for %d steps' % (pid, name, len(results), len(cases)))
-    return problems
+    return problems, log
 
 
 def output_pixels(report, directory):
@@ -2920,6 +3027,9 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_persistent(host, plugins, work, ofxh_dir)
     if ofxh_dir:
         problems += check_full_image_press(plugins, work, ofxh_dir)
+        problems += check_persistent_memory(plugins, work, ofxh_dir)
+    else:
+        print('_persistent in the memory budget: not checked (no --ofxh)')
     problems += check_downsample(host, plugins, work)
     problems += check_sequence(host, plugins, work)
     problems += check_scratch_folders(host, plugins, work)

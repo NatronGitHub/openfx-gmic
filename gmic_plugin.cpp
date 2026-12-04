@@ -2678,6 +2678,16 @@ struct FrameCache
 	std::set<std::string> uncacheable; // keys whose results were not kept (too large, empty): not waited for
 	size_t bytes;
 	unsigned long long clock;
+	// the nodes' _persistent values (GmicPersistent), in the same budget: their size, their last
+	// use (the same clock as the entries'), and the runs using them (see PersistentRun)
+	struct PersistentEntry
+	{
+		size_t bytes = 0;
+		unsigned long long lastUse = 0;
+		int inUse = 0;
+	};
+	std::map<GmicPersistent*, PersistentEntry> persistent;
+	size_t persistentBytes = 0;
 	FrameCache() : bytes(0), clock(0) {}
 };
 
@@ -2829,6 +2839,182 @@ static bool isFrameOutside(const gmic_interface_image* images, unsigned int n)
 	return n == 1 && std::string_view(images[0].name) == kFrameOutsideName;
 }
 
+// The memory budget, frameCacheBudget(), holds the results kept for Output Layer "Frame" and the
+// nodes' _persistent values (GmicPersistent): a node's value is counted when a run replaces it, and
+// uncounted when it is emptied (clear: Inputs changed, a fave picked, the host purging its caches)
+// or when the node goes (its last instance destroyed, Natron's render clones too, which share it;
+// the plug-in is unloaded only after its instances). The copies that a run makes (its start value,
+// G'MIC's own) are freed with the run, also a failed or aborted one, and are not counted. Over the
+// budget, the least recently used goes first, a kept result or a node's value alike (its last
+// read or replacement): a value is then emptied as by clear(), so that a run that started with it
+// can't put it back; a value that a run is using (from its start to its end, see PersistentRun),
+// is never emptied. A value larger than the budget alone is not kept (the node gets none, with a log
+// line and a warning on the node): the filter then starts empty at each run, as with
+// OFX_GMIC_FRAME_CACHE_MB=0, which keeps none, silently.
+
+// OFX_GMIC_TEST_PERSISTENT_LOG=1 (a test aid): logs the values counted after each change
+static void persistentTestLog(size_t bytes, size_t nodes)
+{
+	static const bool on = [] {
+		const char* v = getenv("OFX_GMIC_TEST_PERSISTENT_LOG");
+		return v && std::string(v) == "1";
+	}();
+	// (user_filters_test.py's PERSISTENT_LOG: keep it the same)
+	if (on) gmicLog("openfx-gmic: test: _persistent: %zu bytes in %zu nodes\n", bytes, nodes);
+}
+
+// With the mutex locked: the number of nodes with a value
+static size_t persistentNodes(const FrameCache& c)
+{
+	size_t n = 0;
+	for (const auto& e : c.persistent) n += e.second.bytes > 0;
+	return n;
+}
+
+// With the mutex locked: drops the least recently used results and values (but keep's, and those
+// in use) until need more bytes fit in the budget, or nothing is left to drop
+static void frameCacheMakeRoom(FrameCache& c, size_t need, const GmicPersistent* keep, std::vector<CachedFrames>& dropped,
+	std::vector<GmicPersistent::Value>& droppedValues)
+{
+	while (c.bytes + c.persistentBytes + need > frameCacheBudget()) {
+		unsigned long long oldest = std::numeric_limits<unsigned long long>::max();
+		std::map<std::string, FrameCacheEntry>::iterator lru = c.entries.end();
+		for (auto it = c.entries.begin(); it != c.entries.end(); ++it) {
+			if (it->second.lastUse < oldest) {
+				oldest = it->second.lastUse;
+				lru = it;
+			}
+		}
+		FrameCache::PersistentEntry* value = nullptr;
+		GmicPersistent* node = nullptr;
+		for (auto& e : c.persistent) {
+			if (e.first != keep && e.second.bytes > 0 && e.second.inUse == 0 && e.second.lastUse < oldest) {
+				oldest = e.second.lastUse;
+				value = &e.second;
+				node = e.first;
+			}
+		}
+		if (value) {
+			droppedValues.push_back(node->take());
+			c.persistentBytes -= value->bytes;
+			value->bytes = 0;
+		} else if (lru != c.entries.end()) {
+			frameCacheDrop(c, lru, dropped);
+		} else {
+			return;
+		}
+	}
+}
+
+// node's value changed (set, clear): counts it, and makes room for it
+static void persistentCount(GmicPersistent* node)
+{
+	std::vector<CachedFrames> dropped; // freed after unlocking
+	std::vector<GmicPersistent::Value> droppedValues;
+	FrameCache& c = frameCache();
+	size_t bytes, nodes;
+	{
+		std::lock_guard<std::mutex> lock(c.mutex);
+		FrameCache::PersistentEntry& e = c.persistent[node];
+		const size_t size = node->size();
+		c.persistentBytes = c.persistentBytes - e.bytes + size;
+		e.bytes = size;
+		e.lastUse = ++c.clock;
+		frameCacheMakeRoom(c, 0, node, dropped, droppedValues);
+		bytes = c.persistentBytes;
+		nodes = persistentNodes(c);
+	}
+	persistentTestLog(bytes, nodes);
+}
+
+// a run starts (delta 1) or stops (-1) using node's value: one in use is never emptied (see above)
+static void persistentUse(GmicPersistent* node, int delta)
+{
+	std::vector<CachedFrames> dropped; // freed after unlocking
+	std::vector<GmicPersistent::Value> droppedValues;
+	FrameCache& c = frameCache();
+	size_t bytes, nodes;
+	{
+		std::lock_guard<std::mutex> lock(c.mutex);
+		FrameCache::PersistentEntry& e = c.persistent[node];
+		e.inUse += delta;
+		e.lastUse = ++c.clock;
+		// (values left over the budget while they were in use)
+		if (e.inUse == 0) frameCacheMakeRoom(c, 0, nullptr, dropped, droppedValues);
+		bytes = c.persistentBytes;
+		nodes = persistentNodes(c);
+	}
+	if (!droppedValues.empty()) persistentTestLog(bytes, nodes);
+}
+
+GmicPersistent::~GmicPersistent()
+{
+	FrameCache& c = frameCache();
+	size_t bytes, nodes;
+	{
+		std::lock_guard<std::mutex> lock(c.mutex);
+		const auto it = c.persistent.find(this);
+		if (it == c.persistent.end()) return;
+		c.persistentBytes -= it->second.bytes;
+		c.persistent.erase(it);
+		bytes = c.persistentBytes;
+		nodes = persistentNodes(c);
+	}
+	persistentTestLog(bytes, nodes);
+}
+
+GmicPersistent::Value GmicPersistent::get() const
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+	return _value;
+}
+
+bool GmicPersistent::set(const Value& start, Value value)
+{
+	// a value larger than the budget alone is not kept (it would empty everything else): the node
+	// gets none, as after a reset but in the same generation (the run that left it keeps its own)
+	const size_t budget = frameCacheBudget();
+	const size_t size = value.bytes ? value.bytes->size() : 0;
+	const bool tooLarge = size > budget;
+	if (tooLarge) value = Value();
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		if (start.generation != _value.generation) return false;
+		value.generation = _value.generation;
+		_value.bytes.swap(value.bytes); // (the old value is freed after unlocking)
+		_value.inputs.swap(value.inputs);
+		_value.statusArguments.swap(value.statusArguments);
+	}
+	persistentCount(this);
+	// (OFX_GMIC_FRAME_CACHE_MB=0 keeps none: no message)
+	if (!tooLarge || budget == 0) return false;
+	// (user_filters_test.py's PERSISTENT_TOO_LARGE: keep it the same)
+	gmicLog("openfx-gmic: a _persistent value of %zu bytes is larger than the memory budget (OFX_GMIC_FRAME_CACHE_MB): not kept\n",
+	        size);
+	return true;
+}
+
+void GmicPersistent::clear()
+{
+	take(); // (the old value is freed here, unlocked)
+	persistentCount(this);
+}
+
+GmicPersistent::Value GmicPersistent::take()
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+	Value old = std::move(_value);
+	_value = Value();
+	_value.generation = old.generation + 1;
+	return old;
+}
+
+size_t GmicPersistent::size() const
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+	return _value.bytes ? _value.bytes->size() : 0;
+}
+
 // keeps the results images[0..nofImages-1] under key, for the instance, with the run's warning
 // (FrameCacheEntry::warning): their buffers now belong to the cache, and their data pointers are
 // set to NULL. Results that are not usable or don't fit
@@ -2863,25 +3049,25 @@ static std::string frameCacheStore(const void* owner, const std::string& key, gm
 		images[i].data = NULL;
 	}
 	std::vector<CachedFrames> dropped; // freed after unlocking
+	std::vector<GmicPersistent::Value> droppedValues;
 	FrameCache& c = frameCache();
-	std::lock_guard<std::mutex> lock(c.mutex);
+	std::unique_lock<std::mutex> lock(c.mutex);
 	frameCacheSetOwnerKey(c, owner, key, dropped);
 	std::map<std::string, FrameCacheEntry>::iterator it = c.entries.find(key);
 	if (it != c.entries.end()) frameCacheDrop(c, it, dropped); // stored meanwhile by another instance
-	// make room: drop the least recently used entries
-	while (c.bytes + bytes > frameCacheBudget() && !c.entries.empty()) {
-		std::map<std::string, FrameCacheEntry>::iterator lru = c.entries.begin();
-		for (it = c.entries.begin(); it != c.entries.end(); ++it) {
-			if (it->second.lastUse < lru->second.lastUse) lru = it;
-		}
-		frameCacheDrop(c, lru, dropped);
-	}
+	// make room: drop the least recently used entries and values
+	frameCacheMakeRoom(c, bytes, nullptr, dropped, droppedValues);
 	FrameCacheEntry& stored = c.entries[key]; // may throw: the total is updated after
 	stored.frames.swap(entry.frames);
 	stored.bytes = bytes;
 	stored.lastUse = ++c.clock;
 	stored.warning.swap(entry.warning);
 	c.bytes += bytes;
+	if (!droppedValues.empty()) {
+		const size_t persistentBytes = c.persistentBytes, nodes = persistentNodes(c);
+		lock.unlock();
+		persistentTestLog(persistentBytes, nodes);
+	}
 	return std::string();
 }
 
@@ -2946,13 +3132,42 @@ public:
 		: _node(node), _sequenceDataP(sequenceDataP), _globalDataP(globalDataP), _nofImages(nofImages)
 	{
 		if (!_node) return;
-		_start = _node->get();
+		persistentUse(_node, 1); // (before reading it: never emptied while in use)
+		_using = true;
+		try {
+			_start = _node->get();
+		} catch (...) {
+			finish();
+			throw;
+		}
 		if (!_start.bytes || _start.bytes->empty() || _start.inputs != inputsKey()) return;
 		for (const auto& arg : _start.statusArguments) {
 			if (gmicArgument(_sequenceDataP, _globalDataP, arg.first) != arg.second) return;
 		}
 		_value = _start.bytes;
 	}
+	~PersistentRun()
+	{
+		try {
+			finish();
+		} catch (...) { // (C++ Core Guidelines C.36: not out of a destructor; the count is then off)
+		}
+	}
+	// the last run left a value larger than the budget alone, which was not kept (for a warning on
+	// the node)
+	bool tooLarge() const { return _tooLarge; }
+	// the runs are over: the value is no longer in use (see tooLarge() for the result). Called by
+	// the destructor too.
+	bool finish()
+	{
+		if (_using) {
+			_using = false;
+			persistentUse(_node, -1);
+		}
+		return _tooLarge;
+	}
+	PersistentRun(const PersistentRun&) = delete;
+	PersistentRun& operator=(const PersistentRun&) = delete;
 	// _persistent at the start of the next run (null: empty)
 	const std::shared_ptr<const string>& value() const { return _value; }
 	// after a successful run, not aborted: what it left in _persistent, and its status (GmicRunState)
@@ -2978,7 +3193,7 @@ public:
 			value.inputs = inputsKey();
 			value.statusArguments = _statusArguments;
 		}
-		_node->set(_start, std::move(value));
+		_tooLarge = _node->set(_start, std::move(value)); // (the last run's)
 	}
 
 private:
@@ -2994,6 +3209,8 @@ private:
 	GmicPersistent::Value _start;
 	std::shared_ptr<const string> _value;
 	std::optional<string> _inputs;
+	bool _using = false; // (see finish)
+	bool _tooLarge = false; // (see finish)
 	std::optional<SequenceData> _params; // the parameters with the values that the statuses set
 	vector<std::pair<int, string>> _statusArguments; // those values (index in GlobalData::param, argument)
 };
@@ -4304,8 +4521,9 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	int result = 0;
 	string errmsg;
 	string warning; // shown on the node after a successful render (showRenderWarning)
-	// the preview command run first failed (shown with warning; kept with Output Layer "Frame"
-	// results, and shown again for the frames taken from them)
+	// the preview command run first failed, or the runs' _persistent was too large to keep (shown
+	// with warning; kept with Output Layer "Frame" results, and shown again for the frames taken
+	// from them)
 	string previewWarning;
 	// the result doesn't fit the output (Resize Mode Dynamic, see the copy below)
 	string geometryWarning;
@@ -4417,6 +4635,15 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 				}
 			}
 		}
+	}
+
+	// the runs are over: their _persistent was too large to keep (shown as previewWarning, which the
+	// results kept for Output Layer "Frame" keep too). (The value stays in use until the end, after
+	// the results are kept: storing them never empties it.)
+	if (persistent.tooLarge()) {
+		const string tooLarge = "The filter's _persistent variable is larger than the memory budget (OFX_GMIC_FRAME_CACHE_MB): "
+			"it is not kept, and the next render starts without it.";
+		previewWarning = previewWarning.empty() ? tooLarge : previewWarning + "\n" + tooLarge;
 	}
 
 	// Only the host tells whether the render was aborted: G'MIC's 'quit' command also sets its

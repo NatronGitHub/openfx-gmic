@@ -15,7 +15,10 @@ them: ["connect", clip, why] and ["disconnect", clip, why] (why: "user", or "plu
 loads a project, kOfxChangePluginEdited), ["set", param, value] (a user edit) or ["press", param]
 (a user's press of a push button); or renders, ["render", instance]: a render of frame 0 by the
 instance 0 (the one that the changes are made on) or 1 (another instance of the plug-in, a second
-node, created at its first render). Source starts connected, the other inputs disconnected. Every
+node, created at its first render); or ["destroy", 1], which destroys instance 1 (a later render
+by 1 creates a new one). After each step, and once all the instances are destroyed, a line
+"clip_changes_host: step <n>" (then "clip_changes_host: destroyed") goes to stderr, after the
+plug-in's messages about it. Source starts connected, the other inputs disconnected. Every
 input is a solid image, of WxH pixels (default 64x48). The output, on stdout, is a JSON list
 with, for each step, [the value of param after a change, or the red of a render's output's first
 pixel times 255, rounded (null if the render failed); the number of runs for the status that it
@@ -80,6 +83,10 @@ class Instance(ofxh.ImageEffectInstance):
     def new_clip_instance(self, desc, index):
         return Clip(desc.name == 'Source')
 
+    def persistent_message(self, message_type, message_id, text):
+        """A message on the node: to stderr, as the host's messages."""
+        print('persistent %s: %s' % (message_type, text), file=sys.stderr, flush=True)
+
     def progress_start(self, message, progress_id):
         if progress_id == STATUS_PROGRESS_ID:
             self.status_runs += 1
@@ -143,8 +150,16 @@ def run(plugin_dir, plugin_id, param, steps):
             check('getClipPreferences', inst.get_clip_preferences_action())
             other = None  # instance 1, at its first render
             results = []
-            for step in steps:
+            for k, step in enumerate(steps):
                 obj.status_runs = 0
+                if k:
+                    print('clip_changes_host: step %d' % (k - 1), file=sys.stderr, flush=True)
+                if step[0] == 'destroy':
+                    if other is not None:
+                        other.close()
+                        other = None
+                    results.append([None, 0])
+                    continue
                 if step[0] == 'render':
                     if step[1] == 1 and other is None:
                         other = instances.enter_context(ofxh.create_instance(plugin, 'filter', Instance()))
@@ -168,7 +183,10 @@ def run(plugin_dir, plugin_id, param, steps):
                     check('instanceChanged', inst.clip_changed_action(name, why, 0.))
                 check('endInstanceChanged', inst.end_instance_changed_action(why))
                 results.append([inst.get_param(param, 0.), obj.status_runs])
-            return results
+            if steps:
+                print('clip_changes_host: step %d' % (len(steps) - 1), file=sys.stderr, flush=True)
+        print('clip_changes_host: destroyed', file=sys.stderr, flush=True)
+        return results
     finally:
         ofxh.shutdown()
 
