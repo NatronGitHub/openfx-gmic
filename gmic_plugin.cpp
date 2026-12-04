@@ -277,7 +277,6 @@ string homeFolder()
 // (they had 4 layer inputs before, and the others changed results such as Blend [Fade]'s).
 static constexpr int kNofLayerInputs = 15;
 static constexpr int kNofLayerInputsActiveAndBelow = 1;
-static constexpr int kNofLayerInputsBefore187 = 4;
 static_assert(1 + kNofLayerInputs <= kMaxLayers, "Source and the layer inputs fit in SequenceData::inWorld");
 
 // the number of layer inputs of a filter (see kNofLayerInputs)
@@ -296,21 +295,6 @@ static int inputLayersMode(const EffectData& effectData, int inputsChoice)
 	return effectData.activeAndBelow ? 3 : 2;
 }
 
-// parameters added by pluginSetup besides the filter's own: Source, 4 layer inputs (counted for
-// every filter, as before issue #187, so that the same filters fit in the table), Command, the
-// "Advanced Options" group (start and end) and its 8 parameters
-static constexpr int kNofExtraParams = 1 + kNofLayerInputsBefore187 + 1 + 2 + 8;
-
-// the other parameters that pluginSetup adds for a filter with layer inputs: its layer inputs
-// past the 4 that kNofExtraParams counts (n - 4: -3 for "Active and below", whose Layer -1 is one
-// of these 4), Inputs, the "Layer Times" group (start and end), Layers from Source and the time
-// offset of each layer input
-static int nofMultiLayerParams(const EffectData& effectData)
-{
-	if (!effectData.multiLayer) return 0;
-	const int n = nofLayerInputs(effectData);
-	return (n - kNofLayerInputsBefore187) + 1 + 2 + 1 + n;
-}
 
 // the name of layer input k (1 to kNofLayerInputs), as G'MIC-Qt counts the layers below the active
 // one (Source, Layer 0)
@@ -319,8 +303,17 @@ static string layerInputName(int k)
 	return "Layer -" + std::to_string(k);
 }
 
-// for the sequence generators: the "Sequence" group (start and end), Input Frame and Output Offset
-static const int kNofSequenceParams = 2 + 2;
+// the number of parameters of the plug-in of a filter (see pluginSetup): Source and the filter's
+// own; for a filter with n layer inputs, these inputs, Inputs, the "Layer Times" group (start and
+// end), Layers from Source and the n time offsets; for a sequence generator, the "Sequence" group
+// (start and end), Input Frame and Output Offset; then Command, and the "Advanced Options" group
+// (start and end) with its 8 parameters
+static int nofPluginParams(const EffectData& effectData)
+{
+	const int n = nofLayerInputs(effectData);
+	return 1 + (int)effectData.param.size() + (effectData.multiLayer ? 2 * n + 4 : 0) + (effectData.sequence ? 4 : 0) + 1 + 2 + 8;
+}
+
 static constexpr const char* kSequenceGroup = "Sequence"; // (the group of Input Frame and Output Offset)
 
 // Does the host support multi-resolution (kOfxImageEffectPropSupportsMultiResolution)? Without
@@ -994,13 +987,6 @@ PluginGlobalData loadPluginGlobalData()
 			filters.erase(std::remove_if(filters.begin(), filters.end(), [&leaveOut](const Filter& f) { return leaveOut(f.data); }),
 			              filters.end());
 		};
-		// Each plug-in has a fixed table of kMaxParams parameters: the filter's own parameters,
-		// the layer inputs and their times, and the fixed trailing parameters (see pluginSetup).
-		// Leave out the few filters that do not fit (e.g. "Transfer Color [Reduced Colors]" in
-		// G'MIC 4.0.7, with several hundred parameters) instead of overflowing the table.
-		leaveOutFilters([](const EffectData& d) {
-			return (int)d.param.size() + kNofExtraParams + nofMultiLayerParams(d) + (d.sequence ? kNofSequenceParams : 0) > kMaxParams;
-		});
 		// The plug-ins that the user's list disables are not registered (OFX has no way to only hide
 		// them from the menus). The bundle's list enables every plug-in: it isn't read.
 		const string userList = configFolder.empty() ? string() : loadStringFromFile(configFolder + kPluginListFile);
@@ -1196,6 +1182,8 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	// a copy: the note() parameters are appended to its notes (the description)
 	EffectData effectData = pluginGlobalData().filters[globalDataP->pluginIndex].data;
 
+	// (no limit on their number, as in G'MIC-Qt: Transfer Color [Reduced Colors] has 842)
+	globalDataP->param.resize(nofPluginParams(effectData));
 	globalDataP->param[0] = Parameter(kOfxImageEffectSimpleSourceClipName, "", ParamType::Layer);
 	int p = 1;
 	for (int i = 0; i < (int)effectData.param.size(); i++) {
@@ -1525,10 +1513,11 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	++p;
 	globalDataP->param[p] = Parameter("Advanced Options", "", ParamType::TopicEnd);
 	++p;
+	assert(p == (int)globalDataP->param.size());
 	globalDataP->nofParams = p;
 
 	globalDataP->pluginInfo.description = pluginDescription(effectData);
-	globalDataP->nofInputs = (int)std::count_if(globalDataP->param, globalDataP->param + p,
+	globalDataP->nofInputs = (int)std::count_if(globalDataP->param.begin(), globalDataP->param.end(),
 		[](const Parameter& param) { return param.paramType == ParamType::Layer; });
 	const PluginGlobalData& data = pluginGlobalData();
 	globalDataP->faves = filterFaves(data.faves, data.faveFilters, globalDataP, FaveMessages::kLogged);
@@ -1689,7 +1678,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 		const string& value = status[a];
 		// G'MIC-Qt's status2StringList(): a null string, which setValues() skips
 		if (value.empty() && fromStatus) continue;
-		float* const fv = sequenceDataP->floatValue[i];
+		float* const fv = sequenceDataP->floatValue[i].data();
 		double v = 0.;
 		switch (par.paramType) {
 		case ParamType::Int:
@@ -1952,7 +1941,7 @@ private:
 static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* globalDataP, int i)
 {
 	const Parameter& par = globalDataP->param[i];
-	const float* const fv = sequenceDataP->floatValue[i];
+	const float* const fv = sequenceDataP->floatValue[i].data();
 	switch (par.paramType) {
 	case ParamType::Int:
 	case ParamType::Select:
@@ -5083,8 +5072,8 @@ static vector<int> changedArguments(const SequenceData& before, const SequenceDa
 	for (const int i : gmicArguments(globalDataP)) {
 		if (globalDataP->param[i].paramType == ParamType::Button) continue;
 		if (isRemovablePoint(globalDataP, i)) {
-			const float* const b = before.floatValue[i];
-			const float* const a = after.floatValue[i];
+			const float* const b = before.floatValue[i].data();
+			const float* const a = after.floatValue[i].data();
 			if (floatToString(a[0]) != floatToString(b[0]) || floatToString(a[1]) != floatToString(b[1])) changed.push_back(i);
 			if (after.floatValue[i + 1][0] != before.floatValue[i + 1][0]) changed.push_back(i + 1);
 		} else if (gmicArgument(&after, globalDataP, i) != gmicArgument(&before, globalDataP, i)) {

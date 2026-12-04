@@ -52,6 +52,7 @@
 #ifndef GMIC_PARAMETER_H
 #define GMIC_PARAMETER_H
 
+#include <array>
 #include <string>
 #include <utility>
 #include <vector>
@@ -62,7 +63,6 @@ namespace gmic_ofx {
 
 // arbitrary bounds :)
 constexpr int kMaxLayers = 32;
-constexpr int kMaxParams = 256;
 
 // flags of a boolean parameter that enables the point parameter just before it (a G'MIC removable
 // point, issue #79): it is not passed to G'MIC, the point is passed as nan,nan when it is off, and
@@ -203,11 +203,13 @@ struct Parameter
 	bool followsStatus = false;
 };
 
-// the values of one render: the parameters at the render time, and the images
+// the values of one render: the parameters at the render time (one per GlobalData::param), and
+// the images
 struct SequenceData
 {
-	float floatValue[kMaxParams][4] = {};
-	std::string textValue[kMaxParams];
+	explicit SequenceData(int nofParams) : floatValue((size_t)nofParams), textValue((size_t)nofParams) {}
+	std::vector<std::array<float, 4>> floatValue;
+	std::vector<std::string> textValue;
 	// the time of the parameters and inputs: the render time, or a sequence generator's Input Frame
 	// (see pluginIsSequence)
 	double time = 0;
@@ -236,7 +238,7 @@ struct SequenceData
 // a plug-in: its G'MIC filter's parameters and the ones the plug-in adds (see pluginSetup)
 struct GlobalData
 {
-	Parameter param[kMaxParams];
+	std::vector<Parameter> param; // (nofParams, set by pluginSetup)
 	int nofParams = 1;
 	int nofInputs = 0; // the ParamType::Layer parameters, i.e. the input clips
 	PluginInfo pluginInfo;
@@ -254,9 +256,7 @@ struct GlobalData
 	// the order of the faves file: the options of the Fave parameter (kFaveParam)
 	std::vector<Fave> faves;
 
-	GlobalData() {
-		param[0] = Parameter("input", "Input", ParamType::Layer);
-	}
+	GlobalData() : param(1, Parameter("input", "Input", ParamType::Layer)) {}
 };
 
 } // namespace gmic_ofx
