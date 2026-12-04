@@ -174,13 +174,20 @@ GEOMETRY_UNPREDICTED = 'Its size could not be predicted'
 PREDICTION_TIMED_OUT = "measuring the result's size took more than"
 PREDICTION_FAILED = "the run that measures the result's size failed"
 # Plug-ins whose result's size is not predicted with their default parameters on the test's
-# 160x120 input, in the full Linux run (#228), with the reason. Another one gets a warning, so that
-# a filter that starts timing out stands out; a listed one that is predicted gets a warning too
-# (remove it). Warnings, not failures: the timeouts depend on the runner's speed.
+# 160x120 input (#228), with the reason[, and the systems (sys.platform) where it is not
+# predicted, all of them if not given]: filters whose result has a fixed size, measured with a
+# full render, which takes longer than the plug-in's 10 s budget in an interactive host
+# (hostDemo). Another one gets a warning, so that a filter that starts timing out stands out; a
+# listed one that is predicted gets a warning too (remove it). Warnings, not failures: the
+# timeouts depend on the runner's speed.
 KNOWN_UNPREDICTED = {
     'eu.gmic.FloconSnowflakeLaser': 'timed out: a 1400x1400 generator, slower than the 10 s budget on a runner',
+    'eu.gmic.Iris': 'timed out: a 2048x2048 generator, about 40 s on a Linux runner',
     'eu.gmic.Irisold': 'timed out: an 800x800 generator (2x internal upscale), slower than the 10 s budget on a '
                        'runner (G\'MIC 4.0.8\'s Iris, renamed by 4.1.0)',
+    'eu.gmic.MontageCercleSpirale': ('timed out: a montage of about 4700x4700 (Dimensions 2400), 35 to 75 s '
+                                     'on the macOS arm64 runner, predicted on the Linux and Windows runners',
+                                     ('darwin',)),
     'eu.gmic.NonscapeWoods': 'timed out: a 1920x1080 generator, about 3 minutes',
 }
 ERROR_LINE = re.compile(r'\*\*\* Error|\bOfxMessageError\b|\bError\b|\berror:')
@@ -359,6 +366,21 @@ def layer_case_renders(plugin):
             unconnected += ['-i', c + '=none']
         renders.append((case, (pid, context, [c for c in clips if c not in layers[n:]]), args + unconnected))
     return renders
+
+
+def known_unpredicted(pid):
+    """The reason why a plug-in's result's size is not predicted on this system.
+
+    Args:
+        pid: the plug-in id.
+
+    Returns:
+        Its KNOWN_UNPREDICTED reason if it is listed for this system (sys.platform), else None.
+    """
+    entry = KNOWN_UNPREDICTED.get(pid)
+    if isinstance(entry, tuple):
+        return entry[0] if sys.platform in entry[1] else None
+    return entry
 
 
 def expected_failure(pid, case):
@@ -662,9 +684,10 @@ def main():
             elif fields[0] and not fields[0].startswith('#'):
                 listed[fields[0]] = (fields[0], fields[1] if len(fields) > 1 else 'filter', fields[2:])
     ids = sorted(listed)
-    for pid in sorted(set(SKIP) | set(EXPECTED_FAIL) | set(TIMEOUT) | set(KNOWN_NAN)):
+    for pid in sorted(set(SKIP) | set(EXPECTED_FAIL) | set(TIMEOUT) | set(KNOWN_NAN) | set(KNOWN_UNPREDICTED)):
         if pid not in listed and not commercial:
-            print('WARNING: %s is in the skip, expected-failure, timeout or NaN list, but is not a plug-in' % pid)
+            print('WARNING: %s is in the skip, expected-failure, timeout, NaN or unpredicted list, but is not a '
+                  'plug-in' % pid)
     if args.only:
         selected = sorted(set(args.only.split(',')))
         missing = [p for p in selected if p not in listed]
@@ -772,13 +795,14 @@ def main():
               'size, cropped or padded; the next renders with the same settings get the result\'s): %s'
               % (len(unpredicted), ' '.join('%s (%s)' % (name, why) for _, name, why in sorted(unpredicted))))
     for pid, name, why in sorted(unpredicted):
-        if pid not in KNOWN_UNPREDICTED:
+        if known_unpredicted(pid) is None:
             print('WARNING: %s: its result\'s size was not predicted (%s), and it is not in KNOWN_UNPREDICTED'
                   % (name, why))
     unpredicted_ids = {pid for pid, _, _ in unpredicted}
-    for pid in sorted(set(KNOWN_UNPREDICTED) & (rendered_ids - unpredicted_ids)):
-        print('WARNING: %s: its result\'s size was predicted: remove it from KNOWN_UNPREDICTED (%s)'
-              % (pid, KNOWN_UNPREDICTED[pid]))
+    for pid in sorted(rendered_ids - unpredicted_ids):
+        if known_unpredicted(pid) is not None:
+            print('WARNING: %s: its result\'s size was predicted: remove it from KNOWN_UNPREDICTED (%s)'
+                  % (pid, known_unpredicted(pid)))
     if mismatches:
         print('WARNING: %d renders whose result does not match their region of definition (#175, '
               'cropped or padded): %s' % (len(mismatches), ' '.join(sorted(mismatches))))
