@@ -55,6 +55,15 @@ fx_userfile_add_alpha :
 fx_userfile_opaque_crop :
   to_rgb crop 0,0,50%,50%
 
+# fills its output with 50 times its number of arguments: an empty file parameter that comes
+# last is no argument for G'MIC, as in G'MIC-Qt, which passes it as "" too (1 argument), while a
+# file name is one (2 arguments)
+#@gui User File Empty File : fx_userfile_empty_file, fx_userfile_empty_file
+#@gui : Value = float(0.5,0,1)
+#@gui : File = fileout()
+fx_userfile_empty_file :
+  to_rgb f {$#*50}
+
 # fills the image with G'MIC's $_cpus, the thread count that the plug-in sets (#188)
 #@gui User File Cpus : fx_userfile_cpus, fx_userfile_cpus
 fx_userfile_cpus :
