@@ -4274,7 +4274,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	assert(!effectData.command.empty());
 	const bool preview = (effectData.previewOnly || sequenceDataP->floatValue[PARAM_PREVIEW][0] > 0);
 	// G'MIC-Qt's Apply follows a run of the preview command, whose _persistent and status the main
-	// command gets (FilterThread.cpp, MainWindow.cpp in c-koi/gmic-qt): the filters whose main
+	// command gets (FilterThread.cpp, MainWindow.cpp in GreycLab/gmic-qt): the filters whose main
 	// command may need them (EffectData::previewFirst) run their preview command first, on the
 	// same inputs and with the same variables as with Preview/Draft Mode, its results discarded
 	// (GmicRun::kPreviewState: nothing runs after it); then the main command, with the

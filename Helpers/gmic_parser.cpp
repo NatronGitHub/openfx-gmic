@@ -1053,7 +1053,7 @@ static CommandFile readCommandFile(const string& content)
 }
 
 // G'MIC-Qt runs a filter's preview command before each Apply, and gives the main command what the
-// preview left (FilterThread.cpp, PersistentMemory.cpp, MainWindow.cpp in c-koi/gmic-qt): the
+// preview left (FilterThread.cpp, PersistentMemory.cpp, MainWindow.cpp in GreycLab/gmic-qt): the
 // global variable _persistent, and the parameter values that the preview's status sets. Mark the
 // filters whose main command may need either (previewFirst: pluginProcess runs their preview
 // command first, see there):
