@@ -147,7 +147,13 @@ const char* const kInputModes =
 	"#@gui Test Mode Below : fx_mb, fx_mb(0) : +\n"
 	"#@gui : X = float(1,0,2)\n"
 	"#@gui Test Mode None : fx_mn, fx_mn\n"
-	"#@gui : X = float(1,0,2)\n";
+	"#@gui : X = float(1,0,2)\n"
+	// no input mode, but a text that names one layer or more (#336, Map from Reference): layer
+	// inputs; not a word that only starts with it
+	"#@gui Test Mode Text Layers : fx_mt, fx_mt\n"
+	"#@gui : Source = choice(\"Layer(s)\",\"From File\")\n"
+	"#@gui Test Mode Text Not Layers : fx_mt, fx_mt\n"
+	"#@gui : Source = choice(\"Sublayer(s)\",\"From File\")\n";
 
 // "<name>" in <category>[, no command][, sequence], or "hidden" (d null)
 std::string describe(const gmic_ofx::EffectData* d)
@@ -330,6 +336,8 @@ int main()
 		{ "eu.gmic.TestModeAll", true, false, true },
 		{ "eu.gmic.TestModeBelow", true, true, false },
 		{ "eu.gmic.TestModeNone", false, false, false },
+		{ "eu.gmic.TestModeTextLayers", true, false, false },
+		{ "eu.gmic.TestModeTextNotLayers", false, false, false },
 	};
 	for (const auto& c : modeCases) {
 		const gmic_ofx::EffectData* const d = find(modeFilters, c.id);
