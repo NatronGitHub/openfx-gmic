@@ -435,6 +435,11 @@ elsewhere than Source gets its offset from Source as its pos(x,y), as in G'MIC-Q
 without multi-resolution, the output always has Source's size, and every mode resizes the
 result to it.
 
+Pixels: G'MIC gets the pixels and colours as the host gives them, in its working colour space
+(linear in Natron), while G'MIC-Qt's hosts give sRGB-encoded values: for G'MIC-Qt's look, convert
+the input to sRGB before the node and back after it, and pick the colour parameters' values in
+sRGB.
+
 Layer inputs: the filters that use several layers in G'MIC-Qt have input
 clips Layer -1 to Layer -15 after Source, the layers below the active one, which is Source. The
 filters that declare G'MIC-Qt's "Active and below" input mode (Blend [Fade], Fade Layers...) have
