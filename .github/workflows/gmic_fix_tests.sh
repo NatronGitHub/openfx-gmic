@@ -86,4 +86,11 @@ for ext in 0:gpl 1:txt 2:pal; do
     32,32,1,3,128 fx_rep_premade_palette_preview 1,1,1,16,12,0,2,0,0,1,.,mypal,${ext%%:*},1,,,,1 \
     e "{isfile('mypal.${ext#*:}')},{isfile('.${ext#*:}')},{\$!},{w},{h}"
 done
+# Marquetry with a single piece (Piece Size 64 on a 64x64 image): finite values, not uniform (with
+# the bug, NaN everywhere).
+# GreycLab/gmic (upstream draft #335, not filed yet): the hot fix _fx_marquetry_render
+check 335 "Marquetry with a single piece (_fx_marquetry_render)" "64,64,3,1,1" \
+  64,64,1,3,'[x,y,x+y]*2' \
+  fx_marquetry 64,10,3,12,1,255,255,255,0,0,30,8,50,8,50,40,0,30,1.5,30,18,10,10,2,40,0,30,20,80,10,50,60 \
+  e '{w},{h},{s},{!isnan(is)&&!isinf(is)},{im<iM}'
 exit $status

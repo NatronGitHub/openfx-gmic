@@ -399,3 +399,131 @@ fi
 is_exportable+=1
 
 u "{$1}""{$2}""{$3}""{$4}""{$5}""{$6}""{$7}""{$8}""{$9}""{$10}""{$11}""{"$std_output"}""{$13}""{0}_"$is_exportable"{"$message_1"}""{"$message_2"}_"{$n_message>=2?2}"{"$message_3"}_"{$n_message==3?2}"{$1}"
+
+#@hotfix _fx_marquetry_render 9f1b01ddae006b2f 1e326c0f7a79e36c
+# Marquetry's output was all NaN when a single piece filled the image (Piece Size about the image
+# size or more, Fill Empty Areas on): the map of the piece boundaries then has no boundary,
+# 'distance. 0' gives 3.4e38 everywhere, and 'b. 0.8' makes it NaN. From src/gmic_stdlib.gmic of
+# G'MIC 4.1.0 (continuation line joined), with an infinite distance in that case (the values of a
+# pixel far from any boundary); the other results are unchanged, byte for byte. Upstream: not
+# reported yet (draft: https://github.com/NatronGitHub/openfx-gmic/issues/335). Remove it once
+# G'MIC's library has the fix.
+_fx_marquetry_render:
+  psize,regularity,smoothness,sides,fill,bgr,bgg,bgb,bga,palette,dye,variation,contrast,rspacing,waviness,flength,angle,avariation,gap,gcr,gcg,gcb,ewidth,curv,relief,tilt,lx,ly,lh,bump,gloss,sharp=${1-32}
+
+  # Convert the edge width from a percentage of the piece size to pixels (never below 0.5 px).
+  ewidth:=max(0.5,$psize*$ewidth/100)
+
+  # Get the map of pieces: [0] = image, [1] = labels.
+  _fx_marquetry_labels $psize,{4*$regularity},$smoothness,$sides,$fill
+  N:=iM#1+1
+
+  # Compute the mean color of each piece: [2] = sums of R,G,B and areas.
+  $N,1,1,4,0 eval.. "RGB1 = [ I(#-3),1 ]; I[#-1,i]+=RGB1" s. c,-3 max. 1 /[-2,-1]
+
+  # Match each mean color to the closest natural wood of the selected palette in the L*a*b* space:
+  # [2] = mean colors, [3] = palette.
+  _fx_marquetry_palette $palette
+  K:=w#3
+  +rgb2lab[2,3] ,
+  $N,1,1,3,"
+    L = i(#4,x,0,0,0); A = i(#4,x,0,0,1); B = i(#4,x,0,0,2);
+    dmin = inf; best = 0;
+    for (k = 0, k<$K, ++k,
+      d = 1.5*(L - i(#5,k,0,0,0))^2 + (A - i(#5,k,0,0,1))^2 + (B - i(#5,k,0,0,2))^2;
+      if (d<dmin, dmin = d; best = k);
+    );
+    (1 - $dye%)*i(#3,best,0,0,c) + $dye%*i(#2,x,0,0,c)"
+  rm[2-5]
+
+  # Generate the noise textures used for the grain (each one has a mean of 0.5 and a std of 0.2):
+  # [3] = fine pores, [4] = longer and thicker streaks, [5] = low-frequency field (ring waviness and tone variations).
+  [0],[0] rand. 0,1 b. x,{$flength*0.6},2 b. y,0.7,2 f. "0.5 + 0.2*(i - ia)/sqrt(iv)"
+  [0],[0] rand. 0,1 b. x,{$flength*2},2 b. y,{max(1.2,$rspacing*0.2)},2 f. "0.5 + 0.2*(i - ia)/sqrt(iv)"
+  [0],[0] rand. 0,1 b. x,{$flength*2},2 b. y,{$rspacing*2},2 f. "0.5 + 0.2*(i - ia)/sqrt(iv)"
+  c[-3--1] 0,1
+
+  # Compute the distance to the boundaries of the pieces: [6].
+  {0,[w,h]},1,1,"l = i(#1,x,y,0,0,0,1); l!=i(#1,x + 1,y,0,0,0,1) || l!=i(#1,x,y + 1,0,0,0,1)?0:1"
+  # (a single piece fills the image: no boundary, at an infinite distance)
+  if !im distance. 0 b. 0.8 else f. inf fi
+
+  # Compute the wood grain (brightness modulation around 0.5): [7].
+  [0],[0],1,1,"
+    hash(l,k) = abs(sin((l + 1)*12.9898 + k*78.233)*43758.5453) % 1;
+    lc = max(i(#1,x,y,0,0),0);
+    a = $angle° + (2*hash(lc,0) - 1)*$avariation°;
+    xx = x - w/2; yy = y - h/2;
+    u = xx*cos(a) + yy*sin(a) + hash(lc,1)*w;
+    v = yy*cos(a) - xx*sin(a) + hash(lc,2)*h;
+    wr = i(#5,u,v,0,0,1,2);
+    tn = i(#5,u + w/3,v + h/3,0,0,1,2);
+    ph = v/$rspacing + 8*$waviness%*(wr - 0.5);
+    p = ph - floor(ph);
+    ring = 0.2 - p^4;
+    amp = cut(3*tn - 0.5,0.2,1.6);
+    fine = (0.3*(i(#3,u,v,0,0,1,2) - 0.5) + 0.5*(i(#4,u,v,0,0,1,2) - 0.5))*amp;
+    0.5 + 0.45*ring + fine + 0.5*(tn - 0.5)"
+  b. 0.6
+
+  # Compute the height map of the pieces (rounded edges, flat top): [8].
+  [0],[0],1,1,"
+    rl = $relief%;
+    t = cut(i(#6,x,y)/$ewidth,0,1);
+    rl*$ewidth*(1 - (1 - t)^$curv)"
+
+  # Accumulate the sums of x, y and the area of each piece (used to get the piece centroids): [9].
+  $N,1,1,3,0 eval[1] "I[#9,i]+=[ x,y,1 ]"
+
+  # Draw the pieces (RGBA, with background pixels set to the background color): [10].
+  # Piece tilt = random slope per piece + random cupping (slope varying linearly around the piece centroid).
+  [0],[0],1,4,"
+    hash(l,k) = abs(sin((l + 1)*12.9898 + k*78.233)*43758.5453) % 1;
+    l = i(#1,x,y,0,0);
+    lc = max(l,0);
+    C = [ i(#2,lc,0,0,0),i(#2,lc,0,0,1),i(#2,lc,0,0,2) ];
+
+    grain = i(#7,x,y);
+    kk = (1 + 1.2*$contrast%*(grain - 0.5))*(1 + $variation%*(2*hash(lc,3) - 1));
+
+    d = i(#6,x,y);
+    rel = $relief%;
+    gl = $gloss%;
+    sh = $sharp%;
+    bmp = 5*$bump%;
+    tl = 0.5*$tilt%;
+    pa = max(1,i(#9,lc,0,0,2));
+    cx = i(#9,lc,0,0,0)/pa;
+    cy = i(#9,lc,0,0,1)/pa;
+    rr = $psize/2;
+
+    hgt(px,py) = i(#8,px,py,0,0,0,1);
+    grn(px,py) = i(#7,px,py,0,0,0,1);
+    tx = tl*((2*hash(lc,5) - 1) + (2*hash(lc,7) - 1)*cut((x - cx)/rr,-1.5,1.5));
+    ty = tl*((2*hash(lc,6) - 1) + (2*hash(lc,8) - 1)*cut((y - cy)/rr,-1.5,1.5));
+    nx = -(hgt(x + 1,y) - hgt(x - 1,y))/2 - bmp*(grn(x + 1,y) - grn(x - 1,y))/2 + tx;
+    ny = -(hgt(x,y + 1) - hgt(x,y - 1))/2 - bmp*(grn(x,y + 1) - grn(x,y - 1))/2 + ty;
+    nn = 1/sqrt(nx^2 + ny^2 + 1);
+    nx = nx*nn; ny = ny*nn; nz = nn;
+
+    lxp = $lx%; lyp = $ly%; lhp = $lh%;
+    lvx = lxp*w - x; lvy = lyp*h - y; lvz = lhp*max(w,h);
+    il = 1/sqrt(lvx^2 + lvy^2 + lvz^2);
+    lvx = lvx*il; lvy = lvy*il; lvz = lvz*il;
+
+    dif = cut((nx*lvx + ny*lvy + nz*lvz)/lvz,0.1,2);
+    ao = 1 - 0.35*rel*(1 - cut(d/$ewidth,0,1))^2;
+
+    hz = lvz + 1;
+    hn = 1/sqrt(lvx^2 + lvy^2 + hz^2);
+    spec = max((nx*lvx + ny*lvy + nz*hz)*hn,0)^(10^(0.7 + 1.8*sh));
+
+    galpha = $gap>0?cut($gap/2 + 0.5 - d,0,1):0;
+    col = C*(kk*dif*ao)*(1 - galpha) + [ $gcr,$gcg,$gcb ]*galpha;
+    col = col*[ 1,1 - 0.07*gl,1 - 0.2*gl ] + 255*gl*spec*(1 - galpha)*[ 1,1,1 ];
+    if (l<0, I = [ $bgr,$bgg,$bgb,$bga ], I = [ col[0],col[1],col[2],255 ])"
+  c. 0,255
+  rm[0-9]
+
+  # Drop the alpha channel when there are no background pixels.
+  if $fill channels 0,2 fi
