@@ -2711,8 +2711,12 @@ void GMICPluginFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX:
 			const std::vector<std::string> choices = gmic_ofx::strSplit(param.text, '|');
 			OFX::ChoiceParamDescriptor* p = desc.defineChoiceParam(name);
 			const int nofOptions = std::min((int)param.maxValue + 1, (int)choices.size());
+			// the option's label, and its text as its name (Natron saves the name in projects,
+			// kOfxParamPropChoiceEnum, an extension): the projects saved before the labels were
+			// decoded keep their option
+			const std::vector<std::string>& labels = param.optionLabels;
 			for (int k = 0; k < nofOptions; k++) {
-				p->appendOption(choices[k]);
+				p->appendOption(k < (int)labels.size() ? labels[k] : choices[k], "", choices[k]);
 			}
 			p->setDefault((int)std::min(param.maxValue, param.defaultValue[0]));
 			p->setAnimates(false);

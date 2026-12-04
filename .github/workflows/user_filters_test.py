@@ -176,6 +176,10 @@ kOfxParamPropDefaultCoordinateSystem that gives the normalised default as is, as
 those of a host that converts it (hostDemo by default); also after the user sets the raw default
 again (hostDemo's -s Spot=0.5,0.5, as a Reset on that host).
 
+User File Labels has HTML entities in a parameter's name and in its choice options: hostDemo's
+description must show their plain text as the labels and options, as G'MIC-Qt, and keep the name
+as written, which saved projects use.
+
 With the user file only (it is in G'MIC's folder), G'MIC-Qt's faves (#185). A faves file
 (gmic_qt_faves.json, FAVES) gives User File Faves, User File Faves Twin (the same commands) and User
 File Own Command (a fave of an older name) their faves, written with a byte-order mark: hostDemo's
@@ -252,6 +256,7 @@ EXPECTED = {
     # without a fave picked: the defaults (#185)
     'eu.gmic.UserFileFaves': (0.1, 0.0, 0.1),
     'eu.gmic.UserFileFavesTwin': (0.1, 0.0, 0.1),
+    'eu.gmic.UserFileLabels': (0.5, 0.5, 0.0),
 }
 TOLERANCE = 1e-4
 DEFINED_BY = ' is defined by '  # the note of a kept definition of a hot-fixed command
@@ -3116,6 +3121,45 @@ def describe(host, plugins, work, pid, extra_env=None):
     return None, collections.OrderedDict((q.get('name'), q) for q in params), log
 
 
+LABELS_PLUGIN = 'eu.gmic.UserFileLabels'
+# parameter name: its expected label, and its expected choice options (None: not a choice)
+LABELS = {
+    'Density &#40;&#37;&#41;': ('Density (%)', None),
+    'Mode': ('Mode', ['Off', 'On (Extrapolate)', 'All 90\u00b0 Rotations']),
+}
+
+
+def check_labels(host, plugins, work):
+    """Checks the labels and choice options of LABELS_PLUGIN (see LABELS).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if every parameter has its name, label and options.
+    """
+    problem, params, _ = describe(host, plugins, work, LABELS_PLUGIN)
+    if problem:
+        return ['%s: %s' % (LABELS_PLUGIN, problem)]
+    problems = []
+    for name, (label, options) in LABELS.items():
+        param = params.get(name)
+        if param is None:
+            problems.append('%s: no parameter named %r' % (LABELS_PLUGIN, name))
+            continue
+        if param.get('label') != label:
+            problems.append('%s: %r has the label %r, expected %r'
+                            % (LABELS_PLUGIN, name, param.get('label'), label))
+        if options is not None and param.get('choiceOptions') != options:
+            problems.append('%s: %r has the options %r, expected %r'
+                            % (LABELS_PLUGIN, name, param.get('choiceOptions'), options))
+    if not problems:
+        print('labels: %d parameters checked' % len(LABELS))
+    return problems
+
+
 def check_faves(host, plugins, work):
     """Checks the Fave parameter (#185) with the faves file FAVES, for each of FAVE_CASES.
 
@@ -3305,6 +3349,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_cpus(host, plugins, work)
     problems += check_channels(host, plugins, work)
     problems += check_buttons(host, plugins, work)
+    problems += check_labels(host, plugins, work)
     problems += check_status(host, plugins, work)
     problems += check_layers(host, plugins, work)
     if ofxh_dir:

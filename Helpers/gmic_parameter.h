@@ -182,6 +182,9 @@ struct Parameter
 	std::string paramName;
 	std::string displayName;
 	std::string text;
+	// ParamType::Select: the options that the host shows, one per option of text (which names
+	// them in Natron's projects); empty: text's own (see EffectParameter::optionLabels)
+	std::vector<std::string> optionLabels;
 	std::string hint; // tooltip (OFX), empty for none
 	float defaultValue[4] = {};
 	float minValue = 0.f;

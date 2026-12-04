@@ -90,6 +90,12 @@ struct EffectParameter {
 	// point(): its handle, from the rest of its arguments (see PointHandle)
 	PointHandle pointHandle;
 	bool colorGiven = false; // point(): _R given; otherwise the colour comes from G'MIC-Qt's colormap
+	// what the host shows: the label (the name, a point's without " (%)") and a choice()'s options
+	// (one per option of text), as G'MIC-Qt's plain text of them (HtmlTranslator::html2txt):
+	// "Density &#40;&#37;&#41;" is "Density (%)". name and text stay as written: saved projects
+	// name the parameter (and, on Natron, the option) by them.
+	std::string label;
+	std::vector<std::string> optionLabels;
 	EffectParameter() : removable(0), splitPreview(false) {}
 };
 
