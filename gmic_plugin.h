@@ -340,6 +340,14 @@ bool pluginKeepsResultSize();
 // geometry as the prediction, for the next queries (issue #228).
 std::optional<ResultGeometry> pluginResultGeometry(const gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData);
 
+// Does a render with sequenceData's values and inputs give an opaque output: results with no alpha
+// channel (gray or RGB), all of Source's size and at its place (no transparent padding)? For the
+// output's premultiplication when Source is opaque (getClipPreferences): a G'MIC node after it then
+// gets RGB too, as G'MIC-Qt's next filter on a layer without alpha. Empty for a filter without
+// command, a sequence generator (transparent outside its sequence), without Source, or if the run
+// failed or ran out of time.
+std::optional<bool> pluginResultIsOpaque(const gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData);
+
 // A sequence generator with Output Layer "Frame" (issue #255): the number of results, i.e. frames,
 // that a render with sequenceData's values and input sizes gives, for the time domain, which OFX
 // needs before the render. It depends on the parameters (e.g. Frames, Inter-Frames) and maybe on

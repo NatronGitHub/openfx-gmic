@@ -14,6 +14,13 @@ command. User File Run Variables fills it with what the plug-in gives G'MIC on e
 G'MIC-Qt ($_host, $_input_layers, $_output_mode, the input's layer name), and User File Five
 Channels returns 5 channels, which must fail the render (#206). User File Depth's result has a
 depth of three red slices: the output must be the first slice, red and opaque, as in G'MIC-Qt.
+User File Input Channels fills its output with 50 per channel of Source that it gets: 3 on an input
+that hostDemo says is opaque (#opaque, or RGB), as G'MIC-Qt gets a layer without alpha; 4 on the
+test's input (unpremultiplied) and on a premultiplied one; 3 with Ignore Alpha on. On an opaque
+Source, its output must be declared opaque, but not User File Add Alpha's, whose result has an
+alpha, nor User File Opaque Crop's, a smaller RGB result, which leaves the rest transparent. User
+File Keep gives its input back: on an image with alpha 0.5 that hostDemo says is opaque, the output
+must be opaque; unpremultiplied, it keeps the alpha.
 User File Button and User File Status Visibility have push buttons (#174): renders get 0 for
 them, and a press (hostDemo's -s <button>, an instance changed action) runs the preview command
 once with 1, whose status sets parameter values, which the report's params then show, also as a
@@ -136,6 +143,8 @@ first render must keep Source's size, cropped, with the warning that the size co
 predicted, and the others must get twice Source's size, which the first render found, without a
 warning (about 15 s). With its Size Prediction Limit at 20 s, User File Probe Slow must be
 predicted: twice Source's size from the first render, without a timeout or a warning (about 12 s).
+On an input that hostDemo says is opaque, User File Probe Slow must time out once: the run that
+finds whether the output is opaque is the size prediction's first probe (about 12 s).
 
 User File Larger and User File Smaller are also rendered on hostDemo --ofx11 (#259), a host that
 has no multi-resolution itself: it pads Source to its project frame and forces the output's
@@ -192,6 +201,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -211,6 +221,8 @@ EXPECTED = {
     'eu.gmic.UserFileNonFinite': (0.0, 1.0, 0.0),
     # the first slice of a result with a depth, in its own colours, opaque (as in G'MIC-Qt)
     'eu.gmic.UserFileDepth': (1.0, 0.0, 0.0, 1.0),
+    # 50 per channel of Source: 4, the test's input is RGBA (see check_input_channels)
+    'eu.gmic.UserFileInputChannels': (200 / 255.0,) * 3 + (1.0,),
     # the main command's result, with the preview's _persistent (red) and status (green, blue;
     # #206), and with an image stored in _persistent
     'eu.gmic.UserFilePersistent': (0.75, 0.5, 0.3),
@@ -867,6 +879,20 @@ SEQUENCE_PLUGIN = 'eu.gmic.UserFileSequence'
 SEQUENCE_FILES_PLUGIN = 'eu.gmic.UserFileSequenceFiles'
 # (#291) exports into its Folder when its Export button is pressed (see check_scratch_folders)
 FOLDER_EXPORT_PLUGIN = 'eu.gmic.UserFileFolderExport'
+# fills its output with 50 per channel of Source that it gets (see check_input_channels)
+INPUT_CHANNELS_PLUGIN = 'eu.gmic.UserFileInputChannels'
+# gives its input back (see check_input_channels), on an input whose alpha is HALF_ALPHA
+KEEP_PLUGIN = 'eu.gmic.UserFileKeep'
+# gives its input an alpha channel (see check_input_channels)
+ADD_ALPHA_PLUGIN = 'eu.gmic.UserFileAddAlpha'
+# crops its RGB input to its top-left quarter (see check_input_channels)
+OPAQUE_CROP_PLUGIN = 'eu.gmic.UserFileOpaqueCrop'
+# the output's premultiplication in hostDemo's report (clipPreferences)
+OPAQUE = 'OfxImageOpaque'
+PREMULTIPLIED = 'OfxImageAlphaPremultiplied'
+UNPREMULTIPLIED = 'OfxImageAlphaUnPremultiplied'
+HALF_ALPHA_FILE = 'half_alpha.pfm'
+HALF_ALPHA = 0.5
 # (#291) the start of the name of the plug-in's temporary folders (ScratchFolders)
 SCRATCH_PREFIX = 'openfx-gmic-'
 # the runs for the status get the user's folder() and fileout() (see check_status_folders)
@@ -1456,6 +1482,33 @@ def check_prediction_limit(host, plugins, work):
             problems.append('render %d: the output is %sx%s, expected %dx%d'
                             % (k, output.get('w'), output.get('h'), expected[0], expected[1]))
     return ['%s: %s' % (name, p) for p in problems]
+
+
+def check_opaque_timeout(host, plugins, work):
+    """Checks that a timeout of the channel probe on an opaque Source is the prediction's too.
+
+    User File Probe Slow, slower than the Size Prediction Limit on the probes, on an input that
+    hostDemo says is opaque: the run that finds whether the output is opaque (getClipPreferences)
+    is the size prediction's first probe, so it must time out once, not once for each.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems.
+    """
+    pid = 'eu.gmic.UserFileProbeSlow'
+    name = '%s on Source#opaque' % pid
+    args = ['-i', 'Source=file:../input.pfm#opaque']
+    result = render_plugins.render(host, args, plugins, work, TIMEOUT, (pid, CONTEXT, []))
+    if result.problem:
+        return ['%s: %s %s' % (name, result.problem, ' '.join(result.errors))]
+    timeouts = sum(1 for line in result.log.splitlines() if TIMEOUT_NOTE in line)
+    if timeouts != 1:
+        return ['%s: %d timeouts in the log, expected 1' % (name, timeouts)]
+    return []
 
 
 def check_no_multires(host, plugins, work):
@@ -2342,6 +2395,100 @@ def check_scratch_folders(host, plugins, work):
     return problems
 
 
+def check_input_channels(host, plugins, work):
+    """Checks the channels that the filter gets of Source, with and without Ignore Alpha.
+
+    INPUT_CHANNELS_PLUGIN fills its output with 50 per channel: an input that the host says is
+    opaque (#opaque, or RGB, #rgb) must reach it as RGB, as G'MIC-Qt gives a layer without
+    alpha, an unpremultiplied or premultiplied one as RGBA (without Ignore Alpha); the output is
+    opaque in every case, and declared opaque for an opaque Source (its result has no alpha), so
+    that a G'MIC node after it gets RGB too, with an alpha of 1 everywhere; not for
+    ADD_ALPHA_PLUGIN, whose result has an alpha, nor for OPAQUE_CROP_PLUGIN, whose smaller result
+    leaves the output's other pixels transparent (with Resize Mode Fixed: padded with alpha 0).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the filter got the expected channels.
+    """
+    problems = []
+    # (each case: the plug-in, the input's suffix, Ignore Alpha, the output's color, and its
+    # premultiplication: opaque for an opaque Source and a result without alpha)
+    def channels(n):
+        return (n * 50 / 255.0,) * 3 + (1.0,)
+    cases = ((INPUT_CHANNELS_PLUGIN, '#opaque', 0, channels(3), OPAQUE),
+             (INPUT_CHANNELS_PLUGIN, '#rgb', 0, channels(3), OPAQUE),
+             (INPUT_CHANNELS_PLUGIN, '#premult', 0, channels(4), PREMULTIPLIED),
+             (INPUT_CHANNELS_PLUGIN, '#unpremult', 0, channels(4), UNPREMULTIPLIED),
+             (INPUT_CHANNELS_PLUGIN, '#opaque', 1, channels(3), OPAQUE),
+             (INPUT_CHANNELS_PLUGIN, '#unpremult', 1, channels(3), UNPREMULTIPLIED),
+             (ADD_ALPHA_PLUGIN, '#opaque', 0, None, UNPREMULTIPLIED),
+             (OPAQUE_CROP_PLUGIN, '#opaque', 0, None, UNPREMULTIPLIED))
+    for pid, suffix, ignore_alpha, color, premult in cases:
+        name = '%s on Source%s, Ignore Alpha %d' % (pid, suffix, ignore_alpha)
+        args = ['-i', 'Source=file:../input.pfm' + suffix, '-s', 'Ignore Alpha=%d' % ignore_alpha]
+        found, report, _ = render_report(host, plugins, work, pid, args, color or (), clips=())
+        problems += ['%s: %s' % (name, p) for p in found]
+        found_premult = ((report or {}).get('clipPreferences') or {}).get('outputPremultiplication')
+        if report and found_premult != premult:
+            problems.append('%s: the output is declared %s, expected %s'
+                            % (name, found_premult, premult))
+        output = (first_render(report).get('output') or {}) if report else {}
+        lows, highs = output.get('min') or [], output.get('max') or []
+        if report and premult == OPAQUE and (len(lows) < 4 or lows[3] != 1.0 or highs[3] != 1.0):
+            problems.append('%s: declared opaque, but its alpha is in [%s, %s]'
+                            % (name, lows[3:4], highs[3:4]))
+
+    # OPAQUE_CROP_PLUGIN with Resize Mode Fixed: its smaller result, padded with transparent black
+    name = '%s on Source#opaque, Fixed' % OPAQUE_CROP_PLUGIN
+    args = ['-i', 'Source=file:../input.pfm#opaque', '-s', 'Resize Mode=0']
+    found, report, _ = render_report(host, plugins, work, OPAQUE_CROP_PLUGIN, args, (), clips=())
+    problems += ['%s: %s' % (name, p) for p in found]
+    output = (first_render(report).get('output') or {}) if report else {}
+    lows, highs = output.get('min') or [], output.get('max') or []
+    if report and (len(lows) < 4 or lows[3] != 0.0 or highs[3] != 1.0):
+        problems.append('%s: its alpha is in [%s, %s], expected [0, 1] (padding)'
+                        % (name, lows[3:4], highs[3:4]))
+    # KEEP_PLUGIN on an image whose alpha is HALF_ALPHA: flagged opaque, the filter gets no alpha
+    # and the output is opaque; unpremultiplied, the output keeps the alpha
+    write_half_alpha(os.path.join(work, HALF_ALPHA_FILE))
+    keep_cases = (('#opaque', 1.0), ('#unpremult', HALF_ALPHA))
+    for suffix, alpha in keep_cases:
+        name = '%s on Source with alpha %g%s' % (KEEP_PLUGIN, HALF_ALPHA, suffix)
+        args = ['-i', 'Source=file:../input.pfm+../%s%s' % (HALF_ALPHA_FILE, suffix)]
+        result = render_plugins.render(host, args, plugins, work, TIMEOUT,
+                                       (KEEP_PLUGIN, CONTEXT, []))
+        if result.problem:
+            problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+            continue
+        output = first_render(result.report).get('output') or {}
+        lows, highs = output.get('min') or [], output.get('max') or []
+        if (len(lows) < 4 or len(highs) < 4 or abs(lows[3] - alpha) > TOLERANCE
+                or abs(highs[3] - alpha) > TOLERANCE):
+            problems.append('%s: the alpha is in [%s, %s], expected %g'
+                            % (name, lows[3:4], highs[3:4], alpha))
+    if not problems:
+        print('channels of opaque inputs: %d cases checked' % (len(cases) + len(keep_cases) + 1))
+    return problems
+
+
+def write_half_alpha(path):
+    """Writes a Pf file of the test's input size, HALF_ALPHA everywhere.
+
+    It is an alpha file for hostDemo's file:<rgb>.pfm+<alpha>.pfm input.
+
+    Args:
+        path: the file to write.
+    """
+    width, height = render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT
+    with open(path, 'wb') as f:
+        f.write(b'Pf\n%d %d\n-1.0\n' % (width, height))
+        f.write(struct.pack('<%df' % (width * height), *([HALF_ALPHA] * (width * height))))
+
+
 def check_status_folders(host, plugins, work, ofxh_dir):
     """Checks that the runs of the preview command for the status get the user's folders and files.
 
@@ -3037,6 +3184,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_downsample(host, plugins, work)
     problems += check_sequence(host, plugins, work)
     problems += check_scratch_folders(host, plugins, work)
+    problems += check_input_channels(host, plugins, work)
     if not any(KEPT_NOTE in log for log in logs):
         problems.append("no note that the file's own definition of 'fx_thin_edges' is kept")
     if name == USER_FILE:
@@ -3049,6 +3197,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
         problems += check_timeout(host, plugins, work)
         problems += check_unpredicted(host, plugins, work)
         problems += check_prediction_limit(host, plugins, work)
+        problems += check_opaque_timeout(host, plugins, work)
         problems += check_status_folders(host, plugins, work, ofxh_dir)
         # (G'MIC's folder: only with the user file, which is in it)
         problems += check_faves(host, plugins, work)

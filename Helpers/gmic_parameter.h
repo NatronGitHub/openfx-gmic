@@ -139,6 +139,9 @@ struct World
 	int origin_x = 0;
 	int origin_y = 0;
 	std::string name; // an input's: the name of the clip it comes from (see pluginProcess)
+	// an input that the host says has no alpha (see clipIsOpaque in gmic_ofx.cpp): G'MIC gets
+	// only its RGB channels, as G'MIC-Qt gets a layer without alpha
+	bool opaque = false;
 };
 
 struct PluginInfo
@@ -218,6 +221,9 @@ struct SequenceData
 	// set by the OFX glue: what the host couldn't give this render (issue #292: no temporal clip
 	// access), shown on the node with the render's own warnings (see pluginProcess); empty if none
 	std::string hostWarning;
+	// set by the OFX glue: the output is opaque (see getClipPreferences in gmic_ofx.cpp), so that
+	// a result with an alpha channel loses it, with a warning (see pluginProcess)
+	bool outputOpaque = false;
 	// set during the plug-in's own runs (see ScratchFolders in gmic_plugin.cpp, issues #291 and
 	// #314): the temporary folder that every folder() parameter gets instead of its value, and
 	// where every fileout() writes; empty in renders

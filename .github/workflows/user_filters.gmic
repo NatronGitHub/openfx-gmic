@@ -32,6 +32,29 @@ fx_userfile_nonfinite :
 fx_userfile_depth :
   rm 32,32,3,3,"c==0?255:0"
 
+# fills its output with 50 times the number of channels that it gets of Source: 4 (RGBA), or 3
+# (RGB) when the host says that Source is opaque, as G'MIC-Qt gets a layer without alpha
+#@gui User File Input Channels : fx_userfile_input_channels, fx_userfile_input_channels
+fx_userfile_input_channels :
+  n={s#0} channels 0,2 f {$n*50}
+
+# gives its input back, with the channels it got: an input that the host says is opaque, RGB,
+# gives an opaque output, whatever the alpha of its image
+#@gui User File Keep : fx_userfile_keep, fx_userfile_keep
+fx_userfile_keep :
+  rv
+
+# gives its input an alpha channel (opaque): the output must not be declared opaque
+#@gui User File Add Alpha : fx_userfile_add_alpha, fx_userfile_add_alpha
+fx_userfile_add_alpha :
+  to_rgba
+
+# its RGB input's top-left quarter, a result of another size without alpha: on an opaque Source,
+# the output must not be declared opaque, since the rest of Source's rectangle is transparent
+#@gui User File Opaque Crop : fx_userfile_opaque_crop, fx_userfile_opaque_crop
+fx_userfile_opaque_crop :
+  to_rgb crop 0,0,50%,50%
+
 # fills the image with G'MIC's $_cpus, the thread count that the plug-in sets (#188)
 #@gui User File Cpus : fx_userfile_cpus, fx_userfile_cpus
 fx_userfile_cpus :
