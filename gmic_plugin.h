@@ -79,12 +79,73 @@ gmic_ofx::PluginInfo getPluginInfo(int pluginIndex);
 // first one Source.
 std::unique_ptr<gmic_ofx::GlobalData> pluginSetup(int pluginIndex, const gmic_ofx::PluginInfo& pluginInfo);
 
-// The G'MIC state of an instance: the options of its G'MIC runs, and its entry in the results
-// kept for Output Layer "Frame" (released on destruction).
+// G'MIC's global variable _persistent of a node, kept between its G'MIC runs, as G'MIC-Qt keeps it
+// for the filter it shows (PersistentMemory.cpp in GreycLab/gmic-qt): a run starts with the value
+// that the last successful run left (its raw bytes, as GmicRunState::persistent; null or empty:
+// undefined). G'MIC-Qt's memory belongs to one image, the one it was opened on; here the inputs
+// change (another frame, an upstream edit, a render scale): the value is kept with a key of the
+// inputs of the run that left it, and with the parameter values that the run's status set, which
+// G'MIC-Qt's parameters then have (PersistentRun in gmic_plugin.cpp): a run on other inputs, or
+// whose parameters don't have them, starts empty. In memory only, never saved. Behind a mutex (C++
+// Core Guidelines CP.20): the renders of the node's render clones, on several threads, and the runs
+// for the status read and replace it. A run reads it once, when it starts (shared, not copied: a
+// value is never modified, only replaced), and replaces it when it ends: of two runs at the same
+// time, the one that ends last wins. A run that started before clear() can't replace it (the
+// generation changed).
+class GmicPersistent
+{
+public:
+	struct Value
+	{
+		std::shared_ptr<const std::string> bytes; // null: none
+		std::string inputs; // the key of the inputs of the run that left it
+		// the G'MIC arguments that the statuses of the runs that left it set: (index in
+		// GlobalData::param, argument)
+		std::vector<std::pair<int, std::string>> statusArguments;
+		unsigned long long generation = 0; // the clears before it
+	};
+	Value get() const
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		return _value;
+	}
+	// replaces the value with "value" (its generation is ignored), left by a run that started with
+	// "start" (get()): nothing if clear() was called since
+	void set(const Value& start, Value value)
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		if (start.generation != _value.generation) return;
+		value.generation = _value.generation;
+		_value.bytes.swap(value.bytes); // (the old value is freed after unlocking)
+		_value.inputs.swap(value.inputs);
+		_value.statusArguments.swap(value.statusArguments);
+	}
+	void clear()
+	{
+		Value old; // (freed after unlocking)
+		std::lock_guard<std::mutex> lock(_mutex);
+		old = std::move(_value);
+		_value = Value();
+		_value.generation = old.generation + 1;
+	}
+
+private:
+	mutable std::mutex _mutex;
+	Value _value;
+};
+
+// The G'MIC state of an instance: the options of its G'MIC runs, its node's _persistent, and its
+// entry in the results kept for Output Layer "Frame" (released on destruction).
 class GmicInstanceData
 {
 public:
+	// the state of runs that have no node, with no _persistent: the probes of the result's size,
+	// and the options of the runs for the status (which get the node's _persistent from the effect)
 	GmicInstanceData();
+	// the state of an instance of the node "node", the handle of its output clip: the instances
+	// with the same handle (Natron's render clones and their instance) have the same _persistent
+	// (see pluginNodePersistent)
+	explicit GmicInstanceData(const void* node);
 	~GmicInstanceData();
 	// options points into errorMessage: neither copied nor moved
 	GmicInstanceData(const GmicInstanceData&) = delete;
@@ -92,10 +153,16 @@ public:
 
 	// the options of the G'MIC runs (gmic_plugin_call)
 	gmic_interface_options& options() { return _options; }
+	// the node's _persistent, null for an instance data without node
+	GmicPersistent* persistent() const { return _persistent.get(); }
+	// the node (see the constructor), null for an instance data without node
+	const void* node() const { return _node; }
 
 private:
 	gmic_interface_options _options;
 	std::array<char, 256> _errorMessage; // _options.error_message_buffer
+	std::shared_ptr<GmicPersistent> _persistent;
+	const void* _node = nullptr;
 };
 
 // An error on the node: a persistent message (cleared by the next successful render, with
@@ -150,7 +217,8 @@ bool pluginSupportsRenderScale(const gmic_ofx::GlobalData& globalData);
 // Run G'MIC on sequenceData's input images (float planar RGBA, values up to 255), into its
 // outWorld buffer, with the parameter values of sequenceData. Polls effect.abort() while G'MIC
 // runs, and reports G'MIC's errors on effect. False if the output is not valid (G'MIC failed,
-// or the render was aborted).
+// or the render was aborted). The G'MIC runs start with the _persistent of the instance's node
+// (instanceData.persistent()), which each successful run replaces with what it leaves.
 bool pluginProcess(gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData, GmicInstanceData& instanceData,
 	OFX::ImageEffect& effect);
 
@@ -179,7 +247,7 @@ struct GmicStatusRun
 };
 
 // G'MIC-Qt's run of the filter's preview command after a change of its parameters, for the status
-// that the run leaves (MainWindow.cpp in c-koi/gmic-qt: onPreviewImageAvailable(),
+// that the run leaves (MainWindow.cpp in GreycLab/gmic-qt: onPreviewImageAvailable(),
 // onGUIDynamismRunDone()): runs the preview command with sequenceData's values, as the run made
 // before the main command of a preview-first filter (see pluginProcess), on its input images
 // scaled down to G'MIC-Qt's preview size (at most 512 pixels), with G'MIC-Qt's _preview_timeout,
@@ -191,7 +259,10 @@ struct GmicStatusRun
 // same instance may run at the same time. Nothing changes if the filter has no preview ("_none_"),
 // if there is no Source image, if the run is cancelled, if the status is empty or has another
 // number of values than the parameters (logged), or if G'MIC fails.
-GmicStatusRun pluginRunStatus(gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData, OFX::ImageEffect& effect);
+// The run starts with persistent's value, and replaces it with the one it leaves if it succeeds,
+// as a preview run in G'MIC-Qt (null: neither).
+GmicStatusRun pluginRunStatus(gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData, GmicPersistent* persistent,
+	OFX::ImageEffect& effect);
 
 // The faves of the plug-in's filter in G'MIC-Qt's faves file now (gmic_qt_faves.json in G'MIC's
 // folder, read again; see GlobalData::faves), for a host that can change the options of a choice
@@ -209,8 +280,11 @@ std::vector<gmic_ofx::Fave> pluginReadFaves(const gmic_ofx::GlobalData& globalDa
 // fave doesn't have one value per G'MIC argument (pluginSetup leaves such faves out).
 GmicStatusRun pluginApplyFave(const gmic_ofx::Fave& fave, const gmic_ofx::GlobalData& globalData, gmic_ofx::SequenceData& sequenceData);
 
-// kOfxActionPurgeCaches: drop the results kept for Output Layer "Frame", of every instance
-void pluginPurgeCaches();
+// kOfxActionPurgeCaches: drop the results kept for Output Layer "Frame", of every instance, and
+// the _persistent of the instance's node (instanceData), which a filter rebuilds: the host asks
+// for the memory, or, on Natron, resets the node's parameters (Restore Default Values), where
+// G'MIC-Qt's Reset empties it too (MainWindow::onReset())
+void pluginPurgeCaches(GmicInstanceData& instanceData);
 
 // the Output Layer parameter of an instance changed (any reason), to the option outputLayer
 void pluginOutputLayerChanged(GmicInstanceData& instanceData, int outputLayer);

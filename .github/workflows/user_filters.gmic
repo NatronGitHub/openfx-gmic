@@ -70,6 +70,43 @@ fx_userfile_persistent_store_preview :
   (0.25,0.5,0.75) +store. _persistent rm.
   fill_color 255,0,255
 
+# counts its renders in _persistent, which the plug-in keeps per node between its runs on the same
+# inputs, as G'MIC-Qt keeps it for its filter: red is the count, Step at the node's first render and
+# after _persistent was emptied (a change of Inputs, a fave picked, other inputs), then Step more at
+# each render. With Fail, the render fails after it counts. Its preview command, which the plug-in
+# runs first (the main command reads _persistent), leaves _persistent as it is, but for a press of
+# Add Ten, which adds 10. Input mode "*", for Inputs.
+#@gui User File Persistent Count : fx_userfile_persistent_count, fx_userfile_persistent_count_preview : *
+#@gui : Step = int(1,1,10)
+#@gui : Fail = bool(0)
+#@gui : Add Ten = button()
+fx_userfile_persistent_count :
+  n=$1 if narg($_persistent) n={$_persistent+$1} fi
+  _persistent=$n
+  if $2 error "Fail is on" fi
+  k[0] fill_color $n,0,0,255
+
+fx_userfile_persistent_count_preview :
+  if $3 n=10 if narg($_persistent) n={$_persistent+10} fi _persistent=$n fi
+  k[0]
+
+# its preview command sets _persistent, and Ready with its status, as filters whose state goes with
+# parameter values that their status sets (Array [Random] [Jumble by Px]): it fails if _persistent
+# is set and Ready is not. The plug-in can't set Ready from a render's status (G'MIC-Qt sets it
+# after each run): a render must then start with no _persistent, not with the one that the previous
+# render left. The main command (green) needs _persistent, so that the preview runs first.
+#@gui User File Persistent Status : fx_userfile_persistent_status, fx_userfile_persistent_status_preview
+#@gui : Ready = int(0,0,1)
+fx_userfile_persistent_status :
+  if !narg($_persistent) error "No state from the preview command" fi
+  fill_color 0,255,0,255
+
+fx_userfile_persistent_status_preview :
+  if {narg($_persistent)&&!$1} error "_persistent is set, Ready is not" fi
+  _persistent=1
+  u "{1}"
+  fill_color 255,0,255,255
+
 # fills the image with what the plug-in gives G'MIC on every run, as G'MIC-Qt does (#206): R is 255
 # if $_host is ofx, G is 10*$_input_layers+$_output_mode (10: Source only, and _output_mode is 0
 # in every Output Layer mode), B is 255 if the input's layer name (pos(0,0),name(Source)) is Source

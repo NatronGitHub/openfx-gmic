@@ -38,6 +38,16 @@ below it (#336; 4 layer inputs before). With --ofxh (openfx's HostSupport Python
 bindings), User File Layer Status, whose status counts the images it gets, must run its status
 after a user connects or disconnects a layer input that it gets, as after a change of Source
 (#304): hostDemo can't change a clip, clip_changes_host.py does.
+User File Persistent Count counts its renders in _persistent, which the plug-in keeps per node, as
+G'MIC-Qt keeps it for its filter: rendered at frames 0, 1 and 2 in one hostDemo run, its outputs
+must count 1, 2, 3... (one per render, each view of a frame too), but start again at each render
+of an input that changes with the time (G'MIC-Qt's is for one image). User File Persistent Status's
+preview fails if it gets the _persistent of an earlier run without the value that the run's status
+gave its parameter, which a render can't set: its renders at frames 0 to 2 must succeed (green).
+With --ofxh, two instances in one process (clip_changes_host.py) must count their own renders; a
+failed render must leave the count, the press of a button must add to it (but not on a Source larger
+than the press's preview image, a smaller copy), and a change of Inputs or a fave picked must start
+it again, as G'MIC-Qt empties _persistent when its input mode changes or a fave is selected.
 User File Layer Place shows where Layer -1, smaller than Source and elsewhere, is relative to
 Source: the same with Resize Mode Dynamic, Downsample 1/2 and Downsample 1/4, which divide each
 input's size and position by N (#310). User File Layer Fill's Layer -1 output, that layer at its
@@ -630,10 +640,11 @@ FAVE_PARAM = 'Fave'
 FAVE_NONE = '-'  # its first option
 
 
-def fave(name, original, command, values, visibilities=()):
+def fave(name, original, command, values, visibilities=(), preview=None):
     """A fave of the faves file, as G'MIC-Qt writes it (FavesModelWriter::faveToJsonObject)."""
-    return {'Name': name, 'originalName': original, 'command': command,
-            'preview': command + '_preview' if command == 'fx_userfile_faves' else command,
+    if preview is None:
+        preview = command + '_preview' if command == 'fx_userfile_faves' else command
+    return {'Name': name, 'originalName': original, 'command': command, 'preview': preview,
             'defaultParameters': list(values), 'defaultVisibilities': list(visibilities)}
 
 
@@ -705,6 +716,48 @@ FAVE_CASES = (
 FAVE_LOGS = ('the fave "Broken" of G\'MIC User File Faves has 2 values, for 7 parameters: ignored',
              'the fave "Ambiguous" has the commands of 2 filters, none named "User File Faves Old": '
              'ignored')
+# the filter that counts its renders in _persistent (check_persistent): with hostDemo, the frames
+# of one run, with Inputs at Active, on the test's input (the same at every frame: the count goes
+# on) and on hostDemo's default input, a grey level of the time (other inputs at each render: it
+# starts again); with
+# clip_changes_host.py, (step, [its count (None: the render failed), or Step after a change; the
+# runs for the status that it made]) on two instances (0 and 1), from Inputs at All (the default of
+# "*")
+PERSISTENT_PLUGIN = 'eu.gmic.UserFilePersistentCount'
+# its preview fails if the render starts with the _persistent of the previous render, but not the
+# value that its status set (check_persistent): rendered at these frames, every output is green
+PERSISTENT_STATUS_PLUGIN = 'eu.gmic.UserFilePersistentStatus'
+PERSISTENT_FRAMES = '0,1,2'
+PERSISTENT_FAVE = fave('Twice', 'User File Persistent Count', 'fx_userfile_persistent_count', ['2', '0', '0'],
+                       preview='fx_userfile_persistent_count_preview')
+PERSISTENT_STEPS = [
+    (['render', 0], [1, 0]),
+    (['render', 0], [2, 0]),
+    (['render', 1], [1, 0]),  # (another node: its own count)
+    (['render', 0], [3, 0]),
+    (['set', 'Fail', True], [1, 0]),
+    (['render', 0], [None, 0]),  # (a failed render leaves _persistent as it was)
+    (['set', 'Fail', False], [1, 0]),
+    (['render', 0], [4, 0]),
+    (['press', 'Add Ten'], [1, 1]),  # (the press's run reads and sets it)
+    (['render', 0], [15, 0]),
+    (['set', 'Inputs', 0], [1, 0]),  # Active: the count starts again
+    (['render', 0], [1, 0]),
+    (['render', 1], [2, 0]),
+    (['set', 'Fave', 1], [2, 0]),  # Twice (Step 2): the count starts again
+    (['render', 0], [2, 0]),
+    (['render', 0], [4, 0]),
+    (['render', 1], [3, 0]),
+]
+# (the same) on a Source larger than G'MIC-Qt's preview image: a press runs on a smaller copy,
+# and what it leaves is not a full-size render's
+PERSISTENT_LARGE_SIZE = '640x480'
+PERSISTENT_LARGE_STEPS = [
+    (['render', 0], [1, 0]),
+    (['press', 'Add Ten'], [1, 1]),
+    (['render', 0], [1, 0]),  # (the press's value was for the smaller copy)
+    (['render', 0], [2, 0]),
+]
 # (check_gmic_path) the files in $GMIC_PATH (#206): a filter file and a user source, whose
 # command the user source in the home folder (read after it) replaces, so that User Gmic Path
 # Source is green, not red; the home folder's .config/gmic, which holds the user file, is not read
@@ -1887,6 +1940,112 @@ def check_clip_changes(plugins, work, ofxh_dir):
     return problems
 
 
+def check_persistent(host, plugins, work, ofxh_dir):
+    """Renders PERSISTENT_PLUGIN, whose output counts its renders in _persistent, kept per node.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+        ofxh_dir: the directory of the ofxh module, for the renders of two instances; None to skip
+            them.
+
+    Returns:
+        A list of problems, empty if hostDemo's renders of PERSISTENT_FRAMES counted 1, 2, 3... on
+        the test's input, and started again at each render on hostDemo's default input, those of
+        PERSISTENT_STATUS_PLUGIN are green, and each of PERSISTENT_STEPS gave its count, or Step,
+        and runs.
+    """
+    problems = []
+    renders = 0
+    # (Inputs at Active: Source alone, not hostDemo's default layer inputs, which change with the time)
+    for name, host_args, clips, restarts in (('the test\'s input', ['-s', 'Inputs=0'], ['Source'], False),
+                                             ("hostDemo's default input", ['-i', 'Source=default', '-s', 'Inputs=0'], [],
+                                              True)):
+        result = render_plugins.render(host, host_args, plugins, work, TIMEOUT, (PERSISTENT_PLUGIN, CONTEXT, clips),
+                                       frame=PERSISTENT_FRAMES)
+        if result.problem:
+            problems.append('%s, %s: %s %s' % (PERSISTENT_PLUGIN, name, result.problem, ' '.join(result.errors)))
+            continue
+        counts = []
+        for r in result.report.get('renders') or []:
+            output = r.get('output') or {}
+            lows, highs = output.get('min') or [0], output.get('max') or [0]
+            counts.append(round(lows[0] * 255) if lows[0] == highs[0] else None)
+        # (each view of a frame is a render; hostDemo's default input differs at each render: the
+        # time, and the view that it draws)
+        expected = [1] * len(counts) if restarts else list(range(1, len(counts) + 1))
+        renders += len(counts)
+        if len(counts) < 3 or counts != expected:
+            problems.append('%s, %s: the renders of frames %s count %r, expected %r'
+                            % (PERSISTENT_PLUGIN, name, PERSISTENT_FRAMES, counts, expected))
+    result = render_plugins.render(host, [], plugins, work, TIMEOUT, (PERSISTENT_STATUS_PLUGIN, CONTEXT, ['Source']),
+                                   frame=PERSISTENT_FRAMES)
+    if result.problem:
+        problems.append('%s: %s %s' % (PERSISTENT_STATUS_PLUGIN, result.problem, ' '.join(result.errors)))
+    else:
+        for r in result.report.get('renders') or []:
+            problems += ['%s, at time %s: %s' % (PERSISTENT_STATUS_PLUGIN, r.get('time'), p)
+                         for p in check_render_color(r, (0.0, 1.0, 0.0, 1.0))]
+            renders += 1
+    if not ofxh_dir:
+        print('_persistent per node: %d renders checked (two nodes: not checked, no --ofxh)' % renders)
+        return problems
+    path = os.path.join(work, 'home', '.config', 'gmic', FAVES_FILE)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump([PERSISTENT_FAVE], f, indent=4)
+    try:
+        problems += host_steps(plugins, work, ofxh_dir, PERSISTENT_PLUGIN, 'Step', 'two nodes', PERSISTENT_STEPS)
+        problems += host_steps(plugins, work, ofxh_dir, PERSISTENT_PLUGIN, 'Step', 'a large input',
+                               PERSISTENT_LARGE_STEPS, PERSISTENT_LARGE_SIZE)
+    finally:
+        os.remove(path)
+    if not problems:
+        print('_persistent per node: %d renders and %d steps checked'
+              % (renders, len(PERSISTENT_STEPS) + len(PERSISTENT_LARGE_STEPS)))
+    return problems
+
+
+def host_steps(plugins, work, ofxh_dir, pid, param, name, cases, size=None):
+    """Makes the steps of cases on a plug-in with clip_changes_host.py, and checks their results.
+
+    Args:
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file (and the faves file, if any) installed.
+        ofxh_dir: the directory of the ofxh module.
+        pid: the plug-in id.
+        param: the parameter whose value the host reports after a change.
+        name: what the cases check, for the problems.
+        cases: (step, [param's value or a render's red, runs]) pairs, as PERSISTENT_STEPS.
+        size: the inputs' size, 'WxH' (None: the host's default).
+
+    Returns:
+        A list of problems, empty if each step gave its result.
+    """
+    env = render_plugins.render_env(plugins, work)
+    env['PYTHONPATH'] = os.pathsep.join(p for p in (ofxh_dir, env.get('PYTHONPATH')) if p)
+    env['OMP_NUM_THREADS'] = os.environ.get('OMP_NUM_THREADS', '2')
+    cmd = [sys.executable, os.path.join(HERE, 'clip_changes_host.py'), plugins, pid, param,
+           json.dumps([step for step, _ in cases])] + ([size] if size else [])
+    try:
+        p = subprocess.run(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return ['%s: %s: timeout after %ds' % (pid, name, TIMEOUT)]
+    if p.returncode != 0:
+        return ['%s: %s: exit status %d: %s'
+                % (pid, name, p.returncode, p.stderr.decode('utf-8', 'replace')[-2000:])]
+    lines = p.stdout.decode('utf-8').splitlines()
+    if not lines:
+        return ['%s: %s: no output' % (pid, name)]
+    results = json.loads(lines[-1])
+    problems = ['%s, %s, after %s: [%s or red, runs] %r, expected %r' % (pid, name, step, param, got, expected)
+                for (step, expected), got in zip(cases, results) if got != expected]
+    if len(results) != len(cases):
+        problems.append('%s: %s: %d results for %d steps' % (pid, name, len(results), len(cases)))
+    return problems
+
+
 def output_pixels(report, directory):
     """The pixels of the first output of a render.
 
@@ -2704,7 +2863,8 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
         runs: the number of renders of each plug-in with each file.
         work: the work directory.
         name: the name of the filter file (see install_user_file()).
-        ofxh_dir: the directory of the ofxh module, for check_clip_changes(); None to skip it.
+        ofxh_dir: the directory of the ofxh module, for check_clip_changes() and the two nodes of
+            check_persistent(); None to skip them.
 
     Returns:
         True if the test passed.
@@ -2728,6 +2888,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
         problems += check_clip_changes(plugins, work, ofxh_dir)
     else:
         print('status after clip changes (#304): not checked (no --ofxh)')
+    problems += check_persistent(host, plugins, work, ofxh_dir)
     problems += check_downsample(host, plugins, work)
     problems += check_sequence(host, plugins, work)
     problems += check_scratch_folders(host, plugins, work)
@@ -2790,7 +2951,8 @@ def main():
                              'built-in filters, not as gmic_ofx.gmic')
     parser.add_argument('--ofxh',
                         help='the directory of the ofxh module (openfx built with '
-                             '-DOFX_PYTHON_BINDINGS=ON), for the status after clip changes (#304)')
+                             '-DOFX_PYTHON_BINDINGS=ON), for the status after clip changes (#304) '
+                             'and the _persistent of two nodes')
     args = parser.parse_args()
     if args.update_file and args.user_source:
         parser.error('--update-file and --user-source are exclusive')

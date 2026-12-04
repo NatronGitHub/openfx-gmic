@@ -628,7 +628,7 @@ private:
 	void changedParam(const OFX::InstanceChangedArgs& args, const std::string& paramName) override;
 	void changedClip(const OFX::InstanceChangedArgs& args, const std::string& clipName) override;
 	void endChanged(OFX::InstanceChangeReason reason) override;
-	void purgeCaches() override { pluginPurgeCaches(); }
+	void purgeCaches() override { pluginPurgeCaches(_gmic); }
 	// throws kOfxStatFailed for a render scale that the action must refuse
 	void refuseRenderScale(const OfxPointD& renderScale) const;
 
@@ -717,6 +717,7 @@ private:
 	// per _gd.param: the display status that the last status gave, if any (see
 	// applyStatusVisibility); else the declared one (describedDisplayStatus)
 	std::vector<std::optional<DisplayStatus>> _statusDisplay;
+	// (after _output: the node's _persistent is found by its handle, see GmicInstanceData)
 	GmicInstanceData _gmic;
 };
 
@@ -734,6 +735,7 @@ GMICEffect::GMICEffect(OfxImageEffectHandle handle, const GlobalData& globalData
 	, _faves(globalData.faves)
 	, _pointFromSource((size_t)globalData.nofParams)
 	, _statusDisplay((size_t)globalData.nofParams)
+	, _gmic(_output->getHandle())
 {
 	for (int i = 0; i < _gd.nofParams; i++) {
 		const Parameter& param = _gd.param[i];
@@ -1379,10 +1381,12 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 		}
 	}
 
-	// Inputs changed in any way (issue #289): the layer inputs shown or hidden; by the user, a run
-	// for the status (see endChanged), as G'MIC-Qt's preview after a change of the input mode
+	// Inputs changed in any way (issue #289): the layer inputs shown or hidden, and _persistent
+	// emptied, as G'MIC-Qt's MainWindow::onInputModeChanged() does; by the user, a run for the
+	// status (see endChanged), as G'MIC-Qt's preview after a change of the input mode
 	if (paramName == kInputsParam) {
 		inputsUpdateVisibility();
+		_gmic.persistent()->clear();
 		if (args.reason == OFX::eChangeUserEdit && _gd.statusOnEdit) {
 			_statusPending = true;
 			_statusTime = args.time;
@@ -1831,7 +1835,7 @@ void GMICEffect::runStatus(double time, std::optional<int> button)
 	fetchParamValues(sd, inputs.firstRect, inputs.firstPAR, runT, renderScale);
 	const SequenceData atPress = sd; // the values when the run started
 	if (press) sd.floatValue[*button][0] = 1.f;
-	const GmicStatusRun run = pluginRunStatus(sd, _gd, *this);
+	const GmicStatusRun run = pluginRunStatus(sd, _gd, _gmic.persistent(), *this);
 	if (run.cancelled) {
 		_pressesPending.clear(); // (the user's Cancel also drops the presses made during the run)
 		return;
@@ -1966,6 +1970,9 @@ void GMICEffect::applyFave(double time)
 		hostTry([&] { setParamValue(i, sd, frame, renderScale, time, exactValue); });
 	}
 	applyStatusVisibility(run.visibility);
+	// _persistent emptied, as when G'MIC-Qt selects a fave (FiltersPresenter::setCurrentFilter()),
+	// after the fave's values: a render that started before them can't keep its state
+	_gmic.persistent()->clear();
 	if (_gd.statusOnEdit) {
 		_statusPending = true;
 		_statusTime = time;

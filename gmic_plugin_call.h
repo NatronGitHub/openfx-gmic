@@ -8,13 +8,14 @@
 
 #include "gmic_libc.h"
 #include "gmic_visibility.h"
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 // What a run of the preview command leaves for the main command of the same filter, as G'MIC-Qt
 // keeps it between its preview and its Apply (FilterThread.cpp, PersistentMemory.cpp in
-// c-koi/gmic-qt).
+// GreycLab/gmic-qt).
 struct GmicRunState
 {
 	// G'MIC's global variable _persistent after the run (its raw bytes: a string, or a G'MIC-encoded
@@ -51,12 +52,10 @@ struct GmicCall
 	gmic_interface_image* images = nullptr; // maxImages entries: the inputs, then the results
 	unsigned int maxImages = 0;
 	gmic_interface_options* options = nullptr;
-	// In-out (C++ Core Guidelines F.17), although GmicCall is passed as const: the call modifies
-	// the string that this points to, not the struct. If not null and not empty: G'MIC's
-	// _persistent before the run (GmicRunState::persistent of an earlier run). gmic_plugin_call()
-	// then empties the string (frees its memory) once G'MIC has its copy, also if the run fails
-	// later; it fails with an error if the string has more than UINT_MAX bytes (G'MIC's limit).
-	std::string* persistentIn = nullptr;
+	// If not null and not empty: G'MIC's _persistent before the run (what an earlier run left,
+	// GmicRunState::persistent). gmic_plugin_call() fails with an error if it has more than
+	// UINT_MAX bytes (G'MIC's limit).
+	std::shared_ptr<const std::string> persistentIn;
 	// if not null: set after a successful run (only then), with what the run left
 	GmicRunState* stateOut = nullptr;
 	// if not null: set after a successful run (only then), to the run's status ('u' command), with
@@ -65,7 +64,7 @@ struct GmicCall
 	GmicResults results = GmicResults::kKeep;
 };
 
-// Runs call.cmd in a new G'MIC interpreter. Empties *call.persistentIn (see GmicCall). Returns:
+// Runs call.cmd in a new G'MIC interpreter. Returns:
 // - 0 on success: with GmicResults::kKeep, *nofImages and images[0..*nofImages-1] hold the result
 //   (free each data pointer that is not an input's with gmic_delete_external()). G'MIC also
 //   returns normally when it was aborted through options->p_is_abort, or after the 'quit' command

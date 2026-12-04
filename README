@@ -532,12 +532,18 @@ Shuffler, Tupper's Self-Referential Formula, Shear). The plug-in renders these t
 runs the filter's preview command first, on the same input, then its main command with the
 preview's _persistent and status, so they take up to twice as long. A filter is rendered so if its
 main command, or a command that it calls, uses _persistent, or if it has a hidden value()
-parameter that the preview's status fills. _persistent starts empty on every render (G'MIC-Qt
-keeps it from one run of a filter to the next), so that a render doesn't depend on the previous
-ones. With Preview/Draft Mode on, only the preview command runs, as before. When it loads the
-filters, the plug-in prints one line for each of these ("openfx-gmic: previewFirst <id>", see
-"Messages"). If the preview command fails, the main command runs without its state, and a
-warning on the node says so.
+parameter that the preview's status fills. Each node keeps its own _persistent from one run to
+the next, as G'MIC-Qt keeps it for its filter: a filter that caches its work there (a reference
+image, a table) computes it once. Every G'MIC run of the node (a render, a press, the run after an
+edit) starts with what its last successful run left, if that run had the same inputs (G'MIC-Qt's
+is for the one image it works on): another frame of a changing input, an upstream edit, or a render
+at another scale starts empty. It is in memory only, never saved in the project: a node starts
+with it empty when it is created or loaded, and again when its Inputs changes, when a fave is
+picked, and when the host purges its caches (Natron: Restore Default Values, the cache-clearing
+commands, a file parameter's Reload). With Preview/Draft Mode on, only the preview command runs,
+as before. When it loads the filters, the plug-in prints one line for each of these
+("openfx-gmic: previewFirst <id>", see "Messages"). If the preview command fails, the main
+command runs without its state, and a warning on the node says so.
 
 G'MIC's button() parameters (e.g. Mandelbrot - Julia Sets' Zoom In, Randomize Seed) are push
 buttons. In G'MIC-Qt, a click makes a preview with the button pressed, then sets the parameter

@@ -3,20 +3,26 @@
 
 hostDemo connects the clips before the instance is created and never tells the plug-in about a
 change of a clip, so user_filters_test.py (check_clip_changes) runs this host instead, on openfx's
-HostSupport Python bindings (the ofxh module, built with -DOFX_PYTHON_BINDINGS=ON). It runs in its
-own process, with the environment of a render (HOME, where the plug-in reads the user filter file
-when it loads).
+HostSupport Python bindings (the ofxh module, built with -DOFX_PYTHON_BINDINGS=ON). It also renders
+two instances of the plug-in in one process, which hostDemo can't (check_persistent). It runs in
+its own process, with the environment of a render (HOME, where the plug-in reads the user filter
+file when it loads).
 
-    PYTHONPATH=<ofxh dir> clip_changes_host.py <plug-in dir> <plug-in id> <param> '<steps>'
+    PYTHONPATH=<ofxh dir> clip_changes_host.py <plug-in dir> <plug-in id> <param> '<steps>' [WxH]
 
 steps is a JSON list of changes, each in its own begin/end instance changed bracket, as Natron makes
 them: ["connect", clip, why] and ["disconnect", clip, why] (why: "user", or "plugin" as a host that
-loads a project, kOfxChangePluginEdited), or ["set", param, value] (a user edit). Source starts
-connected, the other inputs disconnected. Every input is a solid image. The output, on stdout, is a
-JSON list with, for each step, [the value of param after it, the number of runs for the status it
+loads a project, kOfxChangePluginEdited), ["set", param, value] (a user edit) or ["press", param]
+(a user's press of a push button); or renders, ["render", instance]: a render of frame 0 by the
+instance 0 (the one that the changes are made on) or 1 (another instance of the plug-in, a second
+node, created at its first render). Source starts connected, the other inputs disconnected. Every
+input is a solid image, of WxH pixels (default 64x48). The output, on stdout, is a JSON list
+with, for each step, [the value of param after a change, or the red of a render's output's first
+pixel times 255, rounded (null if the render failed); the number of runs for the status that it
 made].
 """
 
+import contextlib
 import json
 import sys
 
@@ -85,6 +91,30 @@ def check(what, stat):
         raise RuntimeError('%s failed: %r' % (what, stat))
 
 
+def render(inst):
+    """Renders frame 0 of an instance, over the project.
+
+    Args:
+        inst: the instance.
+
+    Returns:
+        The red of the output's first pixel, times 255 (G'MIC's value), rounded; None if the render
+        failed.
+
+    Raises:
+        RuntimeError: an action other than the render failed.
+    """
+    stat, _ = inst.get_region_of_definition_action(0.)
+    check('getRegionOfDefinition', stat)
+    window = inst.project_pixel_rect()
+    check('beginSequenceRender', inst.begin_sequence_render_action(0., 0.))
+    stat, outputs = inst.render_action(0., window)
+    check('endSequenceRender', inst.end_sequence_render_action(0., 0.))
+    if stat not in OK:
+        return None
+    return round(float(outputs['Colour'].pixels[0, 0, 0]) * 255)
+
+
 def run(plugin_dir, plugin_id, param, steps):
     """Creates an instance of the plug-in and makes the changes.
 
@@ -95,7 +125,8 @@ def run(plugin_dir, plugin_id, param, steps):
         steps: the changes (see the module docstring).
 
     Returns:
-        For each change, [the value of param after it, the number of runs for the status it made].
+        For each step, [the value of param after a change, or the red of a render (see render());
+        the number of runs for the status it made].
 
     Raises:
         LookupError: the plug-in is not in plugin_dir.
@@ -107,23 +138,31 @@ def run(plugin_dir, plugin_id, param, steps):
         if plugin is None:
             raise LookupError('no plug-in %s in %s' % (plugin_id, plugin_dir))
         obj = Instance()
-        with ofxh.create_instance(plugin, 'filter', obj) as inst:
+        with contextlib.ExitStack() as instances, ofxh.create_instance(plugin, 'filter', obj) as inst:
             check('createInstance', inst.create_instance_action())
             check('getClipPreferences', inst.get_clip_preferences_action())
+            other = None  # instance 1, at its first render
             results = []
             for step in steps:
                 obj.status_runs = 0
-                if step[0] == 'set':
-                    _, name, value = step
-                    check('set_param', inst.set_param(name, value))
-                    why = 'user'
+                if step[0] == 'render':
+                    if step[1] == 1 and other is None:
+                        other = instances.enter_context(ofxh.create_instance(plugin, 'filter', Instance()))
+                        check('createInstance', other.create_instance_action())
+                        check('getClipPreferences', other.get_clip_preferences_action())
+                    results.append([render(other if step[1] == 1 else inst), obj.status_runs])
+                    continue
+                if step[0] in ('set', 'press'):
+                    name, why = step[1], 'user'
+                    if step[0] == 'set':
+                        check('set_param', inst.set_param(name, step[2]))
                 else:
                     action, name, why = step
                     inst.clip(name).is_connected = action == 'connect'
                     # (a host gets the clip preferences of the new inputs before it tells the plug-in)
                     check('getClipPreferences', inst.get_clip_preferences_action())
                 check('beginInstanceChanged', inst.begin_instance_changed_action(why))
-                if step[0] == 'set':
+                if step[0] in ('set', 'press'):
                     check('instanceChanged', inst.param_changed_action(name, why, 0.))
                 else:
                     check('instanceChanged', inst.clip_changed_action(name, why, 0.))
@@ -135,9 +174,12 @@ def run(plugin_dir, plugin_id, param, steps):
 
 
 def main(argv):
-    if len(argv) != 5:
+    global WIDTH, HEIGHT  # pylint: disable=global-statement
+    if len(argv) not in (5, 6):
         print(__doc__, file=sys.stderr)
         return 2
+    if len(argv) == 6:
+        WIDTH, HEIGHT = (int(n) for n in argv[5].split('x'))
     print(json.dumps(run(argv[1], argv[2], argv[3], json.loads(argv[4]))))
     return 0
 
