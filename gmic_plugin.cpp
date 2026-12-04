@@ -1614,7 +1614,8 @@ static bool isTextParam(const GlobalData* globalDataP, int i)
 // TextParameter::setValueFromGmicStatus()), but not of a fave's, and a file(), folder() or
 // value() takes it as it is (G'MIC-Qt's setValue()); an int or float is clamped to the
 // parameter's range, as by G'MIC-Qt's spin box; a choice outside its options, or a color that is
-// not 3 or 4 values, is ignored; a bool is on for "1" only; a button is left as it is.
+// not 3 or 4 values or has a channel that is not an integer, is ignored; a bool is on for "1"
+// only; a button is left as it is.
 // Visibilities are not applied. False if the status doesn't apply (an empty status, or another
 // number of values).
 static bool setStatusValues(const std::vector<std::string>& status, const GlobalData* globalDataP, SequenceData* sequenceDataP,
@@ -1668,16 +1669,21 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			break;
 		case ParamType::Color: {
 			const vector<string> c = statusFields(value);
-			if (c.size() == 3 || c.size() == 4) {
-				// QColor(r, g, b[, a]): 0 for a value that is not an integer, then each in 0..255; an
-				// alpha that is not given is opaque (the plug-in's colors are in 0..1)
-				int rgba[4] = { 0, 0, 0, 255 };
-				for (size_t k = 0; k < c.size(); ++k) {
-					rgba[k] = statusNumber(c[k], true, v) ? (int)std::min(std::max(v, 0.), 255.) : 0;
-				}
-				for (int k = 0; k < 4; ++k) {
-					fv[k] = (float)rgba[k] / kGmicValueScale;
-				}
+			if (c.size() != 3 && c.size() != 4) break;
+			// as ColorParameter::setValue(): nothing changes unless each channel it reads is an
+			// integer, then each is clamped to 0..255. The alpha is read for a color with alpha
+			// only: elsewhere a fourth value is ignored, and a color without one is opaque (the
+			// plug-in's colors are in 0..1)
+			const size_t channels = (c.size() == 4 && par.flags == kParamFlagsColorRGBA) ? 4 : 3;
+			int rgba[4] = { 0, 0, 0, 255 };
+			bool valid = true;
+			for (size_t k = 0; k < channels && valid; ++k) {
+				valid = statusNumber(c[k], true, v);
+				rgba[k] = (int)std::min(std::max(v, 0.), 255.);
+			}
+			if (!valid) break;
+			for (int k = 0; k < 4; ++k) {
+				fv[k] = (float)rgba[k] / kGmicValueScale;
 			}
 		} break;
 		case ParamType::Point: {
