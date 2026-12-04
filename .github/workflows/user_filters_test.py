@@ -182,6 +182,12 @@ as written, which saved projects use. User File Many Parameters has 300 paramete
 plug-in had room for before: hostDemo's description must have them all, and the render gets the
 last ones.
 
+User File Randomize has "~" parameters of each type: it must have a Randomize push button, which
+User File Button, without any, must not have. A press of it (hostDemo's -s RandomizeParameters)
+must give each of them a value in its range, as G'MIC-Qt's randomize button (a color's alpha in
+164..255, a point within Source, a text of 5 to 30 letters, digits and spaces), keep Kept, which
+has no "~", and, pressed at frame 5, give an animated parameter a key there.
+
 With the user file only (it is in G'MIC's folder), G'MIC-Qt's faves (#185). A faves file
 (gmic_qt_faves.json, FAVES) gives User File Faves, User File Faves Twin (the same commands) and User
 File Own Command (a fave of an older name) their faves, written with a byte-order mark: hostDemo's
@@ -259,6 +265,8 @@ EXPECTED = {
     'eu.gmic.UserFileFaves': (0.1, 0.0, 0.1),
     'eu.gmic.UserFileFavesTwin': (0.1, 0.0, 0.1),
     'eu.gmic.UserFileLabels': (0.5, 0.5, 0.0),
+    # Kept, also after a press of Randomize
+    'eu.gmic.UserFileRandomize': (0.0, 0.5, 0.0),
     # its last three parameters (of 300)
     'eu.gmic.UserFileManyParameters': (64 / 255.0, 128 / 255.0, 192 / 255.0),
 }
@@ -3164,6 +3172,109 @@ def check_labels(host, plugins, work):
     return problems
 
 
+RANDOMIZE_PLUGIN = 'eu.gmic.UserFileRandomize'
+RANDOMIZE_PARAM = 'RandomizeParameters'
+RANDOMIZE_PRESSES = 3
+RANDOMIZE_CHARSET = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ')
+
+
+def randomized_problems(params, par):
+    """Checks the values of RANDOMIZE_PLUGIN's parameters after a press of Randomize.
+
+    Args:
+        params: the report's parameters (name: {'value': ...}).
+        par: Source's pixel aspect ratio.
+
+    Returns:
+        A list of problems, empty if each value is one that G'MIC-Qt's randomize can give.
+    """
+    def value(name):
+        return (params.get(name) or {}).get('value')
+
+    def channels(name, count):
+        v = value(name)
+        return v if isinstance(v, list) and len(v) == count else None
+
+    problems = []
+    if value('Kept') != 0.5:
+        problems.append('Kept is %r, expected 0.5' % value('Kept'))
+    level = value('Level')
+    if not (isinstance(level, (int, float)) and 0 <= level <= 1):
+        problems.append('Level %r is not in 0..1' % level)
+    if value('Steps') not in range(0, 11):
+        problems.append('Steps %r is not an integer in 0..10' % value('Steps'))
+    if value('Mode') not in range(0, 3):
+        problems.append('Mode %r is not an option' % value('Mode'))
+    if not isinstance(value('Flag'), bool):
+        problems.append('Flag %r is not a boolean' % value('Flag'))
+    for name, count in (('Tint', 3), ('Glass', 4)):
+        v = channels(name, count)
+        if v is None or not all(0 <= c <= 1 and abs(c * 255 - round(c * 255)) < 1e-3 for c in v):
+            problems.append('%s %r is not %d channels of 0..255' % (name, value(name), count))
+        elif count == 4 and v[3] < 164 / 255.0 - TOLERANCE:
+            problems.append('Glass %r has an alpha under 164' % v)
+    spot = channels('Spot', 2)
+    if spot is None or not (0 <= spot[0] <= 160 * par + TOLERANCE and 0 <= spot[1] <= 120 + TOLERANCE):
+        problems.append('Spot %r is not within Source' % value('Spot'))
+    label = value('Label')
+    if not isinstance(label, str) or not 5 <= len(label) <= 30 or not set(label) <= RANDOMIZE_CHARSET:
+        problems.append('Label %r is not 5 to 30 letters, digits and spaces' % label)
+    return problems
+
+
+def check_randomize(host, plugins, work):
+    """Checks RANDOMIZE_PLUGIN's Randomize button (see the module docstring).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the button is where it must be and its presses gave values
+        that G'MIC-Qt's randomize can give.
+    """
+    problems = []
+    for pid, expected in ((RANDOMIZE_PLUGIN, True), ('eu.gmic.UserFileButton', False)):
+        problem, params, _ = describe(host, plugins, work, pid)
+        if problem:
+            problems.append('%s: %s' % (pid, problem))
+            continue
+        button = params.get(RANDOMIZE_PARAM)
+        is_button = bool(button) and button.get('type') == PUSH_BUTTON
+        if expected and not (is_button and button.get('label') == 'Randomize'):
+            problems.append('%s: no Randomize push button (%r)' % (pid, button))
+        elif not expected and button:
+            problems.append('%s: a Randomize button, but no "~" parameter' % pid)
+    levels = set()
+    for k in range(RANDOMIZE_PRESSES):
+        found, report, _ = render_report(host, plugins, work, RANDOMIZE_PLUGIN, ['-s', RANDOMIZE_PARAM],
+                                         EXPECTED[RANDOMIZE_PLUGIN])
+        name = '%s, press %d' % (RANDOMIZE_PLUGIN, k + 1)
+        problems += ['%s: %s' % (name, p) for p in found]
+        if report is None:
+            continue
+        params = report.get('params') or {}
+        problems += ['%s: %s' % (name, p) for p in randomized_problems(params, source_par(report))]
+        levels.add((params.get('Level') or {}).get('value'))
+    if levels == {0.25}:
+        problems.append('%s: %d presses kept Level at its default' % (RANDOMIZE_PLUGIN, RANDOMIZE_PRESSES))
+    # pressed at 5, an animated parameter gets a key there, as a user's edit at 5 does
+    found, report, _ = render_report(host, plugins, work, RANDOMIZE_PLUGIN,
+                                     ['-s', 'Level@0=0.25', '-s', 'Level@10=0.5',
+                                      '-s', RANDOMIZE_PARAM + '@5'],
+                                     EXPECTED[RANDOMIZE_PLUGIN])
+    name = '%s, pressed at 5' % RANDOMIZE_PLUGIN
+    problems += ['%s: %s' % (name, p) for p in found]
+    if report is not None:
+        keys = ((report.get('params') or {}).get('Level') or {}).get('keys') or []
+        if [k[0] for k in keys] != [0.0, 5.0, 10.0]:
+            problems.append('%s: the keys of Level are %r, expected keys at 0, 5 and 10' % (name, keys))
+    if not problems:
+        print('randomize: %d presses checked' % (RANDOMIZE_PRESSES + 1))
+    return problems
+
+
 MANY_PARAMS_PLUGIN = 'eu.gmic.UserFileManyParameters'
 MANY_PARAMS = 300
 
@@ -3379,6 +3490,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     problems += check_channels(host, plugins, work)
     problems += check_buttons(host, plugins, work)
     problems += check_labels(host, plugins, work)
+    problems += check_randomize(host, plugins, work)
     problems += check_many_params(host, plugins, work)
     problems += check_status(host, plugins, work)
     problems += check_layers(host, plugins, work)

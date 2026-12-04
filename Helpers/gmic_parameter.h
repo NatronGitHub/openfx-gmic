@@ -201,6 +201,9 @@ struct Parameter
 	// GmicStatusRun::visibility): displayStatus is then G'MIC-Qt's initial state, which the OFX
 	// glue declares and changes on Natron only (other hosts show the parameter)
 	bool followsStatus = false;
+	// a parameter of the filter that the Randomize button (kRandomizeParam) gives a random value,
+	// as G'MIC-Qt's randomize button ("~type", see pluginRandomize)
+	bool random = false;
 };
 
 // the values of one render: the parameters at the render time (one per GlobalData::param), and
