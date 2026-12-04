@@ -27,6 +27,9 @@ value whatever its type, also with a visibility ("{}_0", "{}_1", #231), after ed
 render, which runs its preview command first. User File Status Text's status gives its texts
 escape sequences (\\n, \\t...), which a text() decodes and a file(), folder() or value() keeps,
 as G'MIC-Qt (#254).
+User File Status Color's status gives its colors values that G'MIC-Qt ignores (a channel that is
+not an integer): they must keep theirs; a fourth value is ignored for a color without alpha, and
+a color with alpha that gets 3 values is clamped to 0..255 and opaque.
 User File Layer Stack gets Source and its 15 layer inputs (#187), each a solid color: its output
 shows how many images it got, and whether they came in order; with Layer -9 unconnected, it gets
 the first 9 only. User File Layer Pair, the same filter with G'MIC-Qt's input mode "+" (Active and
@@ -144,7 +147,8 @@ User File Own Command (a fave of an older name) their faves, written with a byte
 hostDemo's description must list them in the Fave parameter, one per name and commands (the last
 one), sorted by name, at the top of the panel, hidden for a filter without faves (User File
 Override); picking one (-s Fave=<name>) must set the parameters (a point within Source, an empty
-text) and the output, and the choice goes back to "-". A fave that doesn't have one value per
+text; a color with a channel that is not an integer keeps its value) and the output, and the
+choice goes back to "-". A fave that doesn't have one value per
 argument, and one whose commands are those of two filters, neither of its name, must be left out,
 with a log line.
 Then GMIC_PATH moves G'MIC's folder (#206): the filters of $GMIC_PATH/gmic_ofx.gmic and of the user
@@ -642,6 +646,9 @@ FAVES = [
     # an empty value empties a text (G'MIC-Qt's setValue)
     fave('Twin Warm', 'User File Faves Twin', 'fx_userfile_faves',
          ['0.5', '5', '1', '0', '1,2,3', '50,50', '']),
+    # a color with a channel that is not an integer is ignored (G'MIC-Qt's ColorParameter::setValue())
+    fave('Bad Tint', 'User File Faves', 'fx_userfile_faves',
+         ['0.3', '2', '1', '0', '255,abc,0', '50,50', 'bad']),
     fave('Broken', 'User File Faves', 'fx_userfile_faves', ['0.5', '5']),
     fave('Ambiguous', 'User File Faves Old', 'fx_userfile_faves', ['0.5'] * 7),
     fave('Renamed', 'User File Own Old Name', 'fx_userfile_own', ['0.5']),
@@ -651,10 +658,14 @@ FAVES = [
 # pick (None: none), the output after it, and the expected parameter values
 FaveCase = collections.namedtuple('FaveCase', 'pid options pick output values')
 FAVE_CASES = (
-    FaveCase(FAVES_PLUGIN, [FAVE_NONE, 'cool', 'Warm'], 'Warm', (0.75, 1.0, 0.7),
+    FaveCase(FAVES_PLUGIN, [FAVE_NONE, 'Bad Tint', 'cool', 'Warm'], 'Warm', (0.75, 1.0, 0.7),
              {'Red': 0.75, 'Steps': 7, 'Pick': 2, 'Flag': True,
               'Tint': [40 / 255.0, 50 / 255.0, 60 / 255.0], 'Spot': SPOT,
               'Label': r'after "quoted" \n',
+              FAVE_PARAM: 0}),
+    # (Tint keeps its default)
+    FaveCase(FAVES_PLUGIN, [FAVE_NONE, 'Bad Tint', 'cool', 'Warm'], 'Bad Tint', (0.3, 0.5, 0.2),
+             {'Red': 0.3, 'Steps': 2, 'Tint': [10 / 255.0, 20 / 255.0, 30 / 255.0], 'Label': 'bad',
               FAVE_PARAM: 0}),
     FaveCase(FAVES_TWIN, [FAVE_NONE, 'Twin Warm'], 'Twin Warm', (0.5, 0.5, 0.5),
              {'Red': 0.5, 'Label': '', FAVE_PARAM: 0}),
@@ -757,6 +768,11 @@ SEQUENCE_CASES = [
 STATUS_EDIT = 'eu.gmic.UserFileStatusEdit'
 STATUS_DOWN = 'eu.gmic.UserFileStatusDown'
 STATUS_KEEP = 'eu.gmic.UserFileStatusKeep'
+# User File Status Color: its render (Tint) and its colors' values, after a status whose colors
+# G'MIC-Qt ignores (their defaults)
+STATUS_COLOR = 'eu.gmic.UserFileStatusColor'
+STATUS_COLOR_TINT = (10 / 255.0, 20 / 255.0, 30 / 255.0)
+STATUS_COLOR_KEPT = {'Tint': list(STATUS_COLOR_TINT), 'Alpha': [10 / 255.0, 20 / 255.0, 30 / 255.0, 40 / 255.0]}
 # (#231) User File Status Keep's edits of a parameter of each type but Steps, which its status
 # sets to 7 (Flag keeps its default, on), and the values that the parameters must have after them
 KEEP_EDITS = ['-s', 'Level=0.6', '-s', 'Pick=2', '-s', 'Tint=0.2,0.4,0.6', '-s', 'Spot=40,30',
@@ -824,6 +840,14 @@ STATUS_CASES = (
     StatusCase('eu.gmic.UserFileStatusText', ['-s', 'Mode=1'], False, (0.0, 0.0, 1.0),
                {'Label': STATUS_TEXT, 'Lines': STATUS_TEXT, 'Path': STATUS_TEXT_RAW,
                 'Folder': STATUS_TEXT_RAW, 'Constant': STATUS_TEXT_RAW}, {}, {}, 1),
+    # a color with a channel that is not an integer keeps its value (G'MIC-Qt's
+    # ColorParameter::setValue()); a fourth value of a color without alpha is ignored, and a color
+    # with alpha that gets 3 values is clamped and opaque
+    StatusCase(STATUS_COLOR, ['-s', 'Mode=1'], False, STATUS_COLOR_TINT, STATUS_COLOR_KEPT, {}, {}, 1),
+    StatusCase(STATUS_COLOR, ['-s', 'Mode=2'], False, STATUS_COLOR_TINT, STATUS_COLOR_KEPT, {}, {}, 1),
+    StatusCase(STATUS_COLOR, ['-s', 'Mode=3'], False, STATUS_COLOR_TINT, STATUS_COLOR_KEPT, {}, {}, 1),
+    StatusCase(STATUS_COLOR, ['-s', 'Mode=4'], False, (1 / 255.0, 2 / 255.0, 3 / 255.0),
+               {'Tint': [1 / 255.0, 2 / 255.0, 3 / 255.0], 'Alpha': [1.0, 0.0, 3 / 255.0, 1.0]}, {}, {}, 1),
     # a press's status hides Hidden Level ("_0")
     StatusCase('eu.gmic.UserFileStatusVisibility', ['-s', 'Hide'], True, (0.6, 0.0, 1.0),
                {'Hidden Level': 0.6}, {'Hidden Level': True}, {}, 1),
