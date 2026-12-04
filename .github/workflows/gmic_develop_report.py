@@ -46,7 +46,7 @@ _DESCRIBE_COUNT = re.compile(r'^FAIL: (expected at least \d+ plug-ins|\d+ plug-i
 _HOTFIX = re.compile(r"^openfx-gmic: (?:Warning: )?hot fix for the G'MIC command '(\w+)'(.*)$")
 _RENDER_FAIL = re.compile(r'^FAIL (eu\.gmic\.\w+): (.*)$')
 _RENDER_XPASS = re.compile(r'^XPASS (eu\.gmic\.\w+): ')
-_RENDER_NAN = re.compile(r'^WARNING: (eu\.gmic\.\w+): (\d+) NaN values')
+_RENDER_NAN = re.compile(r'^WARNING: (eu\.gmic\.\w+): (\d+) NaN (?:or infinite )?values')
 _RENDER_MISMATCH = re.compile(r'^WARNING: \d+ plug-ins whose result does not match .*: (.*)$')
 # render_plugins.py's summary line ('<n> plug-ins in <t>s: ...'; before #225: '<n> rendered in <t>s')
 _RENDER_DONE = re.compile(r'^\d+ (plug-ins|rendered) in \d+s')
