@@ -111,7 +111,7 @@ struct EffectData {
 	std::string notes;
 	bool multiLayer = false;
 	// the filter line declares G'MIC-Qt's input mode "+" (Active and below: the active layer and
-	// the one below it), e.g. Fade Layers, Blend [Fade]; also multiLayer
+	// the one below it), e.g. Fade Layers, Blend [Fade]; also multiLayer, with Layer -1 only
 	bool activeAndBelow = false;
 	// the filter line declares G'MIC-Qt's input mode "*" (All), e.g. Align Layers; also multiLayer.
 	// Its Inputs parameter defaults to its layers, as for activeAndBelow (issue #289)

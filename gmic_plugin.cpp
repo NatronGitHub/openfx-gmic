@@ -258,8 +258,11 @@ string homeFolder()
 // inputs in all, as openfx-misc's Switch and ContactSheet have on hosts that don't fold inputs.
 // Natron doesn't fold these: it folds only the inputs named after the first one, here Source. 4
 // before issue #187: the others come after them, so that saved projects keep their connections.
-// The filters that declare G'MIC-Qt's input mode "Active and below" (two layers) keep their 4.
+// The filters that declare G'MIC-Qt's input mode "Active and below" have Layer -1 only
+// (#336): G'MIC-Qt gives them the active layer and the one below, Source and Layer -1 here
+// (they had 4 layer inputs before, and the others changed results such as Blend [Fade]'s).
 static constexpr int kNofLayerInputs = 15;
+static constexpr int kNofLayerInputsActiveAndBelow = 1;
 static constexpr int kNofLayerInputsBefore187 = 4;
 static_assert(1 + kNofLayerInputs <= kMaxLayers, "Source and the layer inputs fit in SequenceData::inWorld");
 
@@ -267,7 +270,7 @@ static_assert(1 + kNofLayerInputs <= kMaxLayers, "Source and the layer inputs fi
 static int nofLayerInputs(const EffectData& effectData)
 {
 	if (!effectData.multiLayer) return 0;
-	return effectData.activeAndBelow ? kNofLayerInputsBefore187 : kNofLayerInputs;
+	return effectData.activeAndBelow ? kNofLayerInputsActiveAndBelow : kNofLayerInputs;
 }
 
 // G'MIC-Qt's InputMode (GmicQt.h) that the filter gets as $_input_layers (issue #286): 1 (Active)
@@ -284,8 +287,9 @@ static int inputLayersMode(const EffectData& effectData, int inputsChoice)
 // "Advanced Options" group (start and end) and its 8 parameters
 static constexpr int kNofExtraParams = 1 + kNofLayerInputsBefore187 + 1 + 2 + 8;
 
-// the other parameters that pluginSetup adds for a filter with layer inputs: its layer inputs past
-// the first 4, Inputs, the "Layer Times" group (start and end), Layers from Source and the time
+// the other parameters that pluginSetup adds for a filter with layer inputs: its layer inputs
+// past the 4 that kNofExtraParams counts (n - 4: -3 for "Active and below", whose Layer -1 is one
+// of these 4), Inputs, the "Layer Times" group (start and end), Layers from Source and the time
 // offset of each layer input
 static int nofMultiLayerParams(const EffectData& effectData)
 {
@@ -1069,10 +1073,17 @@ static string ignoreAlphaNote(const EffectData& effectData)
 
 // Help note on Layer Times (issue #63) for the filters with layer inputs. The same for all: G'MIC
 // doesn't say which filters treat their layers as frames. The time offsets default to 0 (saved
-// projects don't store parameters that didn't exist).
+// projects don't store parameters that didn't exist). With Layer -1 only ("Active and below"),
+// the note names that one.
 static string layerTimesNote(const EffectData& effectData)
 {
 	if (!effectData.multiLayer) return string();
+	if (nofLayerInputs(effectData) == 1) {
+		return "\n\nLayer Times (closed group below): if this filter treats its layers as successive frames, set "
+			"Layers from Source to 1 to get the previous frame of Source as Layer -1 (at the time offset -1, set by "
+			"default), or connect another clip to Layer -1 and set its time offset. Both need Inputs (above) at "
+			"Active and below: Active gives the filter Source alone.";
+	}
 	return "\n\nLayer Times (closed group below): if this filter treats its layers as successive frames, set "
 		"Layers from Source to the number of frames to get the previous frames of Source (Layer -1, Layer -2... "
 		"at the time offsets -1, -2... set by default), or connect other clips to the layer inputs and set their "
@@ -1303,8 +1314,9 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			(float)(layersByDefault ? kInputsLayers : kInputsActive), 0, 0, 0,
 			effectData.activeAndBelow ? "Active|Active and below" : "Active|All");
 		globalDataP->param[p].hint = effectData.activeAndBelow ?
-			"The images that the filter gets, as G'MIC-Qt's Input layers. Active: Source alone (the layer inputs are "
-			"ignored, and hidden on Natron). Active and below: Source, then the layer inputs." :
+			"The images that the filter gets, as G'MIC-Qt's Input layers. Active: Source alone (Layer -1 is "
+			"ignored, and hidden on Natron). Active and below: Source and Layer -1, as G'MIC-Qt's active layer and "
+			"the one below it." :
 			"The images that the filter gets, as G'MIC-Qt's Input layers. Active: Source alone (the layer inputs are "
 			"ignored, and hidden on Natron). All: Source, then the layer inputs, up to the first unconnected one.";
 		++p;

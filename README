@@ -431,11 +431,15 @@ its offset from Source as its pos(x,y), as in G'MIC-Qt. On hosts without multi-r
 output always has Source's size, and every mode resizes the result to it, as before.
 
 Layer inputs (issues #187, #289): the filters that use several layers in G'MIC-Qt have input
-clips Layer -1 to Layer -15 after Source (Layer -1 to Layer -4 for the filters that declare
-G'MIC-Qt's "Active and below" input mode), the layers below the active one, which is Source. Their
-Inputs parameter is G'MIC-Qt's "Input layers": Active passes Source alone, and ignores the layer
-inputs; All (Active and below for those filters) passes Source and the layer inputs, up to the
-first unconnected one. The filter gets the choice as $_input_layers (1, 2 or 3, as in G'MIC-Qt).
+clips Layer -1 to Layer -15 after Source, the layers below the active one, which is Source. The
+filters that declare G'MIC-Qt's "Active and below" input mode (Blend [Fade], Fade Layers...) have
+Layer -1 only (#336), since G'MIC-Qt gives them the active layer and the one below it: a project
+saved before with Layer -2, Layer -3 or Layer -4 connected loses these connections (Natron logs
+"Could not find input named Layer -2" and shows its error log), and their time offsets, silently.
+The Inputs parameter of every filter with layer inputs is G'MIC-Qt's "Input layers": Active
+passes Source alone, and ignores the layer inputs; All (Active and below for the filters that
+declare it) passes Source and the layer inputs, up to the first unconnected one. The filter gets
+the choice as $_input_layers (1, 2 or 3, as in G'MIC-Qt).
 Inputs defaults to Active, as in G'MIC-Qt, for the filters that declare no input mode (the
 plug-in gives them layer inputs because their parameters or notes mention other layers), and to
 All or Active and below for the filters that declare it. Active also ignores the layer times

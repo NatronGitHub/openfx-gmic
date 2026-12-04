@@ -138,7 +138,7 @@ const char* const kGuiFilters =
 	"#@gui : note = note{\"A new version is available\"}\n";
 
 // The input mode declared on the filter line (issue #187): "*" (All) and "+" (Active and below)
-// make a filter with layer inputs; "+" also keeps it at 4 of them (EffectData::activeAndBelow).
+// make a filter with layer inputs; "+" gives it Layer -1 only (EffectData::activeAndBelow).
 // Both make their Inputs parameter default to the layers (EffectData::declaredAll, issue #289).
 const char* const kInputModes =
 	"#@gui _<i>Layers</i>\n"
