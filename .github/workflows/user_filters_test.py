@@ -89,6 +89,12 @@ Source, the folder must hold only the render's frames, at the output's size, and
 file (#314), not those of the plug-in's length run and size probes, which write into temporary
 folders and remove them (nothing at frame 0, before the sequence); the
 press of User File Folder Export's button must export into its Folder.
+User File Status Folders' status gives its folder() and fileout() back, and reads its file: after
+edits, on hostDemo and (with --ofxh) on clip_changes_host.py, they must keep the user's values and
+the runs for the status must have read the user's file (only the probes get temporary folders), and
+the render's main command, after its preview command, must get the user's folder and file. With
+--stdlib, the press of Premade Palette's Export Palette, whose status also gives its Output
+Location back, must export into that folder.
 With OFX_GMIC_TEMPORAL_ACCESS=0 (a test aid of the plug-in: it then acts as on a host without
 temporal clip access, #292), a render of User File Sequence must fail, with an error on the node,
 or in the log on hostDemo --ofx11, which refuses persistent messages, and without the work for
@@ -700,6 +706,11 @@ SEQUENCE_FILES_PLUGIN = 'eu.gmic.UserFileSequenceFiles'
 FOLDER_EXPORT_PLUGIN = 'eu.gmic.UserFileFolderExport'
 # (#291) the start of the name of the plug-in's temporary folders (ScratchFolders)
 SCRATCH_PREFIX = 'openfx-gmic-'
+# the runs for the status get the user's folder() and fileout() (see check_status_folders)
+STATUS_FOLDERS_PLUGIN = 'eu.gmic.UserFileStatusFolders'
+# a built-in filter whose status gives its folder() back, and whose press exports into it (see
+# check_premade_palette)
+PREMADE_PALETTE_PLUGIN = 'eu.gmic.PremadePalette'
 SEQUENCE_RUN = 'openfx_test_sequence_run'
 SEQUENCE_ARGS = ['-s', 'Log Verbosity=1']
 GENERAL_CONTEXT = render_plugins.GENERAL_CONTEXT
@@ -1765,6 +1776,40 @@ def check_layers(host, plugins, work):
     return problems + stack_problems + inputs_problems
 
 
+def ofxh_changes(plugins, work, ofxh_dir, pid, param, steps):
+    """Makes changes to an instance of a plug-in with clip_changes_host.py, on the ofxh module.
+
+    Args:
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+        ofxh_dir: the directory of the ofxh module.
+        pid: the plug-in id.
+        param: the parameter whose value is reported after each change.
+        steps: the changes (see clip_changes_host.py).
+
+    Returns:
+        (results, problems): for each change, [the value of param after it, the number of runs for
+        the status it made], and a list of problems, empty if the host ran.
+    """
+    env = render_plugins.render_env(plugins, work)
+    env['PYTHONPATH'] = os.pathsep.join(p for p in (ofxh_dir, env.get('PYTHONPATH')) if p)
+    env['OMP_NUM_THREADS'] = os.environ.get('OMP_NUM_THREADS', '2')
+    cmd = [sys.executable, os.path.join(HERE, 'clip_changes_host.py'), plugins, pid, param,
+           json.dumps(steps)]
+    try:
+        p = subprocess.run(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return [], ['%s: changes: timeout after %ds' % (pid, TIMEOUT)]
+    if p.returncode != 0:
+        return [], ['%s: changes: exit status %d: %s'
+                    % (pid, p.returncode, p.stderr.decode('utf-8', 'replace')[-2000:])]
+    results = json.loads(p.stdout.decode('utf-8').splitlines()[-1])
+    if len(results) != len(steps):
+        return results, ['%s: %d results for %d changes' % (pid, len(results), len(steps))]
+    return results, []
+
+
 def check_clip_changes(plugins, work, ofxh_dir):
     """Changes the inputs of LAYER_STATUS_PLUGIN as a user does, and checks its status runs (#304).
 
@@ -1779,25 +1824,10 @@ def check_clip_changes(plugins, work, ofxh_dir):
     Returns:
         A list of problems, empty if each change of LAYER_STATUS_STEPS gave its Count and runs.
     """
-    env = render_plugins.render_env(plugins, work)
-    env['PYTHONPATH'] = os.pathsep.join(p for p in (ofxh_dir, env.get('PYTHONPATH')) if p)
-    env['OMP_NUM_THREADS'] = os.environ.get('OMP_NUM_THREADS', '2')
-    steps = [step for step, _ in LAYER_STATUS_STEPS]
-    cmd = [sys.executable, os.path.join(HERE, 'clip_changes_host.py'), plugins, LAYER_STATUS_PLUGIN,
-           'Count', json.dumps(steps)]
-    try:
-        p = subprocess.run(cmd, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                           timeout=TIMEOUT, check=False)
-    except subprocess.TimeoutExpired:
-        return ['%s: clip changes: timeout after %ds' % (LAYER_STATUS_PLUGIN, TIMEOUT)]
-    if p.returncode != 0:
-        return ['%s: clip changes: exit status %d: %s'
-                % (LAYER_STATUS_PLUGIN, p.returncode, p.stderr.decode('utf-8', 'replace')[-2000:])]
-    results = json.loads(p.stdout.decode('utf-8').splitlines()[-1])
-    problems = ['%s, after %s: [Count, runs] %r, expected %r' % (LAYER_STATUS_PLUGIN, step, got, expected)
-                for (step, expected), got in zip(LAYER_STATUS_STEPS, results) if got != expected]
-    if len(results) != len(LAYER_STATUS_STEPS):
-        problems.append('%s: %d results for %d changes' % (LAYER_STATUS_PLUGIN, len(results), len(LAYER_STATUS_STEPS)))
+    results, problems = ofxh_changes(plugins, work, ofxh_dir, LAYER_STATUS_PLUGIN, 'Count',
+                                     [step for step, _ in LAYER_STATUS_STEPS])
+    problems += ['%s, after %s: [Count, runs] %r, expected %r' % (LAYER_STATUS_PLUGIN, step, got, expected)
+                 for (step, expected), got in zip(LAYER_STATUS_STEPS, results) if got != expected]
     if not problems:
         print('status after clip changes (#304): %d changes checked' % len(LAYER_STATUS_STEPS))
     return problems
@@ -1956,6 +1986,109 @@ def check_scratch_folders(host, plugins, work):
             shutil.rmtree(tmp, ignore_errors=True)
     if not problems:
         print('folder parameters (#291): %d cases checked' % len(cases))
+    return problems
+
+
+def check_status_folders(host, plugins, work, ofxh_dir):
+    """Checks that the runs of the preview command for the status get the user's folders and files.
+
+    Only the size and length probes give the folder() and fileout() parameters a temporary folder
+    (#291, #314); the status run after an edit and the preview command before a render's main
+    command get the user's, as G'MIC-Qt's preview. STATUS_FOLDERS_PLUGIN's status gives its Folder
+    and File back, and sets Value to 0.75 if File is a file in that run (an input the preview
+    reads), else 0.25: after edits on hostDemo, Folder and File must keep the user's values (a
+    folder and a file of the work directory, or empty) and Value must show that the run read the
+    user's file; the render's main command, after the preview command, must get them (the
+    output's red and green). With ofxh_dir, the same edits on clip_changes_host.py, in their own
+    instance changed brackets, as Natron makes them, must give the same values after each edit.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+        ofxh_dir: the directory of the ofxh module, or None to skip the edits on it.
+
+    Returns:
+        A list of problems, empty if every case was right.
+    """
+    problems = []
+    folder = tempfile.mkdtemp(prefix='folders.', dir=work)
+    try:
+        path = os.path.join(folder, 'openfx_test_file.txt')
+        with open(path, 'w', encoding='utf-8'):
+            pass
+        # (each case: the values that the edits set, Value after them, and the render's output:
+        # whether Folder is a folder and File a file, and Value; an empty Folder is the home
+        # folder)
+        cases = (({'Folder': folder, 'File': path}, 0.75, (1.0, 1.0, 0.75)),
+                 ({'Folder': '', 'File': ''}, 0.25, (1.0, 0.0, 0.25)))
+        for values, status_value, output in cases:
+            args = []
+            for param, value in values.items():
+                if value:
+                    args += ['-s', '%s=%s' % (param, value)]
+            args += ['-s', 'Value=0.25']
+            name = '%s, %s' % (STATUS_FOLDERS_PLUGIN, ' '.join(args))
+            found, report, _ = render_report(host, plugins, work, STATUS_FOLDERS_PLUGIN, args, output)
+            problems += ['%s: %s' % (name, p) for p in found]
+            params = (report or {}).get('params') or {}
+            for param, expected in dict(values, Value=status_value).items():
+                value = (params.get(param) or {}).get('value')
+                if report is not None and not same_value(value, expected):
+                    problems.append('%s: %s is %r, expected %r' % (name, param, value, expected))
+        if ofxh_dir:
+            steps = [['set', 'Folder', folder], ['set', 'File', path], ['set', 'Value', 0.25]]
+            for param, expected in (('Folder', [folder] * 3), ('File', ['', path, path]),
+                                    ('Value', [0.25, 0.75, 0.75])):
+                results, found = ofxh_changes(plugins, work, ofxh_dir, STATUS_FOLDERS_PLUGIN, param, steps)
+                problems += found
+                problems += ['%s, ofxh, after %s: [%s, runs] %r, expected %r'
+                             % (STATUS_FOLDERS_PLUGIN, step, param, got, [value, 1])
+                             for step, value, got in zip(steps, expected, results)
+                             if len(got) != 2 or not same_value(got[0], value) or got[1] != 1]
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if not problems:
+        print('the user\'s folders in the runs for the status: checked%s'
+              % ('' if ofxh_dir else ' (not on ofxh: no --ofxh)'))
+    return problems
+
+
+def check_premade_palette(host, plugins, work):
+    """Checks that PREMADE_PALETTE_PLUGIN exports into the user's Output Location.
+
+    Its status gives its Output Location back: after the edit, which runs the status (see
+    check_status_folders), the parameter must keep the user's folder, so that the press of Export
+    Palette writes a .gpl palette there.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with a copy of the standard library in the user file.
+
+    Returns:
+        A list of problems, empty if the palette was exported into the folder.
+    """
+    problems = []
+    folder = tempfile.mkdtemp(prefix='palette.', dir=work)
+    try:
+        args = ['-s', 'Output Location=' + folder, '-s', 'Palette=0', '-s', 'Export Palette']
+        result = render_plugins.render(host, args, plugins, work, TIMEOUT,
+                                       (PREMADE_PALETTE_PLUGIN, CONTEXT, ['Source']))
+        if result.problem:
+            return ['%s: %s %s' % (PREMADE_PALETTE_PLUGIN, result.problem, ' '.join(result.errors))]
+        found = sorted(os.listdir(folder))
+        if len(found) != 1 or not found[0].endswith('.gpl'):
+            problems.append('%s: the Output Location has %s, expected a .gpl palette'
+                            % (PREMADE_PALETTE_PLUGIN, found))
+        location = ((result.report.get('params') or {}).get('Output Location') or {}).get('value')
+        if location != folder:
+            problems.append('%s: Output Location is %r, expected %r'
+                            % (PREMADE_PALETTE_PLUGIN, location, folder))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if not problems:
+        print('%s: exported into its Output Location' % PREMADE_PALETTE_PLUGIN)
     return problems
 
 
@@ -2556,6 +2689,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
         problems += check_timeout(host, plugins, work)
         problems += check_unpredicted(host, plugins, work)
         problems += check_prediction_limit(host, plugins, work)
+        problems += check_status_folders(host, plugins, work, ofxh_dir)
         # (G'MIC's folder: only with the user file, which is in it)
         problems += check_faves(host, plugins, work)
         problems += check_gmic_path(host, plugins, work)
@@ -2567,6 +2701,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
 
     install_user_file(work, render_plugins.stdlib_text(stdlib) + '\n' + user_file, name)
     problems, logs, full = render_all(host, plugins, work, runs)
+    problems += check_premade_palette(host, plugins, work)
     for log in logs:
         problems += ['unexpected: ' + line.strip() for line in log.splitlines()
                      if (DEFINED_BY in line and KEPT_NOTE not in line) or HOTFIX_WARNING in line]

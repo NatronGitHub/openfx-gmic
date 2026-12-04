@@ -1714,20 +1714,21 @@ static bool isFileOutParam(const GlobalData* globalDataP, int i)
 	return globalDataP->param[i].paramType == ParamType::Text && globalDataP->param[i].flags == kParamFlagsTextFileOut;
 }
 
-// The plug-in's own runs of a filter don't write into the user's folders (issue #291, maintainer's
-// decision): the size prediction's probes and the sequence's length run (probeRun), and the runs
-// of the preview command for its status (before a render's main command, and after an edit,
-// pluginRunStatus), whose images are not the render's. Not the press of a push button: as a click
-// in G'MIC-Qt, it may export into the folder that the user chose (e.g. Reverse Engineer Gradient
-// Map's Export Gradient). While one runs, every folder() parameter is a new temporary folder
-// (sequenceData.scratchFolder), and every fileout() a file of the same name in it (issue #314),
-// removed with what the run wrote into it; only a render's command gets the folders and files that
-// the user chose (e.g. the Output Folder of 3D Elevation [Animated], whose Output as Files writes
-// its frames there, or Variable-Density Hilbert Curve's Output SVG File). A filter that only takes
-// a fileout()'s name and writes elsewhere still writes there (Gradient [from Curve] writes
-// <GIMP folder>/gradients/<name>.ggr). Nothing for a filter without a folder() or fileout()
-// parameter. If the folder can't be made, its path is passed anyway, so that
-// a write fails rather than go into the user's folder.
+// The plug-in's measuring runs of a filter don't write into the user's folders (issue #291,
+// maintainer's decisions): the size prediction's probes and the sequence's length run (probeRun),
+// whose images are not the render's. The other runs get the folders and files that the user chose,
+// as in G'MIC-Qt: a render, the press of a push button (as a click, it may export into the user's
+// folder, e.g. Map from Reference's Export), and the runs of the preview command for its status
+// (after an edit, pluginRunStatus, and before a render's main command), as G'MIC-Qt's preview,
+// which reads the user's input folders (Map from Reference's From Folder) and gives its status
+// (a status that gives a folder() back, e.g. Premade Palette's, gives the user's); a filter that
+// writes in every run of its preview command writes there too. While a measuring run runs, every
+// folder() parameter is a new temporary folder (sequenceData.scratchFolder), and every fileout()
+// a file of the same name in it (issue #314), removed with what the run wrote into it. A filter
+// that only takes a fileout()'s name and writes elsewhere still writes there (Gradient [from
+// Curve] writes <GIMP folder>/gradients/<name>.ggr). Nothing for a filter without a folder() or
+// fileout() parameter. If the folder can't be made, its path is passed anyway, so that a write
+// fails rather than go into the user's folder.
 class ScratchFolders
 {
 public:
@@ -1794,8 +1795,8 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 		return floatToString(fv[0]);
 	case ParamType::Text: {
 		string text = sequenceDataP->textValue[i];
-		// a folder() in one of the plug-in's own runs: their temporary folder; a fileout(): a file of
-		// the same name in it, empty if the user's is (ScratchFolders)
+		// a folder() in one of the plug-in's measuring runs: their temporary folder; a fileout(): a
+		// file of the same name in it, empty if the user's is (ScratchFolders)
 		if (!sequenceDataP->scratchFolder.empty()) {
 			if (isFolderParam(globalDataP, i)) return quotedArgument(globalDataP, i, sequenceDataP->scratchFolder);
 			if (isFileOutParam(globalDataP, i) && !text.empty()) {
@@ -4230,9 +4231,8 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		string previewError; // the preview run's error, if it failed
 		bool previewDone = false;
 		if (previewFirst) {
-			// (its results are discarded: the folders of its own, see ScratchFolders)
+			// (its results are discarded; the user's folders, as in G'MIC-Qt, see ScratchFolders)
 			{
-				const ScratchFolders scratch(sequenceData, globalDataP);
 				const string previewCmd = threads + fullCommand(sequenceDataP, globalDataP, instanceDataP, nofImages, GmicRun::kPreviewState, customCommands);
 				hostProgress.setRange(0., 0.5);
 				const GmicCall call = previewStateCall(previewCmd, &nofImages, images, maxImages, &instanceDataP->options(), &state);
@@ -4649,14 +4649,7 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	GmicRunState state;
 	{
 		const RunningRender running; // for gmicThreadsPrefix
-		// (after an edit: a run for the status, with folders of its own; a press keeps the user's,
-		// see ScratchFolders)
-		bool pressed = false;
-		for (int i = 0; i < globalDataP->nofParams && !pressed; ++i) {
-			pressed = globalDataP->param[i].paramType == ParamType::Button && proxy.floatValue[i][0] != 0.f;
-		}
-		std::optional<ScratchFolders> scratch;
-		if (!pressed) scratch.emplace(proxy, globalDataP);
+		// (after an edit or a press: the user's folders, as in G'MIC-Qt, see ScratchFolders)
 		const string cmd = gmicThreadsPrefix() +
 			fullCommand(&proxy, globalDataP, &instanceData, nofImages, GmicRun::kPress, customCommands);
 		// (the user's Cancel stops the run: see HostProgress)

@@ -242,15 +242,17 @@ Filters that can't work in an OpenFX host are hidden only by generic rules on th
 that wait for keys in a window), never by name: as in G'MIC-Qt, the others are shown. Some of them write
 files on every render: e.g. Intarsia writes an HTML page and PNG images into its Output Directory,
 which is empty by default, i.e. the home folder, as in G'MIC-Qt (an empty folder parameter is the
-home folder), so set it first. Only renders and the press of a push button (as a click in
-G'MIC-Qt, e.g. Map from Reference's Export) write into the folders and files
-that the user chose: in the plug-in's other runs of a filter (the size prediction's probes, the
-sequence's length run, and the runs of the preview command for its status), every folder
-parameter is a temporary folder, and every fileout() parameter (a file that the filter writes) a
-file in it, removed afterwards (issues #291, #314): e.g. Variable-Density Hilbert Curve's Output
-SVG File and Export RGB-565 File's Filename. Gradient [from Curve] only takes the name of its
-Save Gradient As file, and writes into GIMP's gradients folder in those runs too (then with a
-temporary path as the gradient's name).
+home folder), so set it first. Renders, the press of a push button (as a click in G'MIC-Qt, e.g.
+Map from Reference's Export) and the runs of the preview command for its status (after an edit,
+and before the main command of a filter that needs it, as G'MIC-Qt's preview) get the folders and
+files that the user chose: such a run reads the user's input folders (Map from Reference's From
+Folder), and a filter that writes in every run of its preview command writes into the user's
+folder then, as in G'MIC-Qt. Only the plug-in's measuring runs of a filter (the size prediction's
+probes and the sequence's length run) get, for every folder parameter, a temporary folder, and for
+every fileout() parameter (a file that the filter writes) a file in it, removed afterwards (issues
+#291, #314): e.g. Variable-Density Hilbert Curve's Output SVG File and Export RGB-565 File's
+Filename. Gradient [from Curve] only takes the name of its Save Gradient As file, and writes into
+GIMP's gradients folder in those runs too (then with a temporary path as the gradient's name).
 The parser also leaves out, before these rules, the interactive filters ("[interactive]" in their
 definition: they open a display window, which a host's render can't have). The filters of the
 Sequences folders are sequence generators (see "Rendering"); the rule on batch converters (a file
