@@ -232,6 +232,26 @@ fx_userfile_status_text_preview :
   if $1 u "{1}{"$t"}{"$t"}{"$t"}{"$t"}{"$t"}" fi
   fill_color 255,0,255
 
+# - User File Status Folders: the runs of the preview command for the status (after an edit, and
+#   before a render's main command, which reads _persistent) get the user's folder() and fileout()
+#   (#291, #314: only the size and length probes get temporary ones), as G'MIC-Qt's preview: the
+#   status gives Folder and File back, as Premade Palette's does, and sets Value to 0.75 if File is
+#   a file then (an input that the preview reads), else to 0.25. The render's red and green:
+#   whether Folder is a folder and File a file in the main command; its blue is Value.
+#@gui User File Status Folders : fx_userfile_status_folders, fx_userfile_status_folders_preview
+#@gui : Folder = folder()
+#@gui : File = fileout()
+#@gui : Value = float(0.5,0,1)
+fx_userfile_status_folders :
+  skip "$_persistent"
+  fill_color {isdir(['{/${1=}}'])*255},{isfile(['{/${2=}}'])*255},{$3*255}
+
+fx_userfile_status_folders_preview :
+  folder,file="${1=}","${2=}"
+  value={isfile(['{/$file}'])?0.75:0.25}
+  u "{"$folder"}{"$file"}{"$value"}"
+  fill_color 255,0,255
+
 # - User File Press Place (#313): the status gives Layer -1's pos(x,y) and size on the image that
 #   the press's run got (input mode "*", rendered with Inputs at All): on a large Source, scaled
 #   down with Source, its offset from Source's top-left corner as well
@@ -532,7 +552,7 @@ fx_userfile_sequence :
   repeat $1 { +fill_color[0] {50*($>+1)},0,255,255 } rm[0]
 # (#291) a sequence generator that also saves its frames into its folder, named after their size,
 # as G'MIC's [Animated] filters do with Output as Files, and (#314) its last frame into its Last
-# Frame file: only the render's run writes there, the plug-in's own runs (length, size
+# Frame file: only the render's run writes there, the plug-in's measuring runs (length, size
 # prediction) write into a temporary folder of their own
 #@gui User File Sequence Files : fx_userfile_sequence_files, fx_userfile_sequence_files
 #@gui : Frames = int(2,1,10)
@@ -542,7 +562,7 @@ fx_userfile_sequence_files :
   repeat $1 { +fill_color[0] 0,{100*($>+1)},0,255 o. "$2/openfx_test_"{w}x{h}_$>.cimg } rm[0]
   if narg("$3") o. "$3" fi
 # (#291) exports into its folder when its button is pressed, as G'MIC-Qt's click runs the preview
-# command with the button at 1: the press keeps the user's folder (the edits' status runs don't)
+# command with the button at 1: the press gets the user's folder
 #@gui User File Folder Export : fx_userfile_folder_export, fx_userfile_folder_export_preview
 #@gui : Folder = folder()
 #@gui : Export = button()
