@@ -6,18 +6,16 @@
 # from Source's region of definition ((960, 540): it grows upwards from the bottom edge, #238, #250).
 # Shift is then dragged back exactly onto (480, 270) and must stay there. The phases' times are
 # printed: the renders are 1920x1080.
-# To drop exactly on (480, 270), the last drag is made at zoom 1 around it. A dragged handle keeps
-# the offset from where it was grabbed (#275): the value is Shift's value at the press plus the
-# pen's motion, rounded to the pixel. The press is on the widget pixel nearest Shift (pen events
-# have integer widget coordinates), and the release is that pixel moved by the default minus
-# Shift rounded to the pixel, so the dropped value rounds exactly to the default, whatever
-# Shift's fraction after the first drag.
+# To drop exactly on (480, 270), the last drag is made at zoom 1 around it. A dragged handle's
+# centre is under the pen (as G'MIC-Qt's keypoints, openfx-supportext#340): the value is the pen's
+# position at the release, rounded to the pixel. The press is on the widget pixel nearest Shift
+# (pen events have integer widget coordinates), and the release on the widget pixel that maps to
+# the default, so the dropped value is exactly the default.
 # The test assumes that at zoom 1 a widget pixel (a Qt logical pixel, as the pen events have) is one
 # canvas unit, so that the plug-in rounds Shift to the integer (the overlay's pixel scale,
 # kOfxInteractPropPixelScale, is 1, and Coords::fround rounds to that power of ten). This holds on a
 # HiDPI display too: Natron's viewer measures its zoom, its widget coordinates and the pixel scale in
 # logical pixels.
-import math
 import time
 
 from gmictest import *
@@ -80,11 +78,10 @@ for ox, oy in ((0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)):
 phase("zoom 1 around the default")
 print("zoom %r; drop at canvas %r (%g from the default)" % (zoom(app), best[1], best[0]))
 check(best[0] < 1e-6, "no widget pixel maps to the default %r: the nearest is at %r" % (d, best[1]))
-# the press: the widget pixel nearest Shift, where the viewer puts the press (Qt rounds the pen)
+# the press: the widget pixel nearest Shift, where the viewer puts the press (Qt rounds the pen);
+# the release: the widget pixel that maps to the default
 p0 = nearest_widget_pixel(v, near[0], near[1])
-# Shift rounded to the pixel at zoom 1 (as the plug-in rounds it); near + (drop - p0) rounds to d
-r = (math.floor(near[0] + 0.5), math.floor(near[1] + 0.5))
-drop = (p0[0] + d[0] - r[0], p0[1] + d[1] - r[1])
+drop = best[1]
 print("press at canvas %r, release at %r" % (p0, drop))
 drag_point(p0[0], p0[1], drop[0], drop[1], steps=5)
 wait_idle(120.0)

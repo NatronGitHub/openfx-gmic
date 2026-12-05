@@ -4,8 +4,9 @@ Tests of the plug-in in Natron, for what openfx's hostDemo can't test (#233):
 
 - `test_gmic_point_*.py`: the point handles of the viewer (#176, #223), run with `Natron --test`
   (synthetic pen and key events, pixels read in the viewer): their colours, a drag (rendered during it),
-  undo, a drop on the default value, a press off the handle's centre and a click without a drag,
-  removable points.
+  undo, a drop on the default value, a press off the handle's centre and a click without a drag
+  (the centre goes under the pen, as G'MIC-Qt's keypoints), removable points, and a sequence
+  generator's points at its Input Frame (on a user filter file: `test_gmic_point_input_frame.gmic`).
 - `headless_gmic_status_visibility.py`: the parameter visibilities and values that a preview command's
   status sets after an edit (#173, #224), run with `NatronRenderer -t`, on the filter of
   `headless_gmic_status_visibility.gmic` (given to the test as its user filter file).
@@ -63,7 +64,7 @@ CI runs them weekly and on demand (`gh workflow run ci.yml -f only=natron`), in 
   plug-in's measure of a result's size (which gives up after 10 s and keeps Source's size), stay quick
   on a CI runner. Offsets in the tests are in its canvas units.
 - The pen events have integer widget coordinates: for an exact pen motion, press and release on
-  widget pixels (`gmictest.nearest_widget_pixel`), as `test_gmic_point_grab_offset.py` does; for a
+  widget pixels (`gmictest.nearest_widget_pixel`), as `test_gmic_point_click.py` does; for a
   drop exactly on a given value, also set the viewer's zoom to 1 and centre it on the target
   (`setCenter`), as `test_gmic_point_drop_on_default.py` does.
 - `Double2DParam.getDefaultValue()` returns normalised values for the point parameters: compare with
