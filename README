@@ -532,43 +532,51 @@ Shuffler, Tupper's Self-Referential Formula, Shear). The plug-in renders these t
 runs the filter's preview command first, on the same input, then its main command with the
 preview's _persistent and status, so they take up to twice as long. A filter is rendered so if its
 main command, or a command that it calls, uses _persistent, or if it has a hidden value()
-parameter that the preview's status fills. _persistent starts empty on every render (G'MIC-Qt
-keeps it from one run of a filter to the next), so that a render doesn't depend on the previous
-ones. With Preview/Draft Mode on, only the preview command runs, as before. When it loads the
-filters, the plug-in prints one line for each of these ("openfx-gmic: previewFirst <id>", see
-"Messages"). If the preview command fails, the main command runs without its state, and a
-warning on the node says so.
+parameter that the preview's status fills. Each node keeps its own _persistent from one run to
+the next, as G'MIC-Qt keeps it for its filter: a filter that caches its work there (a reference
+image, a table) computes it once. Every G'MIC run of the node (a render, a press, the run after an
+edit) starts with what its last successful run left, if that run had the same inputs (G'MIC-Qt's
+is for the one image it works on): another frame of a changing input, an upstream edit, or a render
+at another scale starts empty. It is in memory only, never saved in the project: a node starts
+with it empty when it is created or loaded, and again when its Inputs changes, when a fave is
+picked, and when the host purges its caches (Natron: Restore Default Values, the cache-clearing
+commands, a file parameter's Reload). Its memory counts in OFX_GMIC_FRAME_CACHE_MB's budget (see
+"Environment"): over it, the least recently used values and kept results go. With Preview/Draft
+Mode on, a render runs the preview command alone. When it loads the filters, the plug-in prints
+one line for each of these ("openfx-gmic: previewFirst <id>", see "Messages"). If the preview
+command fails, the main command runs without its state, and a warning on the node says so.
 
 G'MIC's button() parameters (e.g. Mandelbrot - Julia Sets' Zoom In, Randomize Seed) are push
 buttons. In G'MIC-Qt, a click makes a preview with the button pressed, then sets the parameter
 values that the preview's status gives. Here, a press runs the filter's preview command once with
 the button pressed, on the input at the current frame scaled down to at most 512 pixels (as
-G'MIC-Qt's preview image; the filter gets G'MIC-Qt's _preview_timeout, 16 seconds), and sets those
-values (one undo step). The host waits for the run: its progress shows at once, and its Cancel
-(e.g. in Natron's Progress panel) stops it, without changing anything. Values that depend on the
-image size may differ slightly from those of a full-size run. Renders get 0 for a button, as
-G'MIC-Qt's Apply, so a button whose filter sets no values does nothing. One difference: in G'MIC-Qt,
-with its Preview off and a filter that sets no status, a click makes no run, and the next Apply
-gets 1 for the button. Buttons were checkboxes before: Natron doesn't load such a saved checkbox
-(another parameter type), and the other saved values are unchanged; a script can't set them
-either (a push button has no value).
+G'MIC-Qt's preview image; at full size for a filter whose preview is of the full image, "*" after
+its preview factor, as in G'MIC-Qt, which can take longer; the filter gets G'MIC-Qt's
+_preview_timeout, 16 seconds), and sets those values (one undo step). The host waits for the run:
+its progress shows at once, and its Cancel (e.g. in Natron's Progress panel) stops it, without
+changing anything. Values that depend on the image size may differ slightly from those of a
+full-size run. Renders get 0 for a button, as G'MIC-Qt's Apply, so a button whose filter sets no
+values does nothing. One difference: in G'MIC-Qt, with its Preview off and a filter that sets no
+status, a click makes no run, and the next Apply gets 1 for the button. Buttons were checkboxes
+before: Natron doesn't load such a saved checkbox (another parameter type), and the other saved
+values are unchanged; a script can't set them either (a push button has no value).
 
 Many filters change their own parameters as you use them (e.g. Transfer Colors [Multi] shows Source
 Color 1 to 8 only when Color Correspondences is above 0): after each preview, G'MIC-Qt applies the
 status that the filter's preview command sets, which gives parameter values, and shows, hides or
 disables parameters. Here, for the filters whose preview command sets a status, the plug-in runs
 that command after each edit of the filter's parameters (once per change that the host reports),
-and when Source is connected, the same way as a press (512 pixels, 16 seconds, Cancel), and sets
-the values that the status gives (not an undo step of its own: undoing the edit runs the status
-again). On Natron only, it also shows, hides and disables the parameters as the status says, and
-they start as in G'MIC-Qt; Natron saves this state in projects. In a project saved with an older
-version of the plug-in, which showed every parameter of these filters, the parameters left at their
-default value start in G'MIC-Qt's initial state (some hidden or disabled), the others shown: edit
-any parameter of the node to update them. The visibilities follow the values at the time of the
-edit: moving to another frame of an animation doesn't update them. Other hosts show and enable
-every parameter of these filters. Points and their checkboxes always stay visible, since a host draws no
-handle for a hidden or disabled parameter. The run makes the host wait after each edit, more so with
-a large input or a slow filter.
+and when Source is connected, the same way as a press (512 pixels or full size, 16 seconds,
+Cancel), and sets the values that the status gives (not an undo step of its own: undoing the edit
+runs the status again). On Natron only, it also shows, hides and disables the parameters as the
+status says, and they start as in G'MIC-Qt; Natron saves this state in projects. In a project saved
+with an older version of the plug-in, which showed every parameter of these filters, the parameters
+left at their default value start in G'MIC-Qt's initial state (some hidden or disabled), the others
+shown: edit any parameter of the node to update them. The visibilities follow the values at the
+time of the edit: moving to another frame of an animation doesn't update them. Other hosts show and
+enable every parameter of these filters. Points and their checkboxes always stay visible, since a
+host draws no handle for a hidden or disabled parameter. The run makes the host wait after each
+edit, more so with a large input or a slow filter.
 
 Environment
 -----------
@@ -586,7 +594,9 @@ Environment
   stderr if the host has it; the CI tests set it on openfx's hostDemo to cover those hosts.
   Unset, the host's own property decides; any other value is ignored, with a note on stderr.
 - OFX_GMIC_FRAME_CACHE_MB: memory budget, in MB, of the cache of Output Layer "Frame" results
-  (default: 1/8 of the physical memory, between 1 and 4 GiB; 0 disables the cache).
+  and of the nodes' _persistent values (default: 1/8 of the physical memory, between 1 and 4 GiB;
+  0 disables the cache, and keeps no _persistent value). Over the budget, the least recently used
+  result or value goes; a value is then emptied, as a reset, but never while a run uses it.
   A decimal number >= 0 ("512", "0.5", "2e3"; '.' as decimal point whatever the locale,
   surrounding whitespace allowed): a sign, inf, nan, hexadecimal, other text or an overflow give
   the default, with a note on stderr.
@@ -628,8 +638,10 @@ the bundle's plug-in list (OFX_GMIC_WRITE_PLUGIN_LIST), keeps its messages on st
 After a successful render, a warning on the node (Natron: its persistent message) tells when
 Output Layer "Frame" runs the filter on every frame, because its results are too many or too
 large to keep, or one of them is empty, when Output Layer Merged couldn't merge the results (it
-then outputs Layer 0), and when a result doesn't fit the output that Resize Mode Dynamic declared
-(it is then cropped or padded). G'MIC errors stay error messages on the node. On hosts that lack
+then outputs Layer 0), when a result doesn't fit the output that Resize Mode Dynamic declared
+(it is then cropped or padded), and when the filter's _persistent variable is larger than the
+memory budget (OFX_GMIC_FRAME_CACHE_MB, see "Environment"): it is then not kept, with a line in
+the messages too. G'MIC errors stay error messages on the node. On hosts that lack
 or refuse persistent messages (OFX 1.1 hosts; DaVinci Resolve and Fusion 2026 refuse them), these warnings go to the messages
 above instead (stderr or gmic_ofx_log), one line per warning with the filter's name and the
 frame, at every render that gives them; there is no dialog, which would come at every render.

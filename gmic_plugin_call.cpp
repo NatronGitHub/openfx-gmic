@@ -289,7 +289,7 @@ int gmic_plugin_call(const GmicCall& call)
 	if (options->error_message_buffer) options->error_message_buffer[0] = '\0';
 	// a G'MIC variable has at most UINT_MAX bytes (a CImg width): fail rather than truncate (ES.46)
 	if (call.persistentIn && call.persistentIn->size() > std::numeric_limits<unsigned int>::max()) {
-		setError(options, "The _persistent variable left by the preview command is too large (" +
+		setError(options, "The _persistent variable left by the previous run is too large (" +
 		                  std::to_string(call.persistentIn->size()) + " bytes).");
 		return -1;
 	}
@@ -313,7 +313,6 @@ int gmic_plugin_call(const GmicCall& call)
 		gmic interpreter(nullptr, options->custom_commands, !options->ignore_stdlib, options->p_progress, options->p_is_abort, 0.f);
 		if (call.persistentIn) {
 			setPersistent(interpreter, *call.persistentIn);
-			std::string().swap(*call.persistentIn); // (G'MIC has its own copy)
 		}
 		interpreter.run(call.cmd, list, names);
 		if (call.statusOut) {

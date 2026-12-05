@@ -1041,6 +1041,39 @@ const PluginGlobalData& pluginGlobalData()
 // the results kept for Output Layer "Frame" (see frameCacheStore)
 static void frameCacheRelease(const void* owner);
 
+// The _persistent of the node "node" (see GmicInstanceData): one per output clip handle, shared by
+// the instances with that handle while one of them has it. The OFX spec makes clip handles, as the
+// instance data, per instance: clipGetHandle's handle "will be distanct to clip handles in any
+// other instance of the plugin" and "will be valid for the life time of the instance"
+// (ofxImageEffect.h), so on most hosts each instance has its own _persistent. Natron renders a node
+// through render clones, other instances (OfxEffectInstance::createRenderClone()) that share the
+// node's clips and parameters (HostSupport's ImageEffect::Instance copy constructor) but not its
+// instance data (kOfxPropInstanceData); they share the node's _persistent. Natron destroys the
+// clones before their node, so a handle is not reused while its entry lives.
+static std::shared_ptr<GmicPersistent> pluginNodePersistent(const void* node)
+{
+	static std::mutex mutex;
+	static std::map<const void*, std::weak_ptr<GmicPersistent>> nodes;
+	std::lock_guard<std::mutex> lock(mutex);
+	for (auto it = nodes.begin(); it != nodes.end();) {
+		it = it->second.expired() ? nodes.erase(it) : std::next(it);
+	}
+	std::weak_ptr<GmicPersistent>& entry = nodes[node];
+	std::shared_ptr<GmicPersistent> persistent = entry.lock();
+	if (!persistent) {
+		persistent = std::make_shared<GmicPersistent>();
+		entry = persistent;
+	}
+	return persistent;
+}
+
+GmicInstanceData::GmicInstanceData(const void* node)
+	: GmicInstanceData()
+{
+	_persistent = pluginNodePersistent(node);
+	_node = node;
+}
+
 GmicInstanceData::GmicInstanceData()
 	: _options()
 	, _errorMessage()
@@ -1284,9 +1317,11 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 				"compares the input and the result.";
 		}
 		if (paramType == "button") {
-			globalDataP->param[p].hint = "Runs the filter's preview command once with this button pressed, on the input "
-				"scaled down to at most 512 pixels, then sets the parameters that the filter changes in that run, as "
-				"G'MIC-Qt does after a click. Renders get 0 for it.";
+			// (a preview of the full image, "*", runs on the input at full size: see pluginRunStatus)
+			const bool fullImage = effectData.previewFactor == EffectData::PreviewFactor::FullImage;
+			globalDataP->param[p].hint = string("Runs the filter's preview command once with this button pressed, on the input") +
+				(fullImage ? "" : " scaled down to at most 512 pixels") + ", then sets the parameters that the filter "
+				"changes in that run, as G'MIC-Qt does after a click. Renders get 0 for it.";
 		}
 		if (paramType == "pointenabled") {
 			globalDataP->param[p].hint = (param.removable < 0) ?
@@ -2135,8 +2170,9 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	//   gui_preview_wh now returns the image size instead of 400x400 for small images.
 	// At a render scale (only for the filters that accept one, see pluginSupportsRenderScale), the
 	// inputs and so these sizes are at that scale, as in G'MIC-Qt's zoomed preview.
-	// _persistent is not in the command line: the filters that need it run their preview command
-	// first, which sets it for the main command (see pluginProcess).
+	// _persistent is not in the command line: each run starts with the node's (see pluginProcess),
+	// and the filters whose main command needs it run their preview command first, which may set
+	// it.
 	// Resize Mode "Downsample 1/N" runs the filter on the inputs downsampled N times (issue #310):
 	// each one's own size divided by N (scaledSize), and its pos(dx,dy) as well
 	// (gmicInputName), so that it keeps its place relative to Source, as in G'MIC-Qt's zoomed
@@ -2549,9 +2585,10 @@ static int gmicCallAbortable(OFX::ImageEffect& effect, HostProgress& hostProgres
 // and the unpremultiplication: whatever G'MIC sees, which covers the layer inputs, the frames of
 // Source given by the layer times, and upstream changes). The render window only changes the
 // output placement, done when copying; a render scale gives other input images, so another key.
-// The cache is keyed by this content key, not by
-// instance: Natron renders through instance clones, and duplicated nodes get the same results;
-// each instance refers to the key of its last Frame render, and an entry that no instance refers
+// The cache is keyed by this content key and the node, not by instance: Natron renders through
+// instance clones, which share the node (GmicInstanceData::node()), and a node's results may
+// depend on its _persistent (see pluginProcess), so duplicated nodes don't share them; each
+// instance refers to the key of its last Frame render, and an entry that no instance refers
 // to any more is dropped (another key, another Output Layer, the instance destroyed). Nothing
 // is invalidated explicitly: another key gives another entry. A filter whose key changes from
 // frame to frame anyway (a varying input, an animated parameter, Animate Random Seed) runs on
@@ -2641,6 +2678,16 @@ struct FrameCache
 	std::set<std::string> uncacheable; // keys whose results were not kept (too large, empty): not waited for
 	size_t bytes;
 	unsigned long long clock;
+	// the nodes' _persistent values (GmicPersistent), in the same budget: their size, their last
+	// use (the same clock as the entries'), and the runs using them (see PersistentRun)
+	struct PersistentEntry
+	{
+		size_t bytes = 0;
+		unsigned long long lastUse = 0;
+		int inUse = 0;
+	};
+	std::map<GmicPersistent*, PersistentEntry> persistent;
+	size_t persistentBytes = 0;
 	FrameCache() : bytes(0), clock(0) {}
 };
 
@@ -2792,6 +2839,182 @@ static bool isFrameOutside(const gmic_interface_image* images, unsigned int n)
 	return n == 1 && std::string_view(images[0].name) == kFrameOutsideName;
 }
 
+// The memory budget, frameCacheBudget(), holds the results kept for Output Layer "Frame" and the
+// nodes' _persistent values (GmicPersistent): a node's value is counted when a run replaces it, and
+// uncounted when it is emptied (clear: Inputs changed, a fave picked, the host purging its caches)
+// or when the node goes (its last instance destroyed, Natron's render clones too, which share it;
+// the plug-in is unloaded only after its instances). The copies that a run makes (its start value,
+// G'MIC's own) are freed with the run, also a failed or aborted one, and are not counted. Over the
+// budget, the least recently used goes first, a kept result or a node's value alike (its last
+// read or replacement): a value is then emptied as by clear(), so that a run that started with it
+// can't put it back; a value that a run is using (from its start to its end, see PersistentRun),
+// is never emptied. A value larger than the budget alone is not kept (the node gets none, with a log
+// line and a warning on the node): the filter then starts empty at each run, as with
+// OFX_GMIC_FRAME_CACHE_MB=0, which keeps none, silently.
+
+// OFX_GMIC_TEST_PERSISTENT_LOG=1 (a test aid): logs the values counted after each change
+static void persistentTestLog(size_t bytes, size_t nodes)
+{
+	static const bool on = [] {
+		const char* v = getenv("OFX_GMIC_TEST_PERSISTENT_LOG");
+		return v && std::string(v) == "1";
+	}();
+	// (user_filters_test.py's PERSISTENT_LOG: keep it the same)
+	if (on) gmicLog("openfx-gmic: test: _persistent: %zu bytes in %zu nodes\n", bytes, nodes);
+}
+
+// With the mutex locked: the number of nodes with a value
+static size_t persistentNodes(const FrameCache& c)
+{
+	size_t n = 0;
+	for (const auto& e : c.persistent) n += e.second.bytes > 0;
+	return n;
+}
+
+// With the mutex locked: drops the least recently used results and values (but keep's, and those
+// in use) until need more bytes fit in the budget, or nothing is left to drop
+static void frameCacheMakeRoom(FrameCache& c, size_t need, const GmicPersistent* keep, std::vector<CachedFrames>& dropped,
+	std::vector<GmicPersistent::Value>& droppedValues)
+{
+	while (c.bytes + c.persistentBytes + need > frameCacheBudget()) {
+		unsigned long long oldest = std::numeric_limits<unsigned long long>::max();
+		std::map<std::string, FrameCacheEntry>::iterator lru = c.entries.end();
+		for (auto it = c.entries.begin(); it != c.entries.end(); ++it) {
+			if (it->second.lastUse < oldest) {
+				oldest = it->second.lastUse;
+				lru = it;
+			}
+		}
+		FrameCache::PersistentEntry* value = nullptr;
+		GmicPersistent* node = nullptr;
+		for (auto& e : c.persistent) {
+			if (e.first != keep && e.second.bytes > 0 && e.second.inUse == 0 && e.second.lastUse < oldest) {
+				oldest = e.second.lastUse;
+				value = &e.second;
+				node = e.first;
+			}
+		}
+		if (value) {
+			droppedValues.push_back(node->take());
+			c.persistentBytes -= value->bytes;
+			value->bytes = 0;
+		} else if (lru != c.entries.end()) {
+			frameCacheDrop(c, lru, dropped);
+		} else {
+			return;
+		}
+	}
+}
+
+// node's value changed (set, clear): counts it, and makes room for it
+static void persistentCount(GmicPersistent* node)
+{
+	std::vector<CachedFrames> dropped; // freed after unlocking
+	std::vector<GmicPersistent::Value> droppedValues;
+	FrameCache& c = frameCache();
+	size_t bytes, nodes;
+	{
+		std::lock_guard<std::mutex> lock(c.mutex);
+		FrameCache::PersistentEntry& e = c.persistent[node];
+		const size_t size = node->size();
+		c.persistentBytes = c.persistentBytes - e.bytes + size;
+		e.bytes = size;
+		e.lastUse = ++c.clock;
+		frameCacheMakeRoom(c, 0, node, dropped, droppedValues);
+		bytes = c.persistentBytes;
+		nodes = persistentNodes(c);
+	}
+	persistentTestLog(bytes, nodes);
+}
+
+// a run starts (delta 1) or stops (-1) using node's value: one in use is never emptied (see above)
+static void persistentUse(GmicPersistent* node, int delta)
+{
+	std::vector<CachedFrames> dropped; // freed after unlocking
+	std::vector<GmicPersistent::Value> droppedValues;
+	FrameCache& c = frameCache();
+	size_t bytes, nodes;
+	{
+		std::lock_guard<std::mutex> lock(c.mutex);
+		FrameCache::PersistentEntry& e = c.persistent[node];
+		e.inUse += delta;
+		e.lastUse = ++c.clock;
+		// (values left over the budget while they were in use)
+		if (e.inUse == 0) frameCacheMakeRoom(c, 0, nullptr, dropped, droppedValues);
+		bytes = c.persistentBytes;
+		nodes = persistentNodes(c);
+	}
+	if (!droppedValues.empty()) persistentTestLog(bytes, nodes);
+}
+
+GmicPersistent::~GmicPersistent()
+{
+	FrameCache& c = frameCache();
+	size_t bytes, nodes;
+	{
+		std::lock_guard<std::mutex> lock(c.mutex);
+		const auto it = c.persistent.find(this);
+		if (it == c.persistent.end()) return;
+		c.persistentBytes -= it->second.bytes;
+		c.persistent.erase(it);
+		bytes = c.persistentBytes;
+		nodes = persistentNodes(c);
+	}
+	persistentTestLog(bytes, nodes);
+}
+
+GmicPersistent::Value GmicPersistent::get() const
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+	return _value;
+}
+
+bool GmicPersistent::set(const Value& start, Value value)
+{
+	// a value larger than the budget alone is not kept (it would empty everything else): the node
+	// gets none, as after a reset but in the same generation (the run that left it keeps its own)
+	const size_t budget = frameCacheBudget();
+	const size_t size = value.bytes ? value.bytes->size() : 0;
+	const bool tooLarge = size > budget;
+	if (tooLarge) value = Value();
+	{
+		std::lock_guard<std::mutex> lock(_mutex);
+		if (start.generation != _value.generation) return false;
+		value.generation = _value.generation;
+		_value.bytes.swap(value.bytes); // (the old value is freed after unlocking)
+		_value.inputs.swap(value.inputs);
+		_value.statusArguments.swap(value.statusArguments);
+	}
+	persistentCount(this);
+	// (OFX_GMIC_FRAME_CACHE_MB=0 keeps none: no message)
+	if (!tooLarge || budget == 0) return false;
+	// (user_filters_test.py's PERSISTENT_TOO_LARGE: keep it the same)
+	gmicLog("openfx-gmic: a _persistent value of %zu bytes is larger than the memory budget (OFX_GMIC_FRAME_CACHE_MB): not kept\n",
+	        size);
+	return true;
+}
+
+void GmicPersistent::clear()
+{
+	take(); // (the old value is freed here, unlocked)
+	persistentCount(this);
+}
+
+GmicPersistent::Value GmicPersistent::take()
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+	Value old = std::move(_value);
+	_value = Value();
+	_value.generation = old.generation + 1;
+	return old;
+}
+
+size_t GmicPersistent::size() const
+{
+	std::lock_guard<std::mutex> lock(_mutex);
+	return _value.bytes ? _value.bytes->size() : 0;
+}
+
 // keeps the results images[0..nofImages-1] under key, for the instance, with the run's warning
 // (FrameCacheEntry::warning): their buffers now belong to the cache, and their data pointers are
 // set to NULL. Results that are not usable or don't fit
@@ -2826,25 +3049,25 @@ static std::string frameCacheStore(const void* owner, const std::string& key, gm
 		images[i].data = NULL;
 	}
 	std::vector<CachedFrames> dropped; // freed after unlocking
+	std::vector<GmicPersistent::Value> droppedValues;
 	FrameCache& c = frameCache();
-	std::lock_guard<std::mutex> lock(c.mutex);
+	std::unique_lock<std::mutex> lock(c.mutex);
 	frameCacheSetOwnerKey(c, owner, key, dropped);
 	std::map<std::string, FrameCacheEntry>::iterator it = c.entries.find(key);
 	if (it != c.entries.end()) frameCacheDrop(c, it, dropped); // stored meanwhile by another instance
-	// make room: drop the least recently used entries
-	while (c.bytes + bytes > frameCacheBudget() && !c.entries.empty()) {
-		std::map<std::string, FrameCacheEntry>::iterator lru = c.entries.begin();
-		for (it = c.entries.begin(); it != c.entries.end(); ++it) {
-			if (it->second.lastUse < lru->second.lastUse) lru = it;
-		}
-		frameCacheDrop(c, lru, dropped);
-	}
+	// make room: drop the least recently used entries and values
+	frameCacheMakeRoom(c, bytes, nullptr, dropped, droppedValues);
 	FrameCacheEntry& stored = c.entries[key]; // may throw: the total is updated after
 	stored.frames.swap(entry.frames);
 	stored.bytes = bytes;
 	stored.lastUse = ++c.clock;
 	stored.warning.swap(entry.warning);
 	c.bytes += bytes;
+	if (!droppedValues.empty()) {
+		const size_t persistentBytes = c.persistentBytes, nodes = persistentNodes(c);
+		lock.unlock();
+		persistentTestLog(persistentBytes, nodes);
+	}
 	return std::string();
 }
 
@@ -2889,12 +3112,117 @@ static std::string frameCacheKey(const GlobalData* globalDataP, const std::strin
 	return key;
 }
 
+static vector<int> changedArguments(const SequenceData& before, const SequenceData& after,
+	const GlobalData* globalDataP); // (below)
+
+// The node's _persistent (GmicPersistent) as one render or run for the status sees it. It starts
+// with the node's value if that was left by a run on the same inputs (the same key of their sizes,
+// positions and pixels, as frameCacheKey's; computed only when there is a value to compare or to
+// keep), and if the parameters have the values that the statuses of the runs that left it set
+// (G'MIC-Qt sets them after each run, MainWindow::onPreviewImageAvailable(),
+// onFullImageProcessingDone(); a render can't, and a filter's preview may read a value that it set
+// with its state, e.g. Array [Random] [Jumble by Px]), else empty. done() gives it what a
+// successful run left, with the run's status (also for the next run of the same render, value()),
+// and replaces the node's value, unless the node's was emptied since. Null node: a run with no
+// _persistent of a node, which starts empty.
+class PersistentRun
+{
+public:
+	PersistentRun(GmicPersistent* node, const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int nofImages)
+		: _node(node), _sequenceDataP(sequenceDataP), _globalDataP(globalDataP), _nofImages(nofImages)
+	{
+		if (!_node) return;
+		persistentUse(_node, 1); // (before reading it: never emptied while in use)
+		_using = true;
+		try {
+			_start = _node->get();
+		} catch (...) {
+			finish();
+			throw;
+		}
+		if (!_start.bytes || _start.bytes->empty() || _start.inputs != inputsKey()) return;
+		for (const auto& arg : _start.statusArguments) {
+			if (gmicArgument(_sequenceDataP, _globalDataP, arg.first) != arg.second) return;
+		}
+		_value = _start.bytes;
+	}
+	~PersistentRun()
+	{
+		try {
+			finish();
+		} catch (...) { // (C++ Core Guidelines C.36: not out of a destructor; the count is then off)
+		}
+	}
+	// the last run left a value larger than the budget alone, which was not kept (for a warning on
+	// the node)
+	bool tooLarge() const { return _tooLarge; }
+	// the runs are over: the value is no longer in use (see tooLarge() for the result). Called by
+	// the destructor too.
+	bool finish()
+	{
+		if (_using) {
+			_using = false;
+			persistentUse(_node, -1);
+		}
+		return _tooLarge;
+	}
+	PersistentRun(const PersistentRun&) = delete;
+	PersistentRun& operator=(const PersistentRun&) = delete;
+	// _persistent at the start of the next run (null: empty)
+	const std::shared_ptr<const string>& value() const { return _value; }
+	// after a successful run, not aborted: what it left in _persistent, and its status (GmicRunState)
+	void done(string&& left, const vector<string>& status)
+	{
+		_value = left.empty() ? nullptr : std::make_shared<const string>(std::move(left));
+		// the G'MIC arguments that the status sets, as G'MIC-Qt's parameters would have them
+		if (!status.empty() && status.size() == gmicArguments(_globalDataP).size()) {
+			if (!_params) _params = *_sequenceDataP;
+			const SequenceData before = *_params;
+			if (setStatusValues(status, _globalDataP, &*_params)) {
+				for (const int i : changedArguments(before, *_params, _globalDataP)) {
+					const auto same = [i](const std::pair<int, string>& a) { return a.first == i; };
+					_statusArguments.erase(std::remove_if(_statusArguments.begin(), _statusArguments.end(), same), _statusArguments.end());
+					_statusArguments.emplace_back(i, gmicArgument(&*_params, _globalDataP, i));
+				}
+			}
+		}
+		if (!_node) return;
+		GmicPersistent::Value value;
+		value.bytes = _value;
+		if (_value) {
+			value.inputs = inputsKey();
+			value.statusArguments = _statusArguments;
+		}
+		_tooLarge = _node->set(_start, std::move(value)); // (the last run's)
+	}
+
+private:
+	const string& inputsKey()
+	{
+		if (!_inputs) _inputs = frameCacheKey(_globalDataP, string(), _sequenceDataP, _nofImages);
+		return *_inputs;
+	}
+	GmicPersistent* const _node;
+	const SequenceData* const _sequenceDataP;
+	const GlobalData* const _globalDataP;
+	const unsigned int _nofImages;
+	GmicPersistent::Value _start;
+	std::shared_ptr<const string> _value;
+	std::optional<string> _inputs;
+	bool _using = false; // (see finish)
+	bool _tooLarge = false; // (see finish)
+	std::optional<SequenceData> _params; // the parameters with the values that the statuses set
+	vector<std::pair<int, string>> _statusArguments; // those values (index in GlobalData::param, argument)
+};
+
 // the host purges its caches (kOfxActionPurgeCaches): drop all the entries (Natron renders
-// through clones, so the instance purged is not the one that refers to the entries)
+// through clones, so the instance purged is not the one that refers to the entries), and empty
+// the node's _persistent (see gmic_plugin.h)
 static void geometryCachePurge(); // (below)
 
-void pluginPurgeCaches()
+void pluginPurgeCaches(GmicInstanceData& instanceData)
 {
+	if (instanceData.persistent()) instanceData.persistent()->clear();
 	std::vector<CachedFrames> dropped; // freed after unlocking
 	FrameCache& c = frameCache();
 	std::lock_guard<std::mutex> lock(c.mutex);
@@ -3395,7 +3723,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 		call.images = images;
 		call.maxImages = (unsigned int)out.images.size();
 		call.options = &instance.options();
-		call.persistentIn = previewDone ? &state.persistent : nullptr;
+		if (previewDone) call.persistentIn = std::make_shared<const string>(std::move(state.persistent));
 		const int status = gmicCallTimed(call, run.deadline, &timedOut);
 		if (status == 0) out.nofImages = n; // (freed on return, also if discarded)
 		if (!runDone(status)) {
@@ -4061,16 +4389,17 @@ static string gmicImageName(const string& clipName)
 
 // The call of a run of the preview command for the state that it leaves (GmicRun::kPreviewState,
 // kPress): its results are discarded (the inputs, images[] too, stay unchanged), its state goes
-// to *state, and _persistent starts empty (no persistentIn)
+// to *state, and _persistent starts as persistentIn (null: empty)
 static GmicCall previewStateCall(const string& cmd, unsigned int* nofImages, gmic_interface_image* images, unsigned int maxImages,
-	gmic_interface_options* options, GmicRunState* state);
+	gmic_interface_options* options, GmicRunState* state, std::shared_ptr<const string> persistentIn);
 // (the call keeps a pointer into cmd: not from a temporary, C++ Core Guidelines ES.65)
 static GmicCall previewStateCall(string&& cmd, unsigned int* nofImages, gmic_interface_image* images, unsigned int maxImages,
-	gmic_interface_options* options, GmicRunState* state) = delete;
+	gmic_interface_options* options, GmicRunState* state, std::shared_ptr<const string> persistentIn) = delete;
 static GmicCall previewStateCall(const string& cmd, unsigned int* nofImages, gmic_interface_image* images, unsigned int maxImages,
-	gmic_interface_options* options, GmicRunState* state)
+	gmic_interface_options* options, GmicRunState* state, std::shared_ptr<const string> persistentIn)
 {
 	GmicCall call;
+	call.persistentIn = std::move(persistentIn);
 	call.cmd = cmd.c_str();
 	call.nofImages = nofImages;
 	call.images = images;
@@ -4164,14 +4493,16 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	assert(!effectData.command.empty());
 	const bool preview = (effectData.previewOnly || sequenceDataP->floatValue[PARAM_PREVIEW][0] > 0);
 	// G'MIC-Qt's Apply follows a run of the preview command, whose _persistent and status the main
-	// command gets (FilterThread.cpp, MainWindow.cpp in c-koi/gmic-qt): the filters whose main
+	// command gets (FilterThread.cpp, MainWindow.cpp in GreycLab/gmic-qt): the filters whose main
 	// command may need them (EffectData::previewFirst) run their preview command first, on the
 	// same inputs and with the same variables as with Preview/Draft Mode, its results discarded
 	// (GmicRun::kPreviewState: nothing runs after it); then the main command, with the
 	// _persistent that the preview left, and the arguments that its status gives (fullCommand).
-	// _persistent starts empty on every render, so that a render doesn't depend on the previous
-	// ones (G'MIC-Qt keeps it between its runs of a filter). If the preview command fails, the main
-	// command runs without them, as G'MIC-Qt's Apply after a failed preview.
+	// If the preview command fails, the main command runs without the status, as G'MIC-Qt's Apply
+	// after a failed preview. _persistent is the node's (GmicPersistent), as G'MIC-Qt keeps it
+	// between its runs of a filter: the first run starts with the value that the node's last
+	// successful run on the same inputs left (PersistentRun), and each successful run, not
+	// aborted, replaces it.
 	const bool previewFirst = !preview && effectData.previewFirst;
 	// the names of the inputs: layer inputs elsewhere than Source (multi-resolution) are at their
 	// pos(dx,dy) from it (see gmicInputName)
@@ -4185,12 +4516,14 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		~ResetCustomCommands() { options.custom_commands = NULL; }
 	} resetCustomCommands(instanceDataP->options());
 	string cmd = fullCommand(sequenceDataP, globalDataP, instanceDataP, nofImages, preview ? GmicRun::kPreview : GmicRun::kMain, customCommands);
+	PersistentRun persistent(instanceDataP->persistent(), sequenceDataP, globalDataP, nofImages);
 	bool aborted = false;
 	int result = 0;
 	string errmsg;
 	string warning; // shown on the node after a successful render (showRenderWarning)
-	// the preview command run first failed (shown with warning; kept with Output Layer "Frame"
-	// results, and shown again for the frames taken from them)
+	// the preview command run first failed, or the runs' _persistent was too large to keep (shown
+	// with warning; kept with Output Layer "Frame" results, and shown again for the frames taken
+	// from them)
 	string previewWarning;
 	// the result doesn't fit the output (Resize Mode Dynamic, see the copy below)
 	string geometryWarning;
@@ -4211,6 +4544,13 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	const bool useCache = frameMode && frameCacheBudget() > 0; // OFX_GMIC_FRAME_CACHE_MB=0: no cache
 	if (useCache) {
 		cacheKey = frameCacheKey(globalDataP, cmd, sequenceDataP, nofImages);
+		// the results of a node's runs may depend on its _persistent: they are that node's (and its
+		// render clones'), whatever _persistent it starts with
+		if (instanceDataP->node()) {
+			char node[32];
+			std::snprintf(node, sizeof(node), "\n%p", instanceDataP->node());
+			cacheKey += node;
+		}
 		bool outside = false;
 		cachedFrame = frameCacheFind(instanceDataP, cacheKey, frame, sequence, effect, &claim.claimed, &aborted, &outside, &previewWarning);
 		if (outside) {
@@ -4242,10 +4582,11 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 			{
 				const string previewCmd = threads + fullCommand(sequenceDataP, globalDataP, instanceDataP, nofImages, GmicRun::kPreviewState, customCommands);
 				hostProgress.setRange(0., 0.5);
-				const GmicCall call = previewStateCall(previewCmd, &nofImages, images, maxImages, &instanceDataP->options(), &state);
+				const GmicCall call = previewStateCall(previewCmd, &nofImages, images, maxImages, &instanceDataP->options(), &state, persistent.value());
 				result = gmicCallAbortable(effect, hostProgress, call, &aborted);
 			}
 			previewDone = result == 0;
+			if (previewDone && !aborted) persistent.done(std::move(state.persistent), state.status);
 			if (!previewDone && !aborted) {
 				previewError = instanceDataP->options().error_message_buffer;
 				// (render_plugins.py fails a render whose log has kPreviewFirstFailed)
@@ -4268,11 +4609,14 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 			call.images = images;
 			call.maxImages = maxImages;
 			call.options = &instanceDataP->options();
-			call.persistentIn = previewDone ? &state.persistent : nullptr;
+			call.persistentIn = persistent.value();
+			GmicRunState mainState;
+			call.stateOut = &mainState;
 			string status;
 			call.statusOut = &status;
 			result = gmicCallAbortable(effect, hostProgress, call, &aborted);
 			errmsg = string(instanceDataP->options().error_message_buffer);
+			if (result == 0 && !aborted) persistent.done(std::move(mainState.persistent), mainState.status);
 			if (result == 0 && status.compare(0, strlen(kMergeFailedStatus), kMergeFailedStatus) == 0) {
 				// G'MIC's message without its "*** Error in <commands> *** " prefix
 				string reason = status.substr(strlen(kMergeFailedStatus));
@@ -4291,6 +4635,15 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 				}
 			}
 		}
+	}
+
+	// the runs are over: their _persistent was too large to keep (shown as previewWarning, which the
+	// results kept for Output Layer "Frame" keep too). (The value stays in use until the end, after
+	// the results are kept: storing them never empties it.)
+	if (persistent.tooLarge()) {
+		const string tooLarge = "The filter's _persistent variable is larger than the memory budget (OFX_GMIC_FRAME_CACHE_MB): "
+			"it is not kept, and the next render starts without it.";
+		previewWarning = previewWarning.empty() ? tooLarge : previewWarning + "\n" + tooLarge;
 	}
 
 	// Only the host tells whether the render was aborted: G'MIC's 'quit' command also sets its
@@ -4587,7 +4940,7 @@ static vector<std::pair<int, DisplayStatus>> statusDisplay(const vector<std::opt
 	return display;
 }
 
-GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& globalData, OFX::ImageEffect& effect)
+GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& globalData, GmicPersistent* persistent, OFX::ImageEffect& effect)
 {
 	// (the names used by the PARAM_* macros)
 	SequenceData* const sequenceDataP = &sequenceData;
@@ -4608,7 +4961,9 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	// fits in kPressPreviewSize pixels (fullCommand then gives its size in _preview_width...), each
 	// one's offset from Source as well (issue #313), as G'MIC-Qt scales them (scaledSize,
 	// scaledOffset), and names them with it (GmicProcessor::updateImageNames). The status values
-	// that depend on the image size may differ slightly from a full-size run's.
+	// that depend on the image size may differ slightly from a full-size run's. Not for a filter
+	// whose preview is of the full image ("*", PreviewFactor::FullImage): G'MIC-Qt previews it on
+	// the inputs at full size (GmicProcessor::execute(), previewFromFullImage).
 	SequenceData proxy = sequenceData;
 	std::vector<std::vector<float>> proxyBuffers(nofImages);
 	{
@@ -4619,7 +4974,8 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 		// Resize Mode "Downsample 1/N" divides the size again (fullCommand): at most
 		// kPressPreviewSize in all
 		const int ds = downsampleFactorOf(&sequenceData, globalDataP);
-		if (extent > kPressPreviewSize * ds) {
+		const bool fullImage = effectData.previewFactor == EffectData::PreviewFactor::FullImage;
+		if (extent > kPressPreviewSize * ds && !fullImage) {
 			const double factor = (double)kPressPreviewSize * ds / extent;
 			const World& source = sequenceData.inWorld[0];
 			const int sourceTop = source.origin_y + scaledSize(source.height, factor);
@@ -4646,6 +5002,9 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	}
 	// (issue #313) the layers' names with their pos(dx,dy), as for a render (pluginProcess)
 	nameInputImages(&proxy, globalDataP, nofImages, images.data());
+	// (keyed by the images that the run gets: a preview image that is scaled down is not a render's
+	// input, and what the run leaves may depend on its size)
+	PersistentRun persistentRun(persistent, &proxy, globalDataP, nofImages);
 	// options of its own (and so an error message of its own): a render of the instance may run at
 	// the same time (the host calls the instance changed action from its main thread)
 	GmicInstanceData instanceData;
@@ -4661,7 +5020,8 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 			fullCommand(&proxy, globalDataP, &instanceData, nofImages, GmicRun::kPress, customCommands);
 		// (the user's Cancel stops the run: see HostProgress)
 		HostProgress hostProgress(effect, effectData.name, HostProgress::Mode::kPress);
-		const GmicCall call = previewStateCall(cmd, &nofImages, images.data(), (unsigned int)images.size(), &instanceData.options(), &state);
+		const GmicCall call = previewStateCall(cmd, &nofImages, images.data(), (unsigned int)images.size(), &instanceData.options(), &state,
+		                                       persistentRun.value());
 		bool aborted = false;
 		const int result = gmicCallAbortable(effect, hostProgress, call, &aborted);
 		if (aborted) {
@@ -4673,6 +5033,8 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 			gmicLog("G'MIC: %s: the preview command failed (%s)\n", effectData.name.c_str(), run.error.c_str());
 			return run;
 		}
+		// (as a preview run in G'MIC-Qt: GmicProcessor::onPreviewThreadFinished())
+		persistentRun.done(std::move(state.persistent), state.status);
 	}
 	run.visibility = statusDisplay(state.visibilities, globalDataP);
 	const SequenceData before = sequenceData;
