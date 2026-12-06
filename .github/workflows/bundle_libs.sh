@@ -25,8 +25,9 @@
 # Linux: nothing to do (see ci.yml).
 #
 # Limitations of the resulting bundles:
-# - macOS: the binaries require the macOS version of the build machine or newer (their minos),
-#   and a downloaded bundle must be unquarantined: xattr -dr com.apple.quarantine GMIC.ofx.bundle
+# - macOS: the binaries require the macOS version that they and the bundled libraries were built
+#   for or newer (their minos: 14.0 in CI, with Natron's macOS SDK), and a downloaded bundle must
+#   be unquarantined: xattr -dr com.apple.quarantine GMIC.ofx.bundle
 # - Windows: the bundled libstdc++/libgcc_s/libgomp/libwinpthread DLLs have the same names as the
 #   ones of an MSYS2-built host (Natron): a DLL of that name already loaded by the host is used
 #   instead of the bundled one.

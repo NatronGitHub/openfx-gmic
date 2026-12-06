@@ -116,9 +116,10 @@ Options:
 - GMIC_STATIC_DEPS: Linux only, ON (default): link zlib, libpng and FFTW statically; OFF: shared.
 - OFX_DEPLOY_BUNDLES=ON: on macOS, the install step copies the libraries into the bundle.
   GMIC.ofx targets macOS 14.0 by default (CMAKE_OSX_DEPLOYMENT_TARGET, MACOSX_DEPLOYMENT_TARGET),
-  but the copied libraries keep the macOS version they were built for. CI builds, which aren't
-  shipped, target the runner's macOS (15 on macos-15), as do the MacPorts libraries they bundle;
-  Natron's release builds, built on macOS 14, target 14.0.
+  but the copied libraries keep the macOS version they were built for: a local build with
+  MacPorts bundles libraries for the build machine's macOS. The macOS CI builds and weekly
+  bundles use Natron's macOS SDK (MacPorts libraries built for macOS 14.0, Natron 2.6's minimum),
+  so the bundle and all its libraries load on macOS 14.0, Natron's release builds' target.
 - GMIC_BUILD_TESTS=ON: also build openfx's hostDemo, for the render test, and the regression tests
   of tests/regression (run them with `ctest --test-dir <build dir>`).
 - GMIC_PLUGIN_LIST: ON (default unless cross-compiling without CMAKE_CROSSCOMPILING_EMULATOR) or
@@ -182,8 +183,8 @@ their test logs on the natron_testing pre-release
 build and tests have passed:
 - Linux x86_64, built on Rocky Linux 9: needs glibc 2.34 or later (EL9, Ubuntu 22.04, ...), the
   Natron 2.6 baseline;
-- macOS arm64: needs macOS 15 or later; remove the quarantine from the unzipped bundle before use
-  (xattr -dr com.apple.quarantine GMIC.ofx.bundle);
+- macOS arm64, built with Natron's macOS SDK: needs macOS 14.0 or later; remove the quarantine
+  from the unzipped bundle before use (xattr -dr com.apple.quarantine GMIC.ofx.bundle);
 - Windows: the bundle for x64, Arm64EC and ARM64 hosts above.
 openfx-gmic-build-rocky9-testing.zip, openfx-gmic-build-macos-testing.zip and
 openfx-gmic-build-windows_msvc-testing.zip are the latest ones, and
