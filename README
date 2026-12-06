@@ -695,7 +695,7 @@ dispatched with only=natron) runs tests/natron.
 - tests/functional/fft_smoke.sh [<sources dir>, default build/gmic] builds a G'MIC
   command-line interpreter from the build's sources and checks the FFT filters on a
   non-power-of-two image (GMIC_CLI_OUT=<path> keeps the interpreter).
-- .github/workflows/gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h> runs the repros of the
+- tests/regression/gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h> runs the repros of the
   local fixes of upstream bugs (patches/, gmic_hotfixes.gmic) with a G'MIC command-line
   interpreter built from the build's sources (fft_smoke.sh builds one, GMIC_CLI_OUT=<path>).
 - .github/workflows/hotfix_compare.sh <describe log> <gmic_stdlib_community.h> checks that the

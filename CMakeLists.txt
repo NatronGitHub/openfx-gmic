@@ -123,8 +123,8 @@ endif()
 # Ninja Multi-Config), to hostDemo-path-<config>.txt for each configuration (render_plugins.py
 # --host <build dir> [--config <config>] reads it). Off, openfx's HostSupport isn't even
 # configured. (As a subproject, openfx builds for CMAKE_OSX_ARCHITECTURES as given, the default
-# being the build machine's architecture, like the plug-in.) Also the regression tests of
-# tests/regression, run by ctest (see the end of this file). With openfx's -DOFX_PYTHON_BINDINGS=ON
+# being the build machine's architecture, like the plug-in.) Also the ctest tests of
+# tests/regression/CMakeLists.txt (see the end of this file). With openfx's -DOFX_PYTHON_BINDINGS=ON
 # (needs nanobind; NumPy to run it), also its HostSupport Python bindings, the ofxh module
 # (<build>/openfx/HostSupport/python), for user_filters_test.py --ofxh.
 option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and tests/regression (ctest)" OFF)
@@ -1020,7 +1020,7 @@ endif()
 
 ofx_deploy_bundle(GMIC)
 
-# The regression tests (tests/regression, run with ctest)
+# The ctest tests of tests/regression/CMakeLists.txt
 if(GMIC_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests/regression)

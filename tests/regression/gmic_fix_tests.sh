@@ -13,10 +13,10 @@ set -uo pipefail
 abspath() { case $1 in /*) printf '%s\n' "$1";; *) printf '%s\n' "$PWD/$1";; esac; }
 GMIC=$(abspath "$1")
 STDLIB=$2
-HERE=$(cd "$(dirname "$0")" && pwd)
+TOP=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-python3 "$HERE/hotfix_blocks.py" "$STDLIB" "$HERE/../../gmic_hotfixes.gmic" "$WORK/hotfixes.gmic" || exit 1
+python3 "$TOP/.github/workflows/hotfix_blocks.py" "$STDLIB" "$TOP/gmic_hotfixes.gmic" "$WORK/hotfixes.gmic" || exit 1
 load=(m "$WORK/hotfixes.gmic")
 mkdir "$WORK/home"
 status=0
