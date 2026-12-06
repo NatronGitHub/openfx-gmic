@@ -12,10 +12,14 @@ The definitions and checksums are those of gmicGetDefinitions() and gmicChecksum
 
 usage: hotfix_blocks.py <gmic_stdlib_community.h> <gmic_hotfixes.gmic> <output .gmic>
 """
+import os
 import re
 import sys
 
-import render_plugins  # (next to this script: its directory is on sys.path)
+# render_plugins is in tests/functional, the render test's directory
+_FUNCTIONAL_TESTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tests', 'functional')
+sys.path.insert(0, _FUNCTIONAL_TESTS)
+import render_plugins  # pylint: disable=wrong-import-position
 
 _NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,254}')
 _BLANKS = ''.join(chr(c) for c in range(33))  # as cimg::is_blank(): c <= ' '

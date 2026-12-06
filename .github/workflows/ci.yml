@@ -230,7 +230,7 @@ jobs:
       - name: Parser test (command definitions)
         run: |
           sudo locale-gen fr_FR.UTF-8
-          c++ -std=c++17 -O1 -Wall -Wextra -IHelpers .github/workflows/parser_test.cpp Helpers/gmic_parser.cpp \
+          c++ -std=c++17 -O1 -Wall -Wextra -IHelpers tests/functional/parser_test.cpp Helpers/gmic_parser.cpp \
             Helpers/gmic_faves.cpp Helpers/gmic_string.cpp Helpers/gmic_log.cpp -o parser_test
           ./parser_test
       - uses: ./.github/actions/gmic-sources
@@ -238,7 +238,7 @@ jobs:
       # (#176), and the style they give them, which no other test sees (hostDemo has no overlays)
       - name: Parser test (point arguments)
         run: |
-          c++ -std=c++17 -O1 -Wall -Wextra -IHelpers -Iopenfx/include .github/workflows/point_args_test.cpp \
+          c++ -std=c++17 -O1 -Wall -Wextra -IHelpers -Iopenfx/include tests/functional/point_args_test.cpp \
             Helpers/gmic_parser.cpp Helpers/gmic_point_style.cpp Helpers/gmic_string.cpp Helpers/gmic_log.cpp -o point_args_test
           ./point_args_test
       # static zlib and libpng built with -fPIC, linked into GMIC.ofx (GMIC_STATIC_DEPS)
@@ -268,7 +268,7 @@ jobs:
       # the default FFT (pocketfft) on a non-power-of-two image, with an interpreter built from the
       # same sources
       - name: Render FFT filters (720x576)
-        run: GMIC_CLI_OUT="$RUNNER_TEMP/gmic" .github/workflows/fft_smoke.sh build/gmic
+        run: GMIC_CLI_OUT="$RUNNER_TEMP/gmic" tests/functional/fft_smoke.sh build/gmic
       # the local fixes of G'MIC, CImg and gmic-community bugs (patches/, gmic_hotfixes.gmic):
       # their repros, with the interpreter that fft_smoke.sh built from the build's sources
       - name: Local fixes of upstream bugs
@@ -279,7 +279,7 @@ jobs:
       # multi-resolution (results resized to Source's size) covered.
       - name: Render plug-ins
         run: |
-          python3 .github/workflows/render_plugins.py --host build \
+          python3 tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset "$([ "$BUILD_VARIANTS" = true ] && echo all || echo pr)" --jobs 2
       # an OFX 1.4-only host (hostDemo --ofx14, openfx#170): only the OFX 1.4 host properties and
@@ -292,7 +292,7 @@ jobs:
         env:
           OFX_GMIC_MULTIRES: '0'
         run: |
-          python3 .github/workflows/render_plugins.py --host build --host-arg=--ofx14 --host-threads \
+          python3 tests/functional/render_plugins.py --host build --host-arg=--ofx14 --host-threads \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2 --work render-ofx14
       # the OpenMP runtime stays loaded when the host unloads GMIC.ofx (#213): libgomp, unloaded
@@ -306,7 +306,7 @@ jobs:
       - name: Check that unloading the plug-in keeps libgomp loaded
         run: |
           rm -rf ld-debug && mkdir ld-debug
-          LD_DEBUG=files LD_DEBUG_OUTPUT="$PWD/ld-debug/ld" python3 .github/workflows/render_plugins.py \
+          LD_DEBUG=files LD_DEBUG_OUTPUT="$PWD/ld-debug/ld" python3 tests/functional/render_plugins.py \
             --host build --plugins install/OFX/Plugins --list plugins.txt --only eu.gmic.ExtractObjects \
             --work render-unload
           status=0 pinned=0
@@ -365,7 +365,7 @@ jobs:
           .github/workflows/check_fft.sh install-fftw3/OFX/Plugins/GMIC.ofx.bundle fftw3
           openfx/Support/include/linuxCheckBundle.sh install-fftw3/OFX/Plugins
           PLUGIN_LIST=plugins-fftw3.txt .github/workflows/describe_plugins.sh install-fftw3/OFX/Plugins $GMIC_PLUGIN_COUNT
-          python3 .github/workflows/render_plugins.py --host build \
+          python3 tests/functional/render_plugins.py --host build \
             --plugins install-fftw3/OFX/Plugins --list plugins-fftw3.txt --stdlib build-fftw3/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2
       # GMIC_STATIC_DEPS=OFF, as Natron's release builds (whose SDK has only shared zlib and libpng,
@@ -459,7 +459,7 @@ jobs:
             tee -a "$RUNNER_TEMP/tests.txt"
       - name: Render plug-ins (subset)
         run: |
-          python3 .github/workflows/render_plugins.py --host build \
+          python3 tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # the weekly Linux package: this bundle (EL9's glibc and libstdc++, Natron 2.6's Linux
@@ -583,7 +583,7 @@ jobs:
             .github/workflows/describe_plugins.sh install/OFX/Plugins $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Render plug-ins (subset)
         run: |
-          python3 .github/workflows/render_plugins.py --host build \
+          python3 tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # with /usr/bin/curl (see check_download.sh)
@@ -609,7 +609,7 @@ jobs:
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib PLUGIN_LIST=plugins-fftw3.txt \
             .github/workflows/describe_plugins.sh build-fftw3/Plugins $GMIC_PLUGIN_COUNT
-          python3 .github/workflows/render_plugins.py --host build \
+          python3 tests/functional/render_plugins.py --host build \
             --plugins build-fftw3/Plugins --list plugins-fftw3.txt --stdlib build-fftw3/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2
       # self-contained artifact (on a copy, the install directory is left as is): the install
@@ -730,7 +730,7 @@ jobs:
             tee -a "$RUNNER_TEMP/tests.txt"
       - name: Render plug-ins (subset)
         run: |
-          python .github/workflows/render_plugins.py --host build \
+          python tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # hostDemo.exe reserves an 8 MiB stack (openfx's ofx_host_stack(),
@@ -749,7 +749,7 @@ jobs:
           MSYS2_ARG_CONV_EXCL='*' dumpbin -nologo -headers "$(cygpath -w host-1mib/hostDemo.exe)" > host-1mib/headers.txt
           grep -E '^ +100000 size of stack reserve' host-1mib/headers.txt ||
             { grep 'stack reserve' host-1mib/headers.txt; echo "FAIL: the copy of hostDemo.exe doesn't reserve 1 MiB"; exit 1; }
-          python .github/workflows/render_plugins.py --host host-1mib/hostDemo.exe \
+          python tests/functional/render_plugins.py --host host-1mib/hostDemo.exe \
             --plugins install/OFX/Plugins --list plugins.txt --work render-1mib \
             --only eu.gmic.VintageStyle,eu.gmic.PaperCuts,eu.gmic.MorphologyPainting,eu.gmic.3DConversion \
             2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
@@ -860,7 +860,7 @@ jobs:
       - name: Render plug-ins (subset)
         run: |
           set -eo pipefail
-          python3 .github/workflows/render_plugins.py --host build \
+          python3 tests/functional/render_plugins.py --host build \
             --plugins build/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2
       - name: Self-contained bundle (bundle_libs.sh), described without /ucrt64/bin
@@ -983,7 +983,7 @@ jobs:
             DESCRIBE_MSVC_CFLAGS="$5 -I$(cygpath -m "$PWD/$host/vcpkg_installed/$trip/include")" DESCRIBE_MSVC_LDFLAGS="$6" \
             PLUGIN_LIST=plugins-$n.txt .github/workflows/describe_plugins.sh "$plugins" $GMIC_PLUGIN_COUNT 2>&1 |
               tee -a "$RUNNER_TEMP/tests.txt"
-            python .github/workflows/render_plugins.py --host $host --plugins "$plugins" --list plugins-$n.txt \
+            python tests/functional/render_plugins.py --host $host --plugins "$plugins" --list plugins-$n.txt \
               --stdlib $host/gmic/gmic_stdlib_community.h --subset pr --jobs 2 --work render-$n 2>&1 |
               tee -a "$RUNNER_TEMP/tests.txt"
             echo "::endgroup::"
@@ -1166,7 +1166,7 @@ jobs:
           echo "$(tr ',' '\n' < results/differing.txt | grep -c .) plug-ins whose outputs differ"
           if [ -s results/differing.txt ]; then
             for side in release develop; do
-              (cd $side && python3 .github/workflows/render_plugins.py --host build \
+              (cd $side && python3 tests/functional/render_plugins.py --host build \
                 --plugins install/OFX/Plugins --list ../results/$side/plugins.txt --only "$(cat ../results/differing.txt)" \
                 --jobs 2 --work render-again) > results/$side/render-again.log 2>&1 || true
               tail -n 3 results/$side/render-again.log

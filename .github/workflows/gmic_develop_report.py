@@ -33,8 +33,12 @@ import json
 import math
 import os
 import re
+import sys
 
-import render_plugins  # (next to this script: its directory is on sys.path)
+# render_plugins is in tests/functional, the render test's directory
+_FUNCTIONAL_TESTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tests', 'functional')
+sys.path.insert(0, _FUNCTIONAL_TESTS)
+import render_plugins  # pylint: disable=wrong-import-position
 
 # the describe test's problems: its own FAIL lines, and the host's and the plug-in's; not the
 # plug-in count, which is compared on its own

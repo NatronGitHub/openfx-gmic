@@ -2120,7 +2120,7 @@ static int outputMessageMode(int level)
 }
 
 // in the log line of a failed preview-first run (see pluginProcess), which
-// .github/workflows/render_plugins.py (PREVIEW_FIRST_FAILED) looks for: keep them the same
+// tests/functional/render_plugins.py (PREVIEW_FIRST_FAILED) looks for: keep them the same
 static const char* const kPreviewFirstFailed = "run before the main command, failed";
 
 // The G'MIC run that a command line is for
