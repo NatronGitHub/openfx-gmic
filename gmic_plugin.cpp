@@ -3223,6 +3223,15 @@ static unsigned int inputSpectrum(const World& in)
 
 static string gmicInputName(const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int i); // (below)
 
+// A newline, then the line of input i in the keys of the results and of the probes (frameCacheKey,
+// probeKey): its G'MIC name (with its pos(dx,dy), see gmicInputName), size and number of channels
+static string inputKeyLine(const SequenceData* sequenceDataP, const GlobalData* globalDataP, unsigned int i)
+{
+	const World& w = sequenceDataP->inWorld[i];
+	return "\n" + gmicInputName(sequenceDataP, globalDataP, i) + " " + std::to_string(w.width) + "x" + std::to_string(w.height) + "x" +
+		std::to_string(inputSpectrum(w));
+}
+
 // the key of the results: the plug-in, the command line and the input images (see above), each
 // with its name, which has its pos(dx,dy) from Source (issue #319: a layer moved without a change
 // of its pixels gives other results, as in probeKey)
@@ -3231,8 +3240,7 @@ static std::string frameCacheKey(const GlobalData* globalDataP, const std::strin
 	std::string key = std::to_string(globalDataP->pluginIndex) + "\n" + cmd;
 	for (unsigned int i = 0; i < nofImages; ++i) {
 		const World& w = sequenceDataP->inWorld[i];
-		key += "\n" + gmicInputName(sequenceDataP, globalDataP, i) + " " + std::to_string(w.width) + "x" + std::to_string(w.height) +
-			"x" + std::to_string(inputSpectrum(w)) + ":";
+		key += inputKeyLine(sequenceDataP, globalDataP, i) + ":";
 		appendHash(key, w.data, (size_t)w.width * (size_t)w.height * inputSpectrum(w) * sizeof(float));
 	}
 	return key;
@@ -3907,9 +3915,7 @@ static string probeKey(SequenceData& probe, const GlobalData* globalDataP, unsig
 	string key = fullCommand(sequenceDataP, globalDataP, &instance, nofImages, preview ? GmicRun::kPreview : GmicRun::kMain, customCommands);
 	instance.options().custom_commands = NULL;
 	for (unsigned int i = 0; i < nofImages; i++) {
-		const World& in = sequenceDataP->inWorld[i];
-		key += '\n' + gmicInputName(sequenceDataP, globalDataP, i) + ' ' + std::to_string(in.width) + 'x' + std::to_string(in.height) +
-			'x' + std::to_string(inputSpectrum(in));
+		key += inputKeyLine(sequenceDataP, globalDataP, i);
 	}
 	return key + folderFingerprints(sequenceDataP, globalDataP);
 }
@@ -4118,6 +4124,20 @@ static bool probeScaled(const SequenceData& sequenceData, const GlobalData* glob
 	return true;
 }
 
+// The number of inputs that the plug-in's measuring runs get (the size prediction, the result's
+// alpha, the sequence's length): Source and the layer inputs after it, up to the first one that is
+// not connected or is empty
+static unsigned int probedInputs(const SequenceData& sequenceData, const GlobalData* globalDataP)
+{
+	unsigned int n = 0;
+	for (int i = 0; i < globalDataP->nofInputs && i < kMaxLayers; i++) {
+		const World& in = sequenceData.inWorld[i];
+		if (!sequenceData.inputConnected[i] || in.width <= 0 || in.height <= 0) break;
+		n++;
+	}
+	return n;
+}
+
 // The geometry at the real size (maintainer's decisions on #175):
 // 1. three small probes keeping Source's proportions (kProbeSizes), and two thin probes that span
 //    the real size, Source's real width x kThinSize and kThinSize x its real height (about 160k
@@ -4142,12 +4162,7 @@ static std::optional<ResultGeometry> resultGeometry(const SequenceData& sequence
 	const GlobalData* const globalDataP = &globalData;
 	const EffectData& effectData = effectDataOf(globalDataP);
 	if (effectData.command.empty()) return std::nullopt; // passes Source through
-	unsigned int nofImages = 0;
-	for (int i = 0; i < globalDataP->nofInputs && i < kMaxLayers; i++) {
-		const World& in = sequenceData.inWorld[i];
-		if (!sequenceData.inputConnected[i] || in.width <= 0 || in.height <= 0) break;
-		nofImages++;
-	}
+	const unsigned int nofImages = probedInputs(sequenceData, globalDataP);
 	if (nofImages == 0) return std::nullopt;
 	const World& source = sequenceData.inWorld[0];
 	const int longSide = std::max(source.width, source.height);
@@ -4253,12 +4268,7 @@ static std::optional<ResultGeometry> resultGeometry(const SequenceData& sequence
 // the key of the prediction for these inputs, in the same cache as the probes
 static string predictionKey(const SequenceData& sequenceData, const GlobalData* globalDataP, unsigned int& nofImages)
 {
-	nofImages = 0;
-	for (int i = 0; i < globalDataP->nofInputs && i < kMaxLayers; i++) {
-		const World& in = sequenceData.inWorld[i];
-		if (!sequenceData.inputConnected[i] || in.width <= 0 || in.height <= 0) break;
-		nofImages++;
-	}
+	nofImages = probedInputs(sequenceData, globalDataP);
 	if (nofImages == 0 || effectDataOf(globalDataP).command.empty()) return string();
 	SequenceData probe = sequenceData;
 	// (the frame only for Output Layer "Frame", which picks a result by frame: elsewhere, a playback
@@ -4398,12 +4408,7 @@ std::optional<bool> pluginResultIsOpaque(const SequenceData& sequenceData, const
 	const EffectData& effectData = effectDataOf(globalDataP);
 	if (effectData.command.empty() || effectData.sequence) return std::nullopt;
 	try {
-		unsigned int nofImages = 0;
-		for (int i = 0; i < globalDataP->nofInputs && i < kMaxLayers; i++) {
-			const World& in = sequenceData.inWorld[i];
-			if (!sequenceData.inputConnected[i] || in.width <= 0 || in.height <= 0) break;
-			nofImages++;
-		}
+		const unsigned int nofImages = probedInputs(sequenceData, globalDataP);
 		if (nofImages == 0) return std::nullopt;
 		// the images of the size prediction's first probe (resultGeometry), and outside Output Layer
 		// "Frame" its key and command line too, so that one run serves both
@@ -4455,12 +4460,7 @@ std::optional<unsigned int> pluginSequenceLength(const SequenceData& sequenceDat
 	const EffectData& effectData = effectDataOf(globalDataP);
 	if (!outputIsSequence(&sequenceData, globalDataP) || effectData.command.empty()) return std::nullopt;
 	try {
-		unsigned int nofImages = 0;
-		for (int i = 0; i < globalDataP->nofInputs && i < kMaxLayers; i++) {
-			const World& in = sequenceData.inWorld[i];
-			if (!sequenceData.inputConnected[i] || in.width <= 0 || in.height <= 0) break;
-			nofImages++;
-		}
+		const unsigned int nofImages = probedInputs(sequenceData, globalDataP);
 		if (nofImages == 0) return std::nullopt;
 		const World& source = sequenceData.inWorld[0];
 		const double scale = std::min(1., (double)kProbeSizes[0] / std::max(source.width, source.height));
@@ -4636,12 +4636,19 @@ static void clearOutput(SequenceData& sequenceData)
 	sequenceData.resultHasAlpha = true;
 }
 
+// first and second on two lines, first on top; just the other one if either is empty
+static string joinedLines(const string& first, const string& second)
+{
+	if (first.empty()) return second;
+	return second.empty() ? first : first + "\n" + second;
+}
+
 // After a render that succeeded: its warning, after the host's (SequenceData::hostWarning), on the
 // node (showRenderWarning), or no message
 static void showWarnings(OFX::ImageEffect& effect, const SequenceData& sequenceData, const string& filterName, const string& warning)
 {
 	const string& host = sequenceData.hostWarning;
-	const string all = host.empty() ? warning : (warning.empty() ? host : host + "\n" + warning);
+	const string all = joinedLines(host, warning);
 	if (all.empty()) {
 		effect.clearPersistentMessage();
 	} else {
@@ -4841,7 +4848,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	if (persistent.tooLarge()) {
 		const string tooLarge = "The filter's _persistent variable is larger than the memory budget (OFX_GMIC_FRAME_CACHE_MB): "
 			"it is not kept, and the next render starts without it.";
-		previewWarning = previewWarning.empty() ? tooLarge : previewWarning + "\n" + tooLarge;
+		previewWarning = joinedLines(previewWarning, tooLarge);
 	}
 
 	// Only the host tells whether the render was aborted: G'MIC's 'quit' command also sets its
@@ -5003,19 +5010,14 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		}
 		if (claim.claimed) { claim.claimed = false; frameCacheRunDone(cacheKey); } // the waiting renders go on
 	}
-	if (!previewWarning.empty()) {
-		warning = warning.empty() ? previewWarning : previewWarning + "\n" + warning;
-	}
-	if (!geometryWarning.empty()) {
-		warning = warning.empty() ? geometryWarning : geometryWarning + "\n" + warning;
-	}
-	if (!mergeWarning.empty()) {
-		warning = warning.empty() ? mergeWarning : mergeWarning + "\n" + warning;
-	}
+	// (each one before the lines so far: the merge's first, then the geometry's, the preview's)
+	warning = joinedLines(previewWarning, warning);
+	warning = joinedLines(geometryWarning, warning);
+	warning = joinedLines(mergeWarning, warning);
 	if (result == 0 && sequenceDataP->outputOpaque && sequenceDataP->resultHasAlpha) {
 		// (the host kept an opaque output from other values: see getClipPreferences)
 		const string opaqueWarning = "The output is declared opaque, but the result has an alpha channel, which is ignored.";
-		warning = warning.empty() ? opaqueWarning : opaqueWarning + "\n" + warning;
+		warning = joinedLines(opaqueWarning, warning);
 	}
 	if (result != 0 && !aborted) {
 		// persistent message on the node, instead of a modal message on every render
