@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs openfx-gmic's Natron tests (see README.md): headless_*.py with NatronRenderer -t, test_*.py
 # (GUI) with Natron --test.
-# Usage: run_tests.sh [test.py ...]   (default: every headless_*.py and test_*.py next to this script)
+# Usage: run_tests.sh [test.py ...]   (default: every headless_*.py and test_*.py of functional/ and
+#        regression/; a test's .gmic and .json files are next to it)
 # Environment:
 #   NATRON_BIN_DIR       the directory of the Natron and NatronRenderer launchers (required)
 #   GMIC_PLUGIN_DIR      the directory holding GMIC.ofx.bundle (required)
@@ -54,30 +55,42 @@ natron_settings=(--setting useStdOFXPluginsLocation=False --setting useBundledPl
 # the tests and Natron's helpers in one directory, which Natron puts on sys.path
 scripts=$out/scripts
 rm -rf "$scripts" && mkdir -p "$scripts" "$out/empty-natron-path" || exit 1
-cp "$here"/*.py "$here"/*.gmic "$scripts/"
+shopt -s nullglob
+cases=("$here"/functional/*.py "$here"/functional/*.gmic "$here"/regression/*.py "$here"/regression/*.gmic)
+shopt -u nullglob
+cp "$here"/*.py "${cases[@]}" "$scripts/" || exit 1
 for f in natrontest.py natronheadless.py; do
   curl -fsSL --retry 3 -o "$scripts/$f" \
     "https://raw.githubusercontent.com/NatronGitHub/Natron/${NATRON_COMMIT:-RB-2.6}/Tests/gui/$f" ||
     { echo "FAIL: cannot fetch Tests/gui/$f of Natron ${NATRON_COMMIT:-RB-2.6}"; exit 1; }
 done
 
-[ $# -gt 0 ] || set -- "$here"/headless_*.py "$here"/test_*.py
+if [ $# = 0 ]; then
+  shopt -s nullglob
+  set -- "$here"/functional/headless_*.py "$here"/regression/headless_*.py \
+    "$here"/functional/test_*.py "$here"/regression/test_*.py
+  shopt -u nullglob
+fi
 gui_display=1
 case "$(uname -s)" in
   Linux) [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || gui_display=0 ;;
 esac
+for t in "$@"; do
+  [ -f "$t" ] || { echo "FAIL: no test $t (give the path of a test of functional/ or regression/)"; exit 1; }
+done
 pass=0 fail=0 skip=0 summary=""
 for t in "$@"; do
   name=$(basename "$t" .py)
+  dir=$(cd "$(dirname "$t")" && pwd)
   o=$out/$name
   rm -rf "$o" && mkdir -p "$o/home/.config/gmic"
   # no user filter file but the test's own (the user's would change the plug-ins)
-  [ -f "$here/$name.gmic" ] && cp "$here/$name.gmic" "$o/home/.config/gmic/gmic_ofx.gmic"
+  [ -f "$dir/$name.gmic" ] && cp "$dir/$name.gmic" "$o/home/.config/gmic/gmic_ofx.gmic"
   # and the test's G'MIC-Qt faves, if any
-  [ -f "$here/$name.json" ] && cp "$here/$name.json" "$o/home/.config/gmic/gmic_qt_faves.json"
+  [ -f "$dir/$name.json" ] && cp "$dir/$name.json" "$o/home/.config/gmic/gmic_qt_faves.json"
   # the OpenFX plug-in cache is in the disk cache: shared, except with a user filter file
   cache=$out/cache
-  [ -f "$here/$name.gmic" ] && cache=$o/cache
+  [ -f "$dir/$name.gmic" ] && cache=$o/cache
   start=$(date +%s)
   case "$name" in
     headless_*) cmd=("$renderer" --no-settings "${natron_settings[@]}" -t "$scripts/$name.py") ;;
