@@ -1,0 +1,27 @@
+# a result with 5 channels, which fails the render as in G'MIC-Qt (#206)
+#@gui User File Five Channels : fx_userfile_five_channels, fx_userfile_five_channels
+fx_userfile_five_channels :
+  r 100%,100%,1,5
+
+# a filter whose preview factor ends with "+" (accurate at any zoom), so that Natron may render it
+# at a render scale (#179), rendered by user_filters_test.py at render scales 1 and 0.5: R and G
+# are the x and y percentages of the Spot point that G'MIC gets (from the point's canonical
+# coordinates, the render scale and the pixel aspect ratio), B is 255 if the preview area
+# ($_preview_x1, $_preview_y1) ends at the image's last column and row
+#@gui User File Render Scale : fx_userfile_render_scale, fx_userfile_render_scale(0)+
+#@gui : Spot = point(50,50)
+fx_userfile_render_scale :
+  fill_color {$1*2.55},{$2*2.55},{(0$_preview_x1+1==w&&0$_preview_y1+1==h)*255}
+
+# replaces the built-in 'fc' (fill_color). (skip: a command that names no argument doesn't take its
+# arguments, which G'MIC would then read as the next item, here an image 10x20x30, a second result
+# that Output Layer Merged would composite, #260)
+fc :
+  skip $*
+  f 128
+
+# a definition of its own of a command that the plug-in hot-fixes (gmic_hotfixes.gmic): it is
+# kept, with a note (no filter here calls it)
+fx_thin_edges :
+  f 0
+

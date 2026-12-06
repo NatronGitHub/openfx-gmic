@@ -338,18 +338,18 @@ jobs:
       # (/usr/bin/python3: the interpreter that ofxh is built for, see the build step)
       - name: Render filters of a user filter file
         run: |
-          /usr/bin/python3 .github/workflows/user_filters_test.py --host build --plugins install/OFX/Plugins \
+          /usr/bin/python3 tests/functional/user_filters/user_filters_test.py --host build --plugins install/OFX/Plugins \
             --stdlib build/gmic/gmic_stdlib_community.h --work render-user-file --ofxh build/openfx/HostSupport/python
       # the same file as G'MIC's filter update file (~/.config/gmic/update410.gmic, read with
       # OFX_GMIC_UPDATE_FILE=1, #180)
       - name: Render filters of a G'MIC update file
         run: |
-          python3 .github/workflows/user_filters_test.py --host build --plugins install/OFX/Plugins \
+          python3 tests/functional/user_filters/user_filters_test.py --host build --plugins install/OFX/Plugins \
             --update-file --runs 1 --work render-update-file
       # the same file as the user source (~/.gmic), read after the built-in filters (#206)
       - name: Render filters of a user source
         run: |
-          python3 .github/workflows/user_filters_test.py --host build --plugins install/OFX/Plugins \
+          python3 tests/functional/user_filters/user_filters_test.py --host build --plugins install/OFX/Plugins \
             --user-source --runs 1 --work render-user-source
       # no libcurl: G'MIC downloads with the curl command, here without any fallback (see
       # check_download.sh)

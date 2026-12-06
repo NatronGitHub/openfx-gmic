@@ -1,0 +1,28 @@
+# G'MIC-Qt's faves (#185): user_filters_test.py writes a faves file (gmic_qt_faves.json) for these.
+# User File Faves and User File Faves Twin have the same commands: a fave goes to the one of its
+# original name. The render's red, green and blue are Red, Pick / 2 and Steps / 10 (the note is
+# no argument: a fave has one value per argument).
+#@gui User File Faves : fx_userfile_faves, fx_userfile_faves_preview
+#@gui : Red = float(0.1,0,1)
+#@gui : note = note("No argument")
+#@gui : Steps = int(1,0,10)
+#@gui : Pick = choice(0,"Zero","Half","Full")
+#@gui : Flag = bool(0)
+#@gui : Tint = color(10,20,30)
+#@gui : Spot = point(50,50)
+#@gui : Label = text("before")
+#@gui User File Faves Twin : fx_userfile_faves, fx_userfile_faves_preview
+#@gui : Red = float(0.1,0,1)
+#@gui : note = note("No argument")
+#@gui : Steps = int(1,0,10)
+#@gui : Pick = choice(0,"Zero","Half","Full")
+#@gui : Flag = bool(0)
+#@gui : Tint = color(10,20,30)
+#@gui : Spot = point(50,50)
+#@gui : Label = text("before")
+fx_userfile_faves :
+  fill_color {$1*255},{$3*127.5},{$2*25.5}
+
+fx_userfile_faves_preview :
+  fill_color 255,0,255
+

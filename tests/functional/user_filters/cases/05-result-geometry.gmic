@@ -1,0 +1,106 @@
+# results of another size and position (#175), uniform opaque colours: with Resize Mode Dynamic
+# (the default), the output has the result's size and position, which the region of definition
+# declares: larger (200% x 150%), smaller (50% x 25%), at Source's bottom-left corner (they keep
+# Source's name: no position of their own, #238), and moved by the pos(10,20) of its name (10
+# pixels right and 20 down from Source's top-left corner, as G'MIC-Qt's hosts place a layer: a
+# non-zero pos makes the run's results a layout)
+#@gui User File Larger : fx_userfile_larger, fx_userfile_larger
+fx_userfile_larger :
+  r 200%,150%,1,100%,0 fill_color 255,0,0,255
+
+#@gui User File Smaller : fx_userfile_smaller, fx_userfile_smaller
+fx_userfile_smaller :
+  r 50%,25%,1,100%,0 fill_color 0,255,0,255
+
+# twice Source's height, its top half red and its bottom half green: the output's top half must
+# be red (#238: it grew up from Source's bottom edge, not down from its top edge)
+#@gui User File Taller : fx_userfile_taller, fx_userfile_taller
+fx_userfile_taller :
+  r 100%,200%,1,100%,0 f "y<h/2?[255,0,0,255]:[0,255,0,255]"
+
+# no position of their own either (#238): twice Source's size, named by gui_set_layer_name, which
+# writes G'MIC's default pos(0,0), and a "+" copy, 200% x 150%, which G'MIC names Source's name _c1
+#@gui User File Layer Name : fx_userfile_layer_name, fx_userfile_layer_name
+fx_userfile_layer_name :
+  r 200%,200%,1,100%,0 fill_color 255,255,0,255 gui_set_layer_name "[Layer Name]"
+
+#@gui User File Copy : fx_userfile_copy, fx_userfile_copy
+fx_userfile_copy :
+  +r 200%,150%,1,100%,0 rm[0] fill_color 0,255,255,255
+
+#@gui User File Shifted : fx_userfile_shifted, fx_userfile_shifted
+fx_userfile_shifted :
+  fill_color 0,0,255,255 nm "pos(10,20),name(Source)"
+
+# a size that depends on the pixels: 80 pixels wide if the pixel at (80,60) is red (in the red
+# rectangle of the test's input), else 40 (the plug-in's small probe images, gradients, which are
+# never red there), 60 high. The region of definition gets the probes' size, so the render warns
+# and crops.
+#@gui User File Content Size : fx_userfile_content_size, fx_userfile_content_size
+fx_userfile_content_size :
+  w2={i(80,60,0,0)>200&&i(80,60,0,1)<100?80:40} r $w2,60,1,100%,0 fill_color 255,255,0,255
+
+# a filter that fails on the plug-in's probe images, whose blue channel is 0 at the top-left
+# corner (as Upscale [Solver2x] did on their gradient before its hot fix, #228), and doubles the
+# test's input (blue 127.5 there). Rendered at frames 0 and 1: frame 0 has no prediction, its
+# output keeps Source's size with a warning; frame 1 gets the size that frame 0's render found.
+#@gui User File Probe Fails : fx_userfile_probe_fails, fx_userfile_probe_fails
+fx_userfile_probe_fails :
+  if !i(0,0,0,2) error "fails on the plug-in's probe images" fi
+  r 200%,200%,1,100%,0 fill_color 255,128,0,255
+
+# the same, slow instead of failing on the probe images (11 s, past the plug-in's 10 s prediction
+# budget; short waits, so that G'MIC stops at the deadline), and quick on the test's input: frame
+# 0's prediction times out, frame 1 gets the size that frame 0's render found (#228)
+#@gui User File Probe Slow : fx_userfile_probe_slow, fx_userfile_probe_slow
+fx_userfile_probe_slow :
+  if !i(0,0,0,2) repeat 110 { wait 100 } fi
+  r 200%,200%,1,100%,0 fill_color 255,128,0,255
+
+# slow on the probe images whatever their size (2 s each, as a generator), quick on other inputs:
+# on a large Source, the first two small probes make it measured at full size, without the other
+# four (#228), within the plug-in's 10 s prediction budget (six probes would run past it)
+#@gui User File Probe Generator : fx_userfile_probe_generator, fx_userfile_probe_generator
+fx_userfile_probe_generator :
+  if !i(0,0,0,2) wait 2000 fi
+  fill_color 32,64,96,255
+
+# a size that is not an affine function of the input's: sqrt(W*H) wide. The fits fail, and the
+# plug-in confirms the size with one probe at full size (rendered on the test's small Source, which
+# is probed at its own size anyway, and on a 1920x1080 Source)
+#@gui User File Area Size : fx_userfile_area_size, fx_userfile_area_size
+fx_userfile_area_size :
+  r {round(sqrt(w*h))},100%,1,100%,0 fill_color 0,255,255,255
+
+# two results, a layout, for Output Layer "Frame": frame 0 is [0], half of Source's size at
+# pos(5,6), frame 1 is [1], Source's width and half its height, with no pos (at Source's top-left
+# corner, as the results are a layout)
+#@gui User File Frames : fx_userfile_frames, fx_userfile_frames
+fx_userfile_frames :
+  fill_color 255,0,255,255 +r[0] 50%,50%,1,100%,0 r[0] 100%,50%,1,100%,0 rv nm[0] "pos(5,6),name(Small)"
+
+# a layout of 17 results, for Output Layer "Frame", half of Source's size, whose names have pos()
+# that the plug-in reads in C++ (imagePosOf) when it keeps all the results, and in G'MIC
+# (kFrameSelectCommand) when it keeps only the frame's: frame k is [k], placed at the pos that
+# user_filters_test.py's POS_NAMES[k] gives (a tab in [11]; "\{" is a brace in the name)
+#@gui User File Pos Names : fx_userfile_pos_names, fx_userfile_pos_names
+fx_userfile_pos_names :
+  r 50%,50%,1,100%,0 fill_color 255,0,255,255 [0]x16
+  nm[0] "pos( -3;+4)"
+  nm[1] "pos(3, 4)"
+  nm[2] "pos(3,4"
+  nm[3] "pos(1000001,1)"
+  nm[4] "pos(1000000,-1000000)"
+  nm[5] "pos(+,1)"
+  nm[6] "x pos(1,2) pos(7,8)"
+  nm[7] "pos(-0,-7)"
+  nm[8] "pos(5)"
+  nm[9] "pos(5,)"
+  nm[10] "pos(5,6 )"
+  nm[11] "pos(	2x3)"
+  nm[12] "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaapos(9,9)"
+  nm[13] "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaapos(9,9)"
+  nm[14] "x,\{pos(6,7)\}"
+  nm[15] "pos(6,\{7)"
+  nm[16] "pos(0,0)"
+

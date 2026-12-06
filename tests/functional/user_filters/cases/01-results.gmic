@@ -1,0 +1,71 @@
+# Filters for user_filters_test.py: a user filter file (~/.config/gmic/gmic_ofx.gmic) whose
+# filters call commands that the file defines (#168), a built-in command, and a built-in command
+# that the file replaces, two that need the state of their preview command (#206), and two with
+# push buttons (#174); it also defines a command that the plug-in hot-fixes.
+#@gui User File Test
+#@gui User File Own Command : fx_userfile_own, fx_userfile_own
+#@gui : Value = float(0.25,0,1)
+fx_userfile_own :
+  _fx_userfile_own_fill {$1*255}
+
+_fx_userfile_own_fill :
+  f $1
+
+#@gui User File Builtin Command : fx_userfile_builtin, fx_userfile_builtin
+#@gui : Value = float(0.5,0,1)
+fx_userfile_builtin :
+  fill_color {$1*255},0,255
+
+#@gui User File Override : fx_userfile_override, fx_userfile_override
+fx_userfile_override :
+  fc 10,20,30
+
+# a result with NaN (red), +inf (green) and -inf (blue): a float output gets them as an 8-bit output
+# does, 0, 1 (255) and 0, so that the host never gets a value that is not finite
+#@gui User File Non Finite : fx_userfile_nonfinite, fx_userfile_nonfinite
+fx_userfile_nonfinite :
+  to_rgb f "[nan,inf,-inf]"
+
+# a result with a depth, three red slices: the output is its first slice, red and opaque, as in
+# G'MIC-Qt, whose channels are the depth's slices apart (they came from the next slices before)
+#@gui User File Depth : fx_userfile_depth, fx_userfile_depth
+fx_userfile_depth :
+  rm 32,32,3,3,"c==0?255:0"
+
+# fills its output with 50 times the number of channels that it gets of Source: 4 (RGBA), or 3
+# (RGB) when the host says that Source is opaque, as G'MIC-Qt gets a layer without alpha
+#@gui User File Input Channels : fx_userfile_input_channels, fx_userfile_input_channels
+fx_userfile_input_channels :
+  n={s#0} channels 0,2 f {$n*50}
+
+# gives its input back, with the channels it got: an input that the host says is opaque, RGB,
+# gives an opaque output, whatever the alpha of its image
+#@gui User File Keep : fx_userfile_keep, fx_userfile_keep
+fx_userfile_keep :
+  rv
+
+# gives its input an alpha channel (opaque): the output must not be declared opaque
+#@gui User File Add Alpha : fx_userfile_add_alpha, fx_userfile_add_alpha
+fx_userfile_add_alpha :
+  to_rgba
+
+# its RGB input's top-left quarter, a result of another size without alpha: on an opaque Source,
+# the output must not be declared opaque, since the rest of Source's rectangle is transparent
+#@gui User File Opaque Crop : fx_userfile_opaque_crop, fx_userfile_opaque_crop
+fx_userfile_opaque_crop :
+  to_rgb crop 0,0,50%,50%
+
+# fills its output with 50 times its number of arguments: an empty file parameter that comes
+# last is no argument for G'MIC, as in G'MIC-Qt, which passes it as "" too (1 argument), while a
+# file name is one (2 arguments)
+#@gui User File Empty File : fx_userfile_empty_file, fx_userfile_empty_file
+#@gui : Value = float(0.5,0,1)
+#@gui : File = fileout()
+fx_userfile_empty_file :
+  to_rgb f {$#*50}
+
+# fills the image with G'MIC's $_cpus, the thread count that the plug-in sets (#188)
+#@gui User File Cpus : fx_userfile_cpus, fx_userfile_cpus
+fx_userfile_cpus :
+  f {$_cpus}
+
