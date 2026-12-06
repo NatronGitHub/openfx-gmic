@@ -1,9 +1,9 @@
 name: Continuous Integration
 
 # Natron CI policy: per PR/push, exactly three full builds plus tests (macOS 15 arm64 with the
-# system clang and MacPorts libraries, Ubuntu 24.04, Windows x64 with MSVC). Extra variants run
-# weekly or on demand: debug and C++20 builds, FFT=fftw3, GMIC_STATIC_DEPS=OFF, Rocky Linux 9
-# (GCC 11), an MSYS2 UCRT64 Windows build, and Windows on Arm (MSVC ARM64 and Arm64X on
+# system clang and Natron's macOS SDK, for macOS 14.0; Ubuntu 24.04; Windows x64 with MSVC). Extra
+# variants run weekly or on demand: debug and C++20 builds, FFT=fftw3, GMIC_STATIC_DEPS=OFF, Rocky
+# Linux 9 (GCC 11), an MSYS2 UCRT64 Windows build, and Windows on Arm (MSVC ARM64 and Arm64X on
 # windows-11-arm). The per-PR builds use C++17 (Natron RB-2.6 policy: Qt5 builds C++17, Qt6
 # builds C++20). Build artifacts are uploaded only on demand or for pre-release tags, and the
 # Windows bundle (x64 + Arm, merged) and the weekly packages (below) also weekly. On demand,
@@ -26,8 +26,9 @@ name: Continuous Integration
 # dispatches on other branches publish nothing (dispatches still upload the pkg-* artifacts).
 # The build key (weekly-inputs, then Natron's read-only weekly_key.yml in weekly-key, which also
 # keeps it as the run's weekly-key artifact) is recorded with each package. Pinned jobs: none. Every
-# job installs a rolling toolchain (apt, dnf in rockylinux:9, MacPorts, MSVC and Xcode of the runner
-# images, MSYS2), so the weekly run builds and publishes even when the key is unchanged.
+# job installs a rolling toolchain (apt, dnf in rockylinux:9, MSVC and Xcode of the runner images,
+# MSYS2), so the weekly run builds and publishes even when the key is unchanged. (macos builds with
+# Natron's pinned macOS SDK, which is in the key, but with the runner image's Xcode.)
 # "gmic: develop" runs just the job that tests G'MIC's develop sources against the pinned release
 # (gh workflow run ci.yml -f gmic=develop, see the gmic-develop job).
 #
@@ -147,6 +148,19 @@ env:
   # the weekly packages (pkg-* artifacts), weekly and on demand; only weekly-publish publishes
   # them, and only from master
   WEEKLY_PACKAGES: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  # Natron's macOS arm64 SDK for the macos job: MacPorts' /opt/local (cmake, ninja, pkg-config,
+  # libomp, zlib, libpng, expat...) built for macOS 14.0, Natron 2.6's minimum
+  # (NATRON_MACOS_RELEASE_MIN in Natron's tools/jenkins/macos-release.sh), from the macos-sdk
+  # release of NatronGitHub/Natron. Pinned by its name and its SHA-256 (the .sha256 asset), and an
+  # input of the weekly build key. The release keeps an SDK at least 30 days, and the 2 newest of
+  # each architecture: when the download fails because this one is gone, pin the newest
+  # (sdk_release.sh -R NatronGitHub/Natron find macos-sdk natron-sdk-macos-arm64-).
+  NATRON_MACOS_SDK: natron-sdk-macos-arm64-1bec2980146dea32
+  NATRON_MACOS_SDK_SHA256: cf5bae8c3a9e9b9f054f9ed66eeed42a01f4dd1079cb0523721127439b0dd5df
+  # the NatronGitHub/Natron (RB-2.6) commit of the scripts that the macos job uses (macos_sdk.sh,
+  # sdk_release.sh, tools/tart/check-minos.sh...): the same as the pin of weekly-key and
+  # weekly-publish, bumped with it (see weekly-inputs)
+  NATRON_CI: e9e396d0ae98ff004a79a24b670f8969895f37fd
 
 jobs:
   # Which jobs run: every pull request once it is ready, not drafts (this job is skipped, and with
@@ -465,8 +479,12 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  # Natron's macOS SDK (NATRON_MACOS_SDK above), unpacked into /opt/local by Natron's
+  # macos_sdk.sh as openfx-io and openfx-arena do, so that the bundle and the libraries it bundles
+  # (libomp, libpng, zlib) load on macOS 14.0, Natron 2.6's minimum, as Natron's packages do. The
+  # local build (README) still uses the developer's MacPorts.
   macos:
-    name: macOS 15 arm64 (Apple clang, MacPorts libraries)
+    name: macOS 15 arm64 (Apple clang, Natron's macOS SDK, for macOS 14.0)
     runs-on: macos-15
     # macOS arm64 runners are scarce (Natron CI policy): start only once Linux and Windows have
     # passed. Merging only requires Linux and Windows; macOS also builds weekly.
@@ -479,47 +497,81 @@ jobs:
       !cancelled() && needs.changes.outputs.run == 'true' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (needs.linux.result == 'success' && needs.windows.result == 'success'))
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash -eo pipefail {0}
     env:
       # Apple clang (the system compiler, pinned to /usr/bin so that a MacPorts clang_select can't
-      # take over clang++) with the MacPorts libraries found through MacPorts' pkg-config, and
-      # MacPorts' cmake and ninja. MacPorts LLVM/clang is not used to build on macOS.
+      # take over clang++; the Xcode of Natron's SDK, see select-xcode) with the SDK's libraries
+      # found through its pkg-config, and its cmake and ninja
       CMAKE_ARGS: -G Ninja -DCMAKE_C_COMPILER=/usr/bin/clang -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DGMIC_DOWNLOAD_DIR=${{ github.workspace }}
+      # every build of the job (and the test hosts) targets the SDK's macOS, Natron 2.6's minimum
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
     steps:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
-      # the only dependency cache on macOS: setup-macports caches the MacPorts installation
-      # (the G'MIC sources are downloaded on each run)
-      - name: Install MacPorts and dependencies
-        uses: melusina-org/setup-macports@103eded5f10979e927bffcd6d0b86cbbdb2c3bb3 # v1.1.6
+      - uses: actions/checkout@v5
         with:
-          parameters: .github/parameters/setup-macports.yaml
-      # CI builds aren't shipped: they target the runner's macOS (all openfx* repos), as the MacPorts
-      # binary archives do. Set after the MacPorts install, so that it never reaches port builds
-      # (the later fftw-3 install runs through sudo and port, which both drop it).
-      # check_macos_minos.sh compares against it. Release bundles (Natron's, built on macOS 14)
-      # target 14.0, CMakeLists.txt's default, checked by the configure below.
-      - name: Deployment target
-        run: echo "MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0" >> "$GITHUB_ENV"
-      # (setup-macports puts /opt/local/bin and /opt/local/sbin first in PATH, for every step)
-      # OFX_DEPLOY_BUNDLES: the install step copies the MacPorts libraries into the bundle
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_CI }}
+          path: natron-ci
+          persist-credentials: false
+          # macos_sdk.sh and its sdk_release.sh; restore installs MacPorts (for its macports user)
+          # with tools/tart/provision.sh, which sources tools/jenkins/macos-release.sh, as does
+          # tools/tart/check-minos.sh (the minos check below)
+          sparse-checkout: |
+            .github/workflows/macos_sdk.sh
+            .github/workflows/sdk_release.sh
+            tools/tart/provision.sh
+            tools/tart/check-minos.sh
+            tools/jenkins/macos-release.sh
+          sparse-checkout-cone-mode: false
+      # no dependency cache on macOS: the SDK and the G'MIC sources are downloaded on each run
+      - name: Download and unpack Natron's macOS SDK (macos_sdk.sh)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # the repository of the macos-sdk release (macos_sdk.sh calls sdk_release.sh without -R)
+          GH_REPO: NatronGitHub/Natron
+        run: |
+          tool=natron-ci/.github/workflows/macos_sdk.sh
+          # the asset $NATRON_MACOS_SDK.tar.zst (its parts joined, checked against its .sha256),
+          # as $RUNNER_TEMP/sdk/natron-sdk.tar.zst, then against the pinned SHA-256
+          "$tool" download "$NATRON_MACOS_SDK" release "$RUNNER_TEMP/sdk" ||
+            { echo "::error::no $NATRON_MACOS_SDK on NatronGitHub/Natron's macos-sdk release: pin a newer one (see NATRON_MACOS_SDK)"; exit 1; }
+          echo "$NATRON_MACOS_SDK_SHA256  $RUNNER_TEMP/sdk/natron-sdk.tar.zst" | shasum -a 256 -c
+          # /opt/local (and /opt/osmesa, /opt/llvm...) with their owners and modes, with
+          # Homebrew's zstd; it removes the archive
+          "$tool" restore "$RUNNER_TEMP/sdk/natron-sdk.tar.zst"
+          rm -rf "$RUNNER_TEMP/sdk"
+          # the Xcode that Natron's SDK and packages are built with
+          "$tool" select-xcode
+          # osxDeploy.sh and bundle_libs.sh must only find the SDK's libraries: /usr/local and
+          # /opt/homebrew moved away
+          "$tool" hide-homebrew
+          { echo /opt/local/sbin; echo /opt/local/bin; } >> "$GITHUB_PATH"
+          export PATH=/opt/local/bin:/opt/local/sbin:$PATH
+          # what the build needs from the SDK
+          for t in cmake ninja pkg-config; do command -v "$t"; done
+          pkg-config --modversion zlib libpng expat
+          ls /opt/local/lib/libomp/libomp.dylib
+      # OFX_DEPLOY_BUNDLES: the install step copies the SDK's libraries into the bundle
       # (osxDeploy.sh) and signs it; the describe test runs on the installed bundle, so that the
-      # deployment is tested on each PR
+      # deployment is tested on each PR. OFX_DEPLOY_STRICT_MINOS: the install fails if a bundled
+      # library needs a macOS newer than the target; Natron's check-minos.sh then checks every
+      # Mach-O file of the bundle, GMIC.ofx included.
       - name: Build and install (release, OpenMP)
         run: |
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DOFX_DEPLOY_BUNDLES=ON \
-            -DGMIC_BUILD_TESTS=ON
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DOFX_DEPLOY_STRICT_MINOS=ON -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
           ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | tee -a "$RUNNER_TEMP/tests.txt" # tests/regression
           cmake --install build --prefix install
           codesign --verify --strict install/OFX/Plugins/GMIC.ofx.bundle
           .github/workflows/check_fft.sh install/OFX/Plugins/GMIC.ofx.bundle pocketfft
           .github/workflows/check_no_libcurl.sh install/OFX/Plugins/GMIC.ofx.bundle
-          .github/workflows/check_macos_minos.sh install/OFX/Plugins/GMIC.ofx.bundle
+          natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" install/OFX/Plugins/GMIC.ofx.bundle
           # release builds: without MACOSX_DEPLOYMENT_TARGET, CMakeLists.txt defaults to 14.0
           env -u MACOSX_DEPLOYMENT_TARGET cmake -S . -B build-target14 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release
           grep -q '^CMAKE_OSX_DEPLOYMENT_TARGET:STRING=14.0$' build-target14/CMakeCache.txt
@@ -544,12 +596,13 @@ jobs:
           cmake -S . -B build-debug $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 -DGMIC_BUILD_TESTS=ON
           cmake --build build-debug -j4
           ctest --test-dir build-debug --output-on-failure --no-tests=error # tests/regression
-      # FFTW (opt-in, GPL builds only; MacPorts' fftw-3, installed here only), rendered with the
-      # hostDemo of the default build
+      # FFTW (opt-in, GPL builds only; the SDK's fftw-3, not bundled by the default build), rendered
+      # with the hostDemo of the default build. (This build isn't shipped: the SDK's libfftw3 of
+      # NATRON_MACOS_SDK needs macOS 15.0.)
       - name: Build, describe and render (release, FFT=fftw3)
         if: env.BUILD_VARIANTS == 'true'
         run: |
-          sudo port -N install fftw-3 -gfortran
+          pkg-config --modversion fftw3
           cmake -S . -B build-fftw3 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DFFT=fftw3
           cmake --build build-fftw3 -j4
           .github/workflows/check_fft.sh build-fftw3/Plugins/GMIC.ofx.bundle fftw3
@@ -560,13 +613,12 @@ jobs:
             --plugins build-fftw3/Plugins --list plugins-fftw3.txt --stdlib build-fftw3/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2
       # self-contained artifact (on a copy, the install directory is left as is): the install
-      # step's osxDeploy.sh (OFX_DEPLOY_BUNDLES) already copied the MacPorts dylibs into
+      # step's osxDeploy.sh (OFX_DEPLOY_BUNDLES) already copied the SDK's dylibs into
       # Contents/Libraries; bundle_libs.sh copies any that's missing, removes the rpaths into
       # /opt/local, signs the bundle ad hoc, and fails if a dependency is neither a system library
-      # nor bundled. Like the bundled MacPorts dylibs, GMIC.ofx targets the runner's macOS (15 on
-      # macos-15; see the Deployment target step), so the artifact needs that macOS or newer
-      # (Natron's release builds, built on macOS 14, target 14.0). It must be unquarantined after
-      # download (xattr -dr com.apple.quarantine GMIC.ofx.bundle); see the header of bundle_libs.sh.
+      # nor bundled. GMIC.ofx and every bundled dylib must load on macOS 14.0 (check-minos.sh). It
+      # must be unquarantined after download (xattr -dr com.apple.quarantine GMIC.ofx.bundle); see
+      # the header of bundle_libs.sh.
       # (also weekly: the weekly macOS package is this bundle)
       - name: Bundle libraries
         if: env.UPLOAD_ARTIFACTS == 'true' || env.WEEKLY_PACKAGES == 'true'
@@ -575,6 +627,7 @@ jobs:
           cp -R install/OFX/Plugins/GMIC.ofx.bundle Bundle/
           .github/workflows/bundle_libs.sh Bundle/GMIC.ofx.bundle
           .github/workflows/check_no_libcurl.sh Bundle/GMIC.ofx.bundle
+          natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" Bundle/GMIC.ofx.bundle
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
@@ -1262,14 +1315,15 @@ jobs:
 
   # The weekly packages (see "Weekly packages" above), weekly and on demand: the build key, then,
   # on master only, the publication. Natron's weekly_key.yml and weekly_release.yml, pinned to
-  # one commit of NatronGitHub/Natron (RB-2.6): keep both "uses:" lines and both script_refs on
-  # that commit (bump the four together).
+  # one commit of NatronGitHub/Natron (RB-2.6): keep both "uses:" lines, both script_refs and
+  # NATRON_CI (the macos job's scripts) on that commit (bump the five together).
   # The inputs of the build key (sdk_release.sh key: NAME=VALUE lines), and the PREFIXes and stable
   # names of the three packages (weekly_package.sh), for weekly-key and weekly-publish: the
   # repository's commit, its submodules, the pinned G'MIC release, a hash of the files that pin and
   # patch the G'MIC, CImg and pocketfft sources, and the workflows (the .github tree: this file, its
-  # scripts and actions, and the pins of weekly_key.yml and weekly_release.yml). No SDK:
-  # openfx-gmic uses none.
+  # scripts and actions, and the pins of weekly_key.yml and weekly_release.yml), and Natron's
+  # macOS SDK of the macos job (sdk.macos-arm64, as openfx-arena names it). Linux and Windows use no
+  # SDK.
   weekly-inputs:
     name: Weekly build key inputs
     runs-on: ubuntu-24.04
@@ -1291,6 +1345,9 @@ jobs:
           persist-credentials: false
       - id: inputs
         run: |
+          # the five pins of NatronGitHub/Natron (see above) are one commit, NATRON_CI
+          pins=$(grep -oE '(weekly_(key|release)\.yml@|script_ref: )[0-9a-f]{40}' .github/workflows/ci.yml | grep -oE '[0-9a-f]{40}' | sort -u)
+          [ "$pins" = "$NATRON_CI" ] || { echo "FAIL: the Natron pins of weekly-key and weekly-publish ($pins) are not NATRON_CI ($NATRON_CI)"; exit 1; }
           gmicver=$(sed -n 's/^GMICVER *= *//p' gmic_sources.txt)
           [ -n "$gmicver" ] || { echo "FAIL: no GMICVER in gmic_sources.txt"; exit 1; }
           inputs="self=$(git rev-parse HEAD)
@@ -1298,7 +1355,8 @@ jobs:
           submodule.SupportExt=$(git rev-parse HEAD:SupportExt)
           lib.gmic=$gmicver
           lib.gmic.sources=$(git ls-tree -r HEAD -- gmic_sources.txt gmic_hotfixes.gmic patches | sha256sum | cut -d' ' -f1)
-          workflow=$(git rev-parse HEAD:.github)"
+          workflow=$(git rev-parse HEAD:.github)
+          sdk.macos-arm64=$NATRON_MACOS_SDK"
           echo "$inputs"
           # <OS>-<arch>:<platform of the stable name, openfx-gmic-build-<platform>-testing>
           pattern='' stable=''
