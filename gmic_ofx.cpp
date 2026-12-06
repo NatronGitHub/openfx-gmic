@@ -692,7 +692,15 @@ private:
 	void pointsUpdateEnabled(int onlyParam);
 	void draftModeUpdateEnabled();
 	void predictionLimitUpdateEnabled();
-	void runStatus(double time, std::optional<int> button);
+	void runStatus(double time, std::optional<int> button, bool randomized = false);
+	// a run for the status at the end of the bracket, at time (see endChanged); randomized: it
+	// follows a press of Randomize (see _statusRandomized), which another edit undoes
+	void statusPendingAt(double time, bool randomized = false)
+	{
+		_statusPending = true;
+		_statusTime = time;
+		_statusRandomized = randomized;
+	}
 	void statusDisplayFromHost();
 	void applyStatusVisibility(const std::vector<std::pair<int, DisplayStatus>>& visibility);
 	void favesUpdateOptions();
@@ -734,6 +742,9 @@ private:
 	// the end of its instance changed bracket (see endChanged), at the time of the edit
 	bool _statusPending = false;
 	double _statusTime = 0.;
+	// the pending run for the status follows a press of Randomize (see randomize): it gets
+	// _randomized=1, as G'MIC-Qt's preview after its randomize button
+	bool _statusRandomized = false;
 	// the presses made during a run (see runStatus): (push button, time), run after it, in order
 	std::vector<std::pair<int, double>> _pressesPending;
 	// per _gd.param: the display status that the last status gave, if any (see
@@ -1428,8 +1439,7 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 		inputsUpdateVisibility();
 		_gmic.persistent()->clear();
 		if (args.reason == OFX::eChangeUserEdit && _gd.statusOnEdit) {
-			_statusPending = true;
-			_statusTime = args.time;
+			statusPendingAt(args.time);
 		}
 	}
 
@@ -1483,8 +1493,7 @@ void GMICEffect::changedParam(const OFX::InstanceChangedArgs& args, const std::s
 			if (_gd.param[i].paramType == ParamType::Button) {
 				runStatus(args.time, i); // (during a run: at the end of the bracket, see endChanged)
 			} else if (_gd.statusOnEdit) {
-				_statusPending = true;
-				_statusTime = args.time;
+				statusPendingAt(args.time);
 			}
 			break;
 		}
@@ -1548,8 +1557,7 @@ void GMICEffect::changedClip(const OFX::InstanceChangedArgs& args, const std::st
 	const bool source = clipName == inputName(0);
 	if (source) pointsMoveToSource(args.time, -1);
 	if (_gd.statusOnEdit && (source || layersUsed()) && _inputs[0]->isConnected()) {
-		_statusPending = true;
-		_statusTime = args.time;
+		statusPendingAt(args.time);
 	}
 }
 
@@ -1567,11 +1575,15 @@ void GMICEffect::endChanged(OFX::InstanceChangeReason /*reason*/)
 			// a press also runs with the values that an edit gave
 			const std::pair<int, double> press = _pressesPending.front();
 			_pressesPending.erase(_pressesPending.begin());
-			if (_pressesPending.empty()) _statusPending = false;
+			if (_pressesPending.empty()) {
+				_statusPending = false;
+				_statusRandomized = false; // (a press's run is a button's, not Randomize's)
+			}
 			runStatus(press.second, press.first);
 		} else {
 			_statusPending = false;
-			runStatus(_statusTime, std::nullopt);
+			const bool randomized = std::exchange(_statusRandomized, false);
+			runStatus(_statusTime, std::nullopt, randomized);
 		}
 	}
 }
@@ -1853,7 +1865,7 @@ void GMICEffect::predictionLimitUpdateEnabled()
 // status gives, without an undo step of their own (an undo of the user's edit is a user edit,
 // which runs the status again), and, on Natron, the visibilities (applyStatusVisibility). Its
 // errors are logged only, as the render reports them.
-void GMICEffect::runStatus(double time, std::optional<int> button)
+void GMICEffect::runStatus(double time, std::optional<int> button, bool randomized)
 {
 	const bool press = button.has_value();
 	const std::string what = press ? _gd.param[*button].displayName : std::string("status after an edit");
@@ -1897,6 +1909,7 @@ void GMICEffect::runStatus(double time, std::optional<int> button)
 	fetchParamValues(sd, inputs.firstRect, inputs.firstPAR, runT, renderScale);
 	const SequenceData atPress = sd; // the values when the run started
 	if (press) sd.floatValue[*button][0] = 1.f;
+	sd.randomized = randomized; // (_randomized, see SequenceData::randomized)
 	const GmicStatusRun run = pluginRunStatus(sd, _gd, _gmic.persistent(), *this);
 	if (run.cancelled) {
 		_pressesPending.clear(); // (the user's Cancel also drops the presses made during the run)
@@ -2023,8 +2036,7 @@ void GMICEffect::applyFave(double time)
 	// after the fave's values: a render that started before them can't keep its state
 	_gmic.persistent()->clear();
 	if (_gd.statusOnEdit) {
-		_statusPending = true;
-		_statusTime = time;
+		statusPendingAt(time);
 	}
 }
 
@@ -2062,8 +2074,7 @@ void GMICEffect::randomize(double time)
 		hostTry([&] { setParamValue(i, sd, frame, renderScale, time); });
 	}
 	if (_gd.statusOnEdit) {
-		_statusPending = true;
-		_statusTime = time;
+		statusPendingAt(time, true);
 	}
 }
 

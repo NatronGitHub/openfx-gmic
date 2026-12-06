@@ -243,6 +243,9 @@ struct SequenceData
 	// #314): the temporary folder that every folder() parameter gets instead of its value, and
 	// where every fileout() writes; empty in renders
 	std::string scratchFolder;
+	// set by the OFX glue for the run for the status that follows a press of Randomize: the run
+	// gets G'MIC-Qt's _randomized=1, every other run 0 (see fullCommand in gmic_plugin.cpp)
+	bool randomized = false;
 };
 
 // a plug-in: its G'MIC filter's parameters and the ones the plug-in adds (see pluginSetup)
