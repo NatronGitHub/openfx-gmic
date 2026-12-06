@@ -687,28 +687,38 @@ per setting, on every host.
 Tests
 -----
 
-The tests can be run locally. In CI (ci.yml), the Linux job runs all of them but tests/natron;
-the other jobs run ctest, describe_plugins.sh and render_plugins.py; the natron job (weekly, or
-dispatched with only=natron) runs tests/natron.
-- ctest --test-dir <build dir> runs the regression tests of tests/regression (CMake with
-  -DGMIC_BUILD_TESTS=ON), e.g. GMIC.ofx's unloading (plugin_unload).
-- tests/functional/fft_smoke.sh [<sources dir>, default build/gmic] builds a G'MIC
-  command-line interpreter from the build's sources and checks the FFT filters on a
-  non-power-of-two image (GMIC_CLI_OUT=<path> keeps the interpreter).
+The tests are in tests/: tests/functional checks the contracts (OpenFX, G'MIC-Qt's behaviour, the
+command line), and its user-filter and render tests also reproduce past bugs; tests/regression
+reproduces past bugs, each named by its issue; tests/natron has the tests that need Natron, in
+functional/ and regression/ too. They can be run locally. In CI (ci.yml), the Linux job runs all
+of them but tests/natron; the other jobs run ctest, describe_plugins.sh and render_plugins.py; the
+natron job (weekly, or dispatched with only=natron) runs tests/natron.
+
+- tests/functional/parser_test.cpp and point_args_test.cpp test the filter parser and the point()
+  arguments; ci.yml shows how to build and run them (no G'MIC sources needed).
+- tests/functional/fft_smoke.sh [<sources dir>, default build/gmic] builds a G'MIC command-line
+  interpreter from the build's sources and checks the FFT filters on a non-power-of-two image
+  (GMIC_CLI_OUT=<path> keeps the interpreter).
+- tests/functional/render_plugins.py renders the plug-ins with openfx's hostDemo (CMake with
+  -DGMIC_BUILD_TESTS=ON); see the script's help.
+- tests/functional/user_filters/user_filters_test.py renders the filters of a user file, made of
+  the case files in cases/ (and G'MIC's update file, --update-file, or ~/.gmic, --user-source),
+  with hostDemo; see the script's help.
+- ctest --test-dir <build dir> runs the CMake tests of tests/regression (CMake with
+  -DGMIC_BUILD_TESTS=ON): GMIC.ofx's unloading (plugin_unload).
 - tests/regression/gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h> runs the repros of the
   local fixes of upstream bugs (patches/, gmic_hotfixes.gmic) with a G'MIC command-line
   interpreter built from the build's sources (fft_smoke.sh builds one, GMIC_CLI_OUT=<path>).
-- .github/workflows/hotfix_compare.sh <describe log> <gmic_stdlib_community.h> checks that the
-  plug-in and hotfix_blocks.py (gmic_fix_tests.sh's selection) apply the same hot fixes; the log is
-  that of describe_plugins.sh with OFX_GMIC_TEST_LOG_HOTFIXES=1 and DESCRIBE_LOG=<file>.
-- tests/functional/user_filters/user_filters_test.py renders the filters of a user file (and G'MIC's update
-  file, --update-file, or ~/.gmic, --user-source) with hostDemo; see the script's help.
 - tests/natron/run_tests.sh runs the tests that need Natron (see tests/natron/README.md).
-- .github/workflows/describe_plugins.sh <dir with GMIC.ofx.bundle> <plug-in count>
-  builds a minimal OpenFX host and describes every plug-in; the built-in standard library must
-  give exactly that number of plug-ins (GMIC_PLUGIN_COUNT in ci.yml).
-- tests/functional/render_plugins.py renders the plug-ins with openfx's hostDemo (CMake with
-  -DGMIC_BUILD_TESTS=ON); see the script's help.
+
+CI also checks the build with these tools of .github/workflows:
+
+- describe_plugins.sh <dir with GMIC.ofx.bundle> <plug-in count> builds a minimal OpenFX host
+  and describes every plug-in; the built-in standard library must give exactly that number of
+  plug-ins (GMIC_PLUGIN_COUNT in ci.yml).
+- hotfix_compare.sh <describe log> <gmic_stdlib_community.h> checks that the plug-in and
+  hotfix_blocks.py (gmic_fix_tests.sh's selection) apply the same hot fixes; the log is that of
+  describe_plugins.sh with OFX_GMIC_TEST_LOG_HOTFIXES=1 and DESCRIBE_LOG=<file>.
 
 Contact
 -------
