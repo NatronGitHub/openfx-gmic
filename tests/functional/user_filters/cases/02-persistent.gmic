@@ -1,0 +1,108 @@
+# need the state that their preview command leaves (#206): the plug-in runs the preview command
+# first, as G'MIC-Qt's Apply follows a preview, then the main command with the preview's
+# _persistent and the values that the preview's status gives the parameters. The preview's own
+# result (magenta) is discarded.
+# - User File Persistent: _persistent is a string (0.75: red), read in a command that the main
+#   command calls; the status "{0.5}{3}" gives Value (green 0.5) and Steps (blue 0.3), past a
+#   note and a separator, which are no arguments.
+# - User File Persistent Store: _persistent is an image (0.25,0.5,0.75), stored with 'store'.
+#@gui User File Persistent : fx_userfile_persistent, fx_userfile_persistent_preview
+#@gui : note = note("The preview command sets the state.")
+#@gui : Value = float(0.25,0,1)
+#@gui : sep = separator()
+#@gui : Steps = int(1,0,10)
+fx_userfile_persistent :
+  _fx_userfile_persistent_fill $1,$2
+
+_fx_userfile_persistent_fill :
+  if !narg($_persistent) error "No state from the preview command" fi
+  fill_color {$_persistent*255},{$1*255},{$2*25.5}
+
+# (skip: a command that names no argument doesn't take its arguments, which G'MIC would then
+# read as the next item, here a file name)
+fx_userfile_persistent_preview :
+  skip $*
+  _persistent=0.75
+  fill_color 255,0,255
+  u "{0.5}{3}"
+
+#@gui User File Persistent Store : fx_userfile_persistent_store, fx_userfile_persistent_store_preview
+fx_userfile_persistent_store :
+  if !narg($_persistent) error "No stored state from the preview command" fi
+  $_persistent
+  fill_color[0] {-1,i[0]*255},{-1,i[1]*255},{-1,i[2]*255}
+  rm.
+
+fx_userfile_persistent_store_preview :
+  (0.25,0.5,0.75) +store. _persistent rm.
+  fill_color 255,0,255
+
+# counts its renders in _persistent, which the plug-in keeps per node between its runs on the same
+# inputs, as G'MIC-Qt keeps it for its filter: red is the count, Step at the node's first render and
+# after _persistent was emptied (a change of Inputs, a fave picked, other inputs), then Step more at
+# each render. With Fail, the render fails after it counts. Its preview command, which the plug-in
+# runs first (the main command reads _persistent), leaves _persistent as it is, but for a press of
+# Add Ten, which adds 10. Input mode "*", for Inputs.
+#@gui User File Persistent Count : fx_userfile_persistent_count, fx_userfile_persistent_count_preview : *
+#@gui : Step = int(1,1,10)
+#@gui : Fail = bool(0)
+#@gui : Add Ten = button()
+fx_userfile_persistent_count :
+  n=$1 if narg($_persistent) n={$_persistent+$1} fi
+  _persistent=$n
+  if $2 error "Fail is on" fi
+  k[0] fill_color $n,0,0,255
+
+fx_userfile_persistent_count_preview :
+  if $3 n=10 if narg($_persistent) n={$_persistent+10} fi _persistent=$n fi
+  k[0]
+
+# a preview of the full image ("*"): a press runs it on the inputs at full size, as G'MIC-Qt does,
+# not on a preview image scaled down to 512 pixels; its status gives Width the width of the image
+# that the preview got, and it sets _persistent to 7, which the next render, on the same inputs,
+# starts with: the main command's red is _persistent (0 without it), its blue 255.
+#@gui User File Full Image Press : fx_userfile_full_press, fx_userfile_full_press_preview(0)*
+#@gui : Width = int(0,0,4096)
+#@gui : Measure = button()
+fx_userfile_full_press :
+  skip $*
+  r=0 if narg($_persistent) r=$_persistent fi
+  fill_color $r,0,255,255
+
+fx_userfile_full_press_preview :
+  if $2 u "{"{w}"}{0}" _persistent=7 fi
+
+# keeps Kilobytes of random values in _persistent (an image, from 'store'), which counts in the
+# memory budget of the results kept for Output Layer "Frame" (OFX_GMIC_FRAME_CACHE_MB): red is 255
+# if the render started with it (kept since the previous one), else 0. With Fail, the render fails
+# after it read it. Input mode "*", for Inputs.
+#@gui User File Persistent Size : fx_userfile_persistent_size, fx_userfile_persistent_size_preview : *
+#@gui : Kilobytes = int(400,1,4096)
+#@gui : Fail = bool(0)
+fx_userfile_persistent_size :
+  r=0 if narg($_persistent) r=255 fi
+  if $2 error "Fail is on" fi
+  {$1*256},1,1,1,u store. _persistent
+  k[0] fill_color $r,0,0,255
+
+fx_userfile_persistent_size_preview :
+  skip $*
+  k[0]
+
+# its preview command sets _persistent, and Ready with its status, as filters whose state goes with
+# parameter values that their status sets (Array [Random] [Jumble by Px]): it fails if _persistent
+# is set and Ready is not. The plug-in can't set Ready from a render's status (G'MIC-Qt sets it
+# after each run): a render must then start with no _persistent, not with the one that the previous
+# render left. The main command (green) needs _persistent, so that the preview runs first.
+#@gui User File Persistent Status : fx_userfile_persistent_status, fx_userfile_persistent_status_preview
+#@gui : Ready = int(0,0,1)
+fx_userfile_persistent_status :
+  if !narg($_persistent) error "No state from the preview command" fi
+  fill_color 0,255,0,255
+
+fx_userfile_persistent_status_preview :
+  if {narg($_persistent)&&!$1} error "_persistent is set, Ready is not" fi
+  _persistent=1
+  u "{1}"
+  fill_color 255,0,255,255
+

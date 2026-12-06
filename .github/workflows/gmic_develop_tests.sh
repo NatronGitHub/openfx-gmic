@@ -64,10 +64,10 @@ mkdir -p "$RESULTS/render-logs"
 sed -n -e 's/^FAIL eu\.gmic\.\([A-Za-z0-9_]*\): .*/\1/p' "$RESULTS/render.log" | while read -r id; do
     cp "$TREE/render-all/$id/hostDemo.log" "$RESULTS/render-logs/$id.log" 2> /dev/null || true
 done
-run_test user_file python3 .github/workflows/user_filters_test.py --host build --plugins "$plugins" \
+run_test user_file python3 tests/functional/user_filters/user_filters_test.py --host build --plugins "$plugins" \
     --stdlib "$stdlib" --work "$TREE/render-user-file"
-run_test update_file python3 .github/workflows/user_filters_test.py --host build --plugins "$plugins" \
+run_test update_file python3 tests/functional/user_filters/user_filters_test.py --host build --plugins "$plugins" \
     --update-file --runs 1 --work "$TREE/render-update-file"
-run_test user_source python3 .github/workflows/user_filters_test.py --host build --plugins "$plugins" \
+run_test user_source python3 tests/functional/user_filters/user_filters_test.py --host build --plugins "$plugins" \
     --user-source --runs 1 --work "$TREE/render-user-source"
 exit 0

@@ -1,0 +1,240 @@
+# fills the image with what the plug-in gives G'MIC on every run, as G'MIC-Qt does (#206): R is 255
+# if $_host is ofx, G is 10*$_input_layers+$_output_mode (10: Source only, and _output_mode is 0
+# in every Output Layer mode), B is 255 if the input's layer name (pos(0,0),name(Source)) is Source
+#@gui User File Run Variables : fx_userfile_vars, fx_userfile_vars
+fx_userfile_vars :
+  nm=${-gui_layer_name}
+  fill_color {same('$_host','ofx')*255},{10*0$_input_layers+0$_output_mode},{same('$nm','Source')*255}
+
+# buttons (#174): push buttons, which renders get 0 for, as G'MIC-Qt's Apply (it follows the
+# preview that the click made, after which the button is 0 again). Pressing one runs the preview
+# command once with 1 for it, and the parameters get the values that the run's status gives.
+# - User File Button: the status sets a value of each type (Level: red 0.75, Steps: blue 0.4,
+#   past a separator); the render's green is the button, always 0. Without a press, the preview
+#   sets no status, and the values stay (red 0.25, blue 0.1).
+# - User File Status Visibility: the status hides Hidden Level ("_0") and sets it to 0.6 (red).
+#   The plug-in hides it on Natron only (#173), and with OFX_GMIC_TEST_STATUS_VISIBILITY=1: other
+#   hosts show every parameter of a filter that sets visibilities at run time (#170). It also
+#   removes the removable point Target ("nan,nan": its checkbox goes off, and the render gets
+#   nan,nan for it: blue 1).
+#@gui User File Button : fx_userfile_button, fx_userfile_button_preview
+#@gui : Level = float(0.25,0,1)
+#@gui : Press = button()
+#@gui : sep = separator()
+#@gui : Steps = int(1,0,10)
+#@gui : Mode = choice("A","B","C")
+#@gui : Flag = bool(0)
+#@gui : Tint = color(10,20,30)
+#@gui : Spot = point(25,75)
+#@gui : Label = text("before")
+fx_userfile_button :
+  fill_color {$1*255},{$2*255},{$3*25.5}
+
+fx_userfile_button_preview :
+  if $2 u "{0.75}{0}{4}{2}{1}{40,50,60}{60,40}{after}" fi
+  fill_color 255,0,255
+
+#@gui User File Status Visibility : fx_userfile_visibility, fx_userfile_visibility_preview
+#@gui : Hidden Level = float(0.2,0,1)
+#@gui : Hide = button()
+#@gui : Target = point(30,30,1)
+fx_userfile_visibility :
+  fill_color {$1*255},{$2*255},{isnan($3)*255}
+
+fx_userfile_visibility_preview :
+  if $2 u "{0.6}_0{0}{nan,nan}" fi
+  fill_color 255,0,255
+
+# the status after an edit (#173): the plug-in runs the preview command after each user edit of
+# the filter's parameters (hostDemo's -s name=value), as G'MIC-Qt's preview, and applies its
+# status: the values, and on Natron (or with OFX_GMIC_TEST_STATUS_VISIBILITY=1) the visibilities.
+# Amount starts hidden ("_0", also the note before it: "-" propagates up) and Echo disabled
+# ("_1"). Mode On: the status shows both ("_2"), gives Echo Amount's value and sets Tail to 7.
+# Mode Off: no visibility, so every parameter goes back to its initial state, and the values
+# stay. The render's red, green and blue are Amount, Echo and Tail / 10.
+#@gui User File Status Edit : fx_userfile_status, fx_userfile_status_preview
+#@gui : Mode = choice("Off","On")
+#@gui : note = note("Amount and Echo: with Mode On")
+#@gui : Amount = float(0.2,0,1)_0-
+#@gui : Echo = float(0,0,1)_1
+#@gui : Tail = int(3,0,10)
+fx_userfile_status :
+  fill_color {$2*255},{$3*255},{$4*25.5}
+
+fx_userfile_status_preview :
+  if $1 u "{"$1"}{"$2"}_2{"$2"}_2{7}" else u "{"$1"}{"$2"}{"$3"}{"$4"}" fi
+  fill_color 255,0,255
+
+# - User File Status Down: Level gives its visibility to the note after it ("+"). Mode On: the
+#   status hides Level (and so the note) and disables Other. Mode Off: the status has 2 values for
+#   3 parameters, which is ignored (logged): the states stay. The render's red is Level.
+#@gui User File Status Down : fx_userfile_status_down, fx_userfile_status_down_preview
+#@gui : Mode = choice("Off","On")
+#@gui : Level = float(0.5,0,1)_2+
+#@gui : note = note("After Level")
+#@gui : Other = int(1,0,10)
+fx_userfile_status_down :
+  fill_color {$2*255},0,{$3*25.5}
+
+fx_userfile_status_down_preview :
+  if $1 u "{"$1"}{"$2"}_0{"$3"}_1" else u "{"$1"}{"$2"}_0" fi
+  fill_color 255,0,255
+
+# - User File Status Variable: the status list is held in a variable (status=\{...}, u $status,
+#   as Mandelbrot's): an edit of A sets B to 7. The render's red and blue are A and B / 10.
+#@gui User File Status Variable : fx_userfile_status_var, fx_userfile_status_var_preview
+#@gui : A = float(0.1,0,1)
+#@gui : B = int(0,0,10)
+fx_userfile_status_var :
+  fill_color {$1*255},0,{$2*25.5}
+
+fx_userfile_status_var_preview :
+  status=\{$1\}\{7\} u $status
+  fill_color 255,0,255
+
+# - User File Status Expression: "u {expr}" is a math substitution, a number, not a status list:
+#   the plug-in runs no status after an edit (no progress with the status's id)
+#@gui User File Status Expression : fx_userfile_status_expr, fx_userfile_status_expr_preview
+#@gui : A = float(0.1,0,1)
+fx_userfile_status_expr :
+  fill_color {$1*255},0,0
+
+fx_userfile_status_expr_preview :
+  u {$1*2}
+  fill_color 255,0,255
+
+# - User File Status Main Only: the visibility markers are in the main command only, which the
+#   runs after an edit don't run: every parameter is shown and enabled (B too), as #170. Its
+#   preview sets a status without markers, which would put B back to its initial "_1" if the
+#   plug-in followed the main command's visibilities.
+#@gui User File Status Main Only : fx_userfile_status_main, fx_userfile_status_main_preview
+#@gui : A = float(0.1,0,1)
+#@gui : B = int(0,0,10)_1
+fx_userfile_status_main :
+  u "{"$1"}{"$2"}_2"
+  fill_color {$1*255},0,{$2*25.5}
+
+fx_userfile_status_main_preview :
+  u "{"$1"}{"$2"}"
+  fill_color {$1*255},0,{$2*25.5}
+
+# - User File Status Keep: an empty value "{}" keeps the parameter's value, whatever its type
+#   (#231, as G'MIC-Qt), also with a visibility ("{}_0", "{}_1"). The status sets Steps to 7 and
+#   gives "{}" for every other parameter: with Mode Keep, without a visibility; with Mode
+#   Visibility, every other parameter is hidden ("_0") or disabled ("_1"), except the point Spot,
+#   which stays shown and enabled. The main command names _persistent, so that a render runs the
+#   preview command first and gets the values that its status gives (#206): Steps 7 and the
+#   others' own, Flag on. The render's red, green and blue are Level, Flag and Steps / 10.
+#@gui User File Status Keep : fx_userfile_status_keep, fx_userfile_status_keep_preview
+#@gui : Mode = choice("Keep","Visibility")
+#@gui : Level = float(0.25,0,1)
+#@gui : Steps = int(3,0,10)
+#@gui : Pick = choice(1,"A","B","C")
+#@gui : Flag = bool(1)
+#@gui : Tint = color(10,20,30)
+#@gui : Spot = point(25,75)
+#@gui : Label = text("before")
+#@gui : Path = file("before.txt")
+#@gui : Folder = folder("before")
+fx_userfile_status_keep :
+  skip "$_persistent"
+  fill_color {$2*255},{$5*255},{$3*25.5}
+
+fx_userfile_status_keep_preview :
+  if $1 u "{}{}_0{7}_1{}_0{}_1{}_0{}_1{}_0{}_1{}_0"
+  else u "{}{}{7}{}{}{}{}{}{}{}"
+  fi
+  fill_color 255,0,255
+
+# - User File Status Text: a text() decodes the escape sequences of a value that the status gives
+#   (\n, \t, \\, \", #254, as G'MIC-Qt's TextParameter::setValueFromGmicStatus()); a file(), a
+#   folder() and a value() take it as it is. Mode On: the status gives each of them the same text.
+#   The render's blue is Mode.
+#@gui User File Status Text : fx_userfile_status_text, fx_userfile_status_text_preview
+#@gui : Mode = choice("Off","On")
+#@gui : Label = text("before")
+#@gui : Lines = text(1,"before")
+#@gui : Path = file("before.txt")
+#@gui : Folder = folder("before")
+#@gui : Constant = value(before)
+fx_userfile_status_text :
+  fill_color 0,0,{$1*255}
+
+fx_userfile_status_text_preview :
+  # (the text a\nb\tc\\d\"e, from its character codes: G'MIC's parser would read \" itself)
+  t={`[97,92,110,98,92,116,99,92,92,100,92,34,101]`}
+  if $1 u "{1}{"$t"}{"$t"}{"$t"}{"$t"}{"$t"}" fi
+  fill_color 255,0,255
+
+# - User File Status Folders: the runs of the preview command for the status (after an edit, and
+#   before a render's main command, which reads _persistent) get the user's folder() and fileout()
+#   (#291, #314: only the size and length probes get temporary ones), as G'MIC-Qt's preview: the
+#   status gives Folder and File back, as Premade Palette's does, and sets Value to 0.75 if File is
+#   a file then (an input that the preview reads), else to 0.25. The render's red and green:
+#   whether Folder is a folder and File a file in the main command; its blue is Value.
+#@gui User File Status Folders : fx_userfile_status_folders, fx_userfile_status_folders_preview
+#@gui : Folder = folder()
+#@gui : File = fileout()
+#@gui : Value = float(0.5,0,1)
+fx_userfile_status_folders :
+  skip "$_persistent"
+  fill_color {isdir(['{/${1=}}'])*255},{isfile(['{/${2=}}'])*255},{$3*255}
+
+fx_userfile_status_folders_preview :
+  folder,file="${1=}","${2=}"
+  value={isfile(['{/$file}'])?0.75:0.25}
+  u "{"$folder"}{"$file"}{"$value"}"
+  fill_color 255,0,255
+
+# - User File Status Color: the status gives each color a value that G'MIC-Qt's
+#   ColorParameter::setValue() ignores unless every channel that it reads is an integer: with Mode
+#   Text, Decimal or Empty, a channel that is not one, and both colors keep their values; with
+#   Mode Valid, Tint (no alpha) ignores a fourth value, and Alpha's 3 values are clamped to 0..255
+#   and opaque. The render is Tint (the arguments $2 to $4).
+#@gui User File Status Color : fx_userfile_status_color, fx_userfile_status_color_preview
+#@gui : Mode = choice("Off","Text","Decimal","Empty","Valid")
+#@gui : Tint = color(10,20,30)
+#@gui : Alpha = color(10,20,30,40)
+fx_userfile_status_color :
+  fill_color ${2-4}
+
+fx_userfile_status_color_preview :
+  if $1==1 u "{"$1"}{255,abc,0}{255,0,0,abc}"
+  elif $1==2 u "{"$1"}{1.5,2,3}{1,2,3,4.5}"
+  elif $1==3 u "{"$1"}{,,}{,,,}"
+  elif $1==4 u "{"$1"}{1,2,3,abc}{300,-5,3}"
+  fi
+  fill_color 255,0,255
+
+# - User File Press Place (#313): the status gives Layer -1's pos(x,y) and size on the image that
+#   the press's run got (input mode "*", rendered with Inputs at All): on a large Source, scaled
+#   down with Source, its offset from Source's top-left corner as well
+#@gui User File Press Place : fx_userfile_press_place, fx_userfile_press_place_preview : *
+#@gui : X = int(0,-10000,10000)
+#@gui : Y = int(0,-10000,10000)
+#@gui : Width = int(0,0,10000)
+#@gui : Height = int(0,0,10000)
+#@gui : Place = button()
+fx_userfile_press_place :
+  skip $*
+  k[0] fill_color 0,0,255
+
+fx_userfile_press_place_preview :
+  if $5 pos=${gui_layer_pos[1]} u "{"{arg0(0,$pos)}"}{"{arg0(1,$pos)}"}{"{w#1}"}{"{h#1}"}{0}" fi
+
+# - User File Press Size: the status gives the size of the image that the press's run got (at most
+#   512 pixels, G'MIC-Qt's preview image, also with Resize Mode "Downsample 1/2", which downsamples
+#   it again), and 0.3 for Exact, which must stay 0.3 (not the float 0.30000001...)
+#@gui User File Press Size : fx_userfile_press_size, fx_userfile_press_size_preview
+#@gui : Width = int(0,0,10000)
+#@gui : Height = int(0,0,10000)
+#@gui : Exact = float(0,0,1)
+#@gui : Size = button()
+fx_userfile_press_size :
+  skip $*
+  fill_color 0,0,255
+
+fx_userfile_press_size_preview :
+  if $4 u "{"{w}"}{"{h}"}{0.3}{0}" fi
+  fill_color 255,0,255
+

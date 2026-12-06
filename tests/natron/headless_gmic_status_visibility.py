@@ -1,7 +1,7 @@
 # openfx-gmic #173/#224, headless (NatronRenderer -t): after an edit of a filter whose preview command
 # sets a status, the plug-in applies the status: values and, on Natron, visibilities.
-# The filter is "User File Status Edit" (as in .github/workflows/user_filters.gmic), loaded from the
-# user filter file $HOME/.config/gmic/gmic_ofx.gmic, which run_tests.sh fills from
+# The filter is "User File Status Edit" (as in tests/functional/user_filters/cases/03-status.gmic),
+# loaded from the user filter file $HOME/.config/gmic/gmic_ofx.gmic, which run_tests.sh fills from
 # headless_gmic_status_visibility.gmic. Amount starts hidden ("_0") and Echo disabled ("_1"); Mode On
 # shows both ("_2") and sets Tail to 7; Mode Off goes back to the initial state, the values stay.
 import os

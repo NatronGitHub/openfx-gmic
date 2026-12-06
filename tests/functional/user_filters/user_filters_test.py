@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Render the filters of a user filter file (user_filters.gmic) and check their output (#168).
+"""Render the filters of a user filter file (cases/*.gmic) and check their output (#168).
+
+The filter file is the files of cases/, joined in the order of their names: each holds the filters
+of one area, which the checks below render (results, _persistent, status, ...).
 
 The file is installed as ~/.config/gmic/gmic_ofx.gmic in a temporary HOME, or with --update-file
 as G'MIC's filter update file (update410.gmic for GMICVER 4.1.0 in gmic_sources.txt, read with
@@ -215,6 +218,7 @@ usage: user_filters_test.py --host <hostDemo, or the CMake build directory> [--c
 """
 import argparse
 import collections
+import glob
 import json
 import math
 import os
@@ -225,12 +229,12 @@ import subprocess
 import sys
 import tempfile
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True  # no __pycache__ for render_plugins in the checkout
-# (tests/functional, the render test's directory)
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tests', 'functional'))
+sys.path.insert(0, os.path.join(HERE, '..'))  # tests/functional, the render test's directory
 import render_plugins  # pylint: disable=wrong-import-position
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+TOP = os.path.join(HERE, '..', '..', '..')  # the top-level directory of the repository
 CONTEXT = 'OfxImageEffectContextFilter'
 # plug-in id: the RGB color of its output (G'MIC's 0..255 values, divided by 255)
 EXPECTED = {
@@ -315,7 +319,7 @@ FRAME_SELECTED_NOTE = "G'MIC kept only this frame's result"
 FRAMES_PLUGIN = 'eu.gmic.UserFileFrames'
 MAGENTA = (1.0, 0.0, 1.0, 1.0)
 # User File Pos Names: the pos that the plug-in reads (imagePosOf) in each result's name, in the
-# filter's order (user_filters.gmic), as in GEOMETRY_CASES; the results are a layout, so a name
+# filter's order (cases/05-result-geometry.gmic), as in GEOMETRY_CASES; the results are a layout, so a name
 # without a valid pos is at Source's top-left corner (0, 0)
 POS_NAMES_PLUGIN = 'eu.gmic.UserFilePosNames'
 POS_NAMES = [
@@ -960,7 +964,7 @@ SEQUENCE_ANIMATED_FRAMES = ['-s', 'Frames@1=3', '-s', 'Frames@2=2', '-s', 'Frame
 
 
 def sequence_color(k):
-    """The RGBA value of frame k of SEQUENCE_PLUGIN's sequence (user_filters.gmic)."""
+    """The RGBA value of frame k of SEQUENCE_PLUGIN's sequence (cases/11-sequences.gmic)."""
     return (50 * (k + 1) / 255.0, 0.0, 1.0, 1.0)
 
 
@@ -1092,8 +1096,8 @@ def update_file_name():
         subprocess.CalledProcessError: gmic_version.sh found no GMICVER in gmic_sources.txt.
         ValueError: GMICVER is not <major>.<minor>.<patch>.
     """
-    sources = os.path.join(HERE, '..', '..', 'gmic_sources.txt')
-    version = subprocess.run(['sh', os.path.join(HERE, 'gmic_version.sh'), sources],
+    sources = os.path.join(TOP, 'gmic_sources.txt')
+    version = subprocess.run(['sh', os.path.join(TOP, '.github', 'workflows', 'gmic_version.sh'), sources],
                              stdout=subprocess.PIPE, check=True, universal_newlines=True).stdout.strip()
     match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)', version)
     if not match:
@@ -3493,8 +3497,10 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
     render_plugins.write_input(os.path.join(work, 'input.pfm'))
     render_plugins.write_input(os.path.join(work, PLACE_LAYER_FILE), *PLACE_LAYER_SIZE)
     render_plugins.write_input(os.path.join(work, PRESS_LAYER_FILE), *PRESS_LAYER_SIZE)
-    with open(os.path.join(HERE, 'user_filters.gmic'), encoding='latin-1') as f:
-        user_file = f.read()
+    user_file = ''
+    for case_file in sorted(glob.glob(os.path.join(HERE, 'cases', '*.gmic'))):
+        with open(case_file, encoding='latin-1') as f:
+            user_file += f.read()
 
     install_user_file(work, user_file, name)
     problems, logs, small = render_all(host, plugins, work, runs)
