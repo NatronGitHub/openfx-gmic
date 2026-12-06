@@ -1,5 +1,6 @@
 # Regression tests (ctest), built with GMIC_BUILD_TESTS. Each reproduces one past bug and names
-# its issue, or the upstream issue and the local patch that works around it.
+# its issue, or the upstream issue and the local patch that works around it. (gmic_fix_tests.sh,
+# next to this file, is a CI step of its own, not a ctest test.)
 
 # plugin_unload (https://github.com/NatronGitHub/openfx/issues/385, the pocketfft part:
 # https://github.com/NatronGitHub/openfx-gmic/issues/265): openfx's plugin-unload-test

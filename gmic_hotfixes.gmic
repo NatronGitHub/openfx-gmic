@@ -49,7 +49,7 @@
 #                describe test warns, and update this version.
 #
 #                A block comes with its gmic command-line check in
-#                .github/workflows/gmic_fix_tests.sh.
+#                tests/regression/gmic_fix_tests.sh.
 #
 #@openfx_gmic_hotfixes 4.1.0
 

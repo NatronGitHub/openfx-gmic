@@ -54,7 +54,7 @@ run_test hotfix_compare .github/workflows/hotfix_compare.sh "$RESULTS/describe-h
 run_test fft_smoke env GMIC_CLI_OUT="$TREE/gmic-cli" tests/functional/fft_smoke.sh build/gmic
 # the repros of the local fixes, with that interpreter (skipped without it)
 if [ -x "$TREE/gmic-cli" ]; then
-    run_test fix_tests .github/workflows/gmic_fix_tests.sh "$TREE/gmic-cli" "$stdlib"
+    run_test fix_tests tests/regression/gmic_fix_tests.sh "$TREE/gmic-cli" "$stdlib"
 fi
 run_test render python3 tests/functional/render_plugins.py --host build \
     --plugins "$plugins" --list "$RESULTS/plugins.txt" --stdlib "$stdlib" --subset all --jobs 2 \
