@@ -1,22 +1,26 @@
 # Natron tests
 
-Tests of the plug-in in Natron, for what openfx's hostDemo can't test (#233):
+Tests of the plug-in in Natron, for what openfx's hostDemo can't test (#233). The tests of a
+contract are in `functional/`, those of one past bug in `regression/`; a test's user filter file
+(`.gmic`) and faves file (`.json`) are next to it.
 
-- `test_gmic_point_*.py`: the point handles of the viewer (#176, #223), run with `Natron --test`
-  (synthetic pen and key events, pixels read in the viewer): their colours, a drag (rendered during it),
-  undo, a drop on the default value, a press off the handle's centre and a click without a drag
-  (the centre goes under the pen, as G'MIC-Qt's keypoints), removable points, and a sequence
-  generator's points at its Input Frame (on a user filter file: `test_gmic_point_input_frame.gmic`).
-- `headless_gmic_status_visibility.py`: the parameter visibilities and values that a preview command's
-  status sets after an edit (#173, #224), run with `NatronRenderer -t`, on the filter of
-  `headless_gmic_status_visibility.gmic` (given to the test as its user filter file).
-- `headless_gmic_faves.py`: G'MIC-Qt's faves in the Fave choice (#185): the options that each new
-  node reads again (Natron's dynamic choices), a pick's values and its reset, the visibilities of the
-  status run after it; with `headless_gmic_faves.gmic` as its user filter file and
-  `headless_gmic_faves.json` as its faves file (`gmic_qt_faves.json`).
-- `headless_gmic_frame_cache.py`: Output Layer "Frame" keeps the results of the layer inputs at their
-  place (#319): a layer moved between two frames, its pixels the same, makes the filter run again; on
-  the filter of `headless_gmic_frame_cache.gmic`, rendered through a DiskCache node.
+- `functional/test_gmic_point_*.py`: the point handles of the viewer (#176, #223), run with
+  `Natron --test` (synthetic pen and key events, pixels read in the viewer): their colours, a drag
+  (rendered during it), undo, a drop on the default value, a press off the handle's centre and a
+  click without a drag (the centre goes under the pen, as G'MIC-Qt's keypoints), removable points,
+  and a sequence generator's points at its Input Frame (on a user filter file:
+  `test_gmic_point_input_frame.gmic`).
+- `functional/headless_gmic_status_visibility.py`: the parameter visibilities and values that a
+  preview command's status sets after an edit (#173, #224), run with `NatronRenderer -t`, on the
+  filter of `headless_gmic_status_visibility.gmic` (given to the test as its user filter file).
+- `functional/headless_gmic_faves.py`: G'MIC-Qt's faves in the Fave choice (#185): the options that
+  each new node reads again (Natron's dynamic choices), a pick's values and its reset, the
+  visibilities of the status run after it; with `headless_gmic_faves.gmic` as its user filter file
+  and `headless_gmic_faves.json` as its faves file (`gmic_qt_faves.json`).
+- `regression/headless_gmic_frame_cache.py`: Output Layer "Frame" keeps the results of the layer
+  inputs at their place (#319): a layer moved between two frames, its pixels the same, makes the
+  filter run again; on the filter of `headless_gmic_frame_cache.gmic`, rendered through a DiskCache
+  node.
 
 `gmictest.py` has the helpers of the GUI tests. They also use Natron's `Tests/gui/natrontest.py` and
 `natronheadless.py` (see Natron's `Documentation/source/devel/guitesting.rst`), which `run_tests.sh`
