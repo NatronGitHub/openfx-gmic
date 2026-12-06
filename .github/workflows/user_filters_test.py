@@ -187,6 +187,8 @@ User File Button, without any, must not have. A press of it (hostDemo's -s Rando
 must give each of them a value in its range, as G'MIC-Qt's randomize button (a color's alpha in
 164..255, a point within Source, a text of 5 to 30 letters, digits and spaces), keep Kept, which
 has no "~", and, pressed at frame 5, give an animated parameter a key there.
+User File Randomized's status gives Randomized G'MIC-Qt's $_randomized: it must be 1 after a press
+of Randomize, and 0 after an edit, also after a press then an edit, and in renders.
 
 With the user file only (it is in G'MIC's folder), G'MIC-Qt's faves (#185). A faves file
 (gmic_qt_faves.json, FAVES) gives User File Faves, User File Faves Twin (the same commands) and User
@@ -267,6 +269,8 @@ EXPECTED = {
     'eu.gmic.UserFileLabels': (0.5, 0.5, 0.0),
     # Kept, also after a press of Randomize
     'eu.gmic.UserFileRandomize': (0.0, 0.5, 0.0),
+    # without an edit, no status run: Randomized's default, and the render's _randomized (0)
+    'eu.gmic.UserFileRandomized': (0.0, 0.5, 0.0),
     # its last three parameters (of 300)
     'eu.gmic.UserFileManyParameters': (64 / 255.0, 128 / 255.0, 192 / 255.0),
 }
@@ -996,6 +1000,8 @@ KEEP_VALUES = {'Level': 0.6, 'Steps': 7, 'Pick': 2, 'Flag': True, 'Tint': [0.2, 
 # (STATUS_TEXT_RAW), and as a text() decodes it (STATUS_TEXT)
 STATUS_TEXT_RAW = r'a\nb\tc\\d\"e'
 STATUS_TEXT = 'a\nb\tc\\d"e'
+RANDOMIZED_PLUGIN = 'eu.gmic.UserFileRandomized'
+RANDOMIZE_PARAM = 'RandomizeParameters'
 STATUS_CASES = (
     # the initial states: Amount and the note before it hidden, Echo disabled; other hosts show
     # and enable every parameter of such a filter
@@ -1064,6 +1070,14 @@ STATUS_CASES = (
     # a press's status hides Hidden Level ("_0")
     StatusCase('eu.gmic.UserFileStatusVisibility', ['-s', 'Hide'], True, (0.6, 0.0, 1.0),
                {'Hidden Level': 0.6}, {'Hidden Level': True}, {}, 1),
+    # G'MIC-Qt's _randomized: 1 for the run after a press of Randomize, 0 for the run after an
+    # edit, also one that follows a press, and for the render (red)
+    StatusCase(RANDOMIZED_PLUGIN, ['-s', RANDOMIZE_PARAM], False, (0.0, 0.1, 0.0),
+               {'Randomized': 1}, {}, {}, 1),
+    StatusCase(RANDOMIZED_PLUGIN, ['-s', 'Level=0.5'], False, (0.0, 0.0, 0.0),
+               {'Randomized': 0}, {}, {}, 1),
+    StatusCase(RANDOMIZED_PLUGIN, ['-s', RANDOMIZE_PARAM, '-s', 'Level=0.5'], False, (0.0, 0.0, 0.0),
+               {'Randomized': 0}, {}, {}, 2),
 )
 
 
@@ -3173,7 +3187,6 @@ def check_labels(host, plugins, work):
 
 
 RANDOMIZE_PLUGIN = 'eu.gmic.UserFileRandomize'
-RANDOMIZE_PARAM = 'RandomizeParameters'
 RANDOMIZE_PRESSES = 3
 RANDOMIZE_CHARSET = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ')
 

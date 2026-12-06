@@ -705,6 +705,19 @@ fx_userfile_labels :
 fx_userfile_randomize :
   fill_color 0,{$1*255},0
 
+# User File Randomized: its preview's status gives Randomized G'MIC-Qt's $_randomized, which is 1
+# for the run after a press of Randomize and 0 for the others; the render's red is the render's own
+# $_randomized (0), its green Randomized.
+#@gui User File Randomized : fx_userfile_randomized, fx_userfile_randomized_preview
+#@gui : Level = ~float(0.25,0,1)
+#@gui : Randomized = int(5,0,9)
+fx_userfile_randomized :
+  fill_color {$_randomized*255},{$2*25.5},0
+
+fx_userfile_randomized_preview :
+  u "{"$1"}{"$_randomized"}"
+  fill_color 255,0,255
+
 # more parameters than the plug-in had room for before (256, with the ones it adds): as G'MIC-Qt,
 # no limit. The render's color is the last three.
 #@gui User File Many Parameters : fx_userfile_many_params, fx_userfile_many_params

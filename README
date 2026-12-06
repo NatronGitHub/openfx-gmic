@@ -317,7 +317,9 @@ checkbox on or off, a colour (with an alpha of at least 164 of 255, if it has on
 within Source (or the project's frame), a text of 5 to 30 random letters, digits and spaces. The
 other parameters keep their values, and so does a push button, which has none. The changes are
 one undo step, made at the current frame as an edit of yours (an animated parameter gets a key
-there; in a sequence generator, at its Input Frame, where the filter reads them).
+there; in a sequence generator, at its Input Frame, where the filter reads them). A filter that
+sets parameters after each edit then runs its preview command once, as G'MIC-Qt's preview after a
+randomize, with $_randomized set to 1; every other run, renders included, gets 0.
 
 Choosing the plug-ins
 ---------------------

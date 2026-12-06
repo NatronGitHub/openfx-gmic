@@ -2280,6 +2280,11 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 	// - _preview_x0/y0/x1/y1, defined by G'MIC-Qt for the preview and when applying the filter:
 	//   e.g. the preview command of Array [Random] [Jumble by Px], which its main command calls,
 	//   crops to it.
+	// - _randomized, 1 for the run for the status that follows a press of Randomize, else 0
+	//   (SequenceData::randomized): G'MIC-Qt gives 1 to the preview that follows a press of its
+	//   randomize button, and 0 to its other previews (MainWindow::onRandomizeParameters(),
+	//   onPreviewUpdateRequested(), GmicProcessor::execute()). Its Apply doesn't define it: here
+	//   every run does, with 0, so that a render's $_randomized never depends on a press.
 	// - _preview_width/height and _preview_area_width/height only for a preview run: main
 	//   commands use them to detect a preview (Speech Bubble draws its guides). For a preview,
 	//   gui_preview_wh now returns the image size instead of 400x400 for small images.
@@ -2319,6 +2324,7 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 		" _output_mode=0" +
 		" _output_messages=" + std::to_string(outputMessageMode(verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]))) + " ";
 	env += "_preview_x0=0 _preview_y0=0 _preview_x1=" + std::to_string(extentW - 1) + " _preview_y1=" + std::to_string(extentH - 1) + " ";
+	env += string("_randomized=") + (sequenceDataP->randomized ? "1" : "0") + " ";
 	if (isPreview) {
 		env += "_preview_width=" + W + " _preview_height=" + H +
 			" _preview_area_width=" + W + " _preview_area_height=" + H + " ";
