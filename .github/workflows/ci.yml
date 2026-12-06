@@ -1316,9 +1316,9 @@ jobs:
   weekly-key:
     name: Weekly build key
     needs: weekly-inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@242c0d6b6e29166df866e9816bc53448f127f445
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd
     with:
-      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
@@ -1345,9 +1345,9 @@ jobs:
        needs.windows-bundle.result == 'success')
     permissions:
       contents: write
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@242c0d6b6e29166df866e9816bc53448f127f445
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd
     with:
-      script_ref: 242c0d6b6e29166df866e9816bc53448f127f445
+      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-key.outputs.inputs }}
