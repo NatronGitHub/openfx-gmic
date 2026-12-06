@@ -18,7 +18,7 @@ if command -v cygpath > /dev/null; then # Windows
   gmic_cache=$(cygpath -m "$cache")
 fi
 mkdir -p "$cache"
-OFX_GMIC_TEST_CURL_ONLY=1 GMIC_CACHE_PATH="$gmic_cache/" "${PYTHON:-python3}" .github/workflows/render_plugins.py --host "$host" \
+OFX_GMIC_TEST_CURL_ONLY=1 GMIC_CACHE_PATH="$gmic_cache/" "${PYTHON:-python3}" tests/functional/render_plugins.py --host "$host" \
   --plugins "$plugins" --list "$list" --only eu.gmic.AddGrain --work render-download
 find "$cache" -name 'gmic_grain*' -size +0 -exec ls -l {} + | grep . ||
   { echo "FAIL: gmic_grain.gmz was not downloaded"; exit 1; }

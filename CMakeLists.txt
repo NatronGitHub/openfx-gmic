@@ -118,7 +118,7 @@ endif()
 # EXCLUDE_FROM_ALL: openfx's libraries are only built when needed (openfx::Support).
 #
 # GMIC_BUILD_TESTS (default OFF): also build openfx's hostDemo (HostSupport/examples), the host
-# that .github/workflows/render_plugins.py renders the plug-ins with; its path is written to
+# that tests/functional/render_plugins.py renders the plug-ins with; its path is written to
 # ${CMAKE_BINARY_DIR}/hostDemo-path.txt, or, with a multi-config generator (Visual Studio, Xcode,
 # Ninja Multi-Config), to hostDemo-path-<config>.txt for each configuration (render_plugins.py
 # --host <build dir> [--config <config>] reads it). Off, openfx's HostSupport isn't even

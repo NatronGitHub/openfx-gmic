@@ -7,7 +7,7 @@
  #                keypointUnderMouse, KeypointList::Keypoint::actualRadiusFromPreviewSize), and
  #                the value its drag gives (PreviewWidget::pointInWidgetToKeypointPosition).
  #                Pure computation, for GMICPointsInteract (gmic_ofx.cpp) and its test
- #                (.github/workflows/point_args_test.cpp).
+ #                (tests/functional/point_args_test.cpp).
  #
  #  Licenses    : CeCILL-C or CeCILL v2.0, as gmic_parser.cpp
  #

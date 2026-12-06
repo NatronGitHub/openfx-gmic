@@ -51,12 +51,12 @@ run_test describe env OFX_GMIC_TEST_LOG_HOTFIXES=1 DESCRIBE_LOG="$RESULTS/descri
 # the plug-in and hotfix_blocks.py apply the same hot fixes (develop may take the "already fixed"
 # branch, which the pinned release doesn't)
 run_test hotfix_compare .github/workflows/hotfix_compare.sh "$RESULTS/describe-host.log" "$stdlib"
-run_test fft_smoke env GMIC_CLI_OUT="$TREE/gmic-cli" .github/workflows/fft_smoke.sh build/gmic
+run_test fft_smoke env GMIC_CLI_OUT="$TREE/gmic-cli" tests/functional/fft_smoke.sh build/gmic
 # the repros of the local fixes, with that interpreter (skipped without it)
 if [ -x "$TREE/gmic-cli" ]; then
     run_test fix_tests .github/workflows/gmic_fix_tests.sh "$TREE/gmic-cli" "$stdlib"
 fi
-run_test render python3 .github/workflows/render_plugins.py --host build \
+run_test render python3 tests/functional/render_plugins.py --host build \
     --plugins "$plugins" --list "$RESULTS/plugins.txt" --stdlib "$stdlib" --subset all --jobs 2 \
     --work "$TREE/render-all"
 # the host's output for each failed render (FAIL <id>: <problem>)
