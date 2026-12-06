@@ -137,22 +137,22 @@ EXPECTED_FAIL = {
                                 (TWO_INPUTS, ALL_INPUTS)),
 }
 # Plug-ins whose G'MIC result has NaN or infinite values with their default parameters, as seen
-# with G'MIC 4.0.8 in the full Linux run (--subset all), and with 4.1.0 in one full macOS run so far
-# (the same four): what is known, with the counts of NaN or infinite values in the plug-in's log
-# (NONFINITE_LOG: the plug-in replaces them, see resultToPixel), summed over the renders of a run.
-# With 4.0.8, the counts of NaN output values were the same in every run (6 Linux runs checked), so
-# they are not from a race; except for Shaded Segmentation (see its reason), their cause in the
-# filters is not found yet. Any other plug-in with NaN or infinite values fails. A listed plug-in
-# that renders without them fails with --subset all, so that the list never goes stale, and only
-# gets a warning in the pr subsets, which run on other platforms and FFT libraries.
+# with G'MIC 4.1.0 in the weekly full Linux run (--subset all) and in one full macOS run (the same
+# four, the counts below), and before with G'MIC 4.0.8 in every full Linux run: what is known, with
+# the counts of NaN or infinite values in the plug-in's log (NONFINITE_LOG: the plug-in replaces
+# them, see resultToPixel), summed over the renders of a run. With 4.0.8, the counts of NaN output
+# values were the same in every run (6 Linux runs checked), so they are not from a race; except for
+# Shaded Segmentation (see its reason), their cause in the filters is not found yet. Any other
+# plug-in with NaN or infinite values fails. A listed plug-in that renders without them fails with
+# --subset all, so that the list never goes stale, and only gets a warning in the pr subsets, which
+# run on other platforms and FFT libraries.
 KNOWN_NAN = {
-    'eu.gmic.MSPatchNR': '292 in one macOS run (146 per render; 288 NaN output values with 4.0.8, in every full '
-                         'Linux run)',
-    'eu.gmic.PosterizeRelief': '6 in one macOS run (2 NaN output values with 4.0.8, in every full Linux run)',
-    'eu.gmic.ShadedSegmentation': '115200 in one macOS run (3 channels of every pixel): segment_watershed finds '
-                                  'no seed on the test input\'s plateaus and gives one region, whose distance '
-                                  'to an edge is 3.4e38, then NaN (38400 NaN output values with 4.0.8)',
-    'eu.gmic.TargetColorSpot': '12 in one macOS run (4 NaN output values with 4.0.8, in every full Linux run)',
+    'eu.gmic.MSPatchNR': '288 on Linux, 292 on macOS (288 NaN output values with 4.0.8)',
+    'eu.gmic.PosterizeRelief': '6 (2 NaN output values with 4.0.8)',
+    'eu.gmic.ShadedSegmentation': '115200 (3 channels of every pixel): segment_watershed finds no seed on the '
+                                  'test input\'s plateaus and gives one region, whose distance to an edge is '
+                                  '3.4e38, then NaN (38400 NaN output values with 4.0.8)',
+    'eu.gmic.TargetColorSpot': '12 (4 NaN output values with 4.0.8)',
 }
 # Slow plug-ins (minutes on a CI runner): their own timeout (seconds); not in the pr subset
 TIMEOUT = {
