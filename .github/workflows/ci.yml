@@ -1278,15 +1278,17 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       # the tests' generator (Constant), from openfx-misc's rolling natron_testing bundle: log which
-      # one, so that a red run can be traced to openfx-misc
+      # one, so that a red run can be traced to openfx-misc. openfx-misc publishes only its Rocky 9
+      # Linux build, which runs here too (its plug-ins have no external dynamic dependencies).
       - name: Download openfx-misc (natron_testing)
         run: |
-          url=https://github.com/NatronGitHub/openfx-misc/releases/download/natron_testing/openfx-misc-build-ubuntu_24-testing.zip
+          asset=openfx-misc-build-rocky9-testing.zip
+          url=https://github.com/NatronGitHub/openfx-misc/releases/download/natron_testing/$asset
           mkdir natron-plugins && cd natron-plugins
           curl -fsSL --retry 3 -D headers.txt -o misc.zip "$url"
           echo "openfx-misc natron_testing: $(grep -i '^last-modified:' headers.txt | tail -n 1 | tr -d '\r')"
           gh release view natron_testing -R NatronGitHub/openfx-misc --json assets \
-            --jq '.assets[] | select(.name == "openfx-misc-build-ubuntu_24-testing.zip") | "asset updated \(.updatedAt), \(.size) bytes"' || true
+            --jq '.assets[] | select(.name == "'"$asset"'") | "asset updated \(.updatedAt), \(.size) bytes"' || true
           unzip -q misc.zip && rm misc.zip headers.txt
           find . -maxdepth 5 -name '*.ofx.bundle' | sort
         env:
