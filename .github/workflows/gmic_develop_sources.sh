@@ -14,8 +14,8 @@
 #
 # The checkout then gets a tarball as the release ones (gmic_<version>.tar.gz, <version> from
 # gmic.h's gmic_version, e.g. 4.1.0 for 410, with the files that the build extracts and
-# gmic_cli.cpp, for fft_smoke.sh), and its gmic_sources.txt, which CMakeLists.txt and the tests
-# read, names that version, with the tarball's checksum: as a G'MIC bump would, in this checkout
+# gmic_cli.cpp, for the build's gmic_cli), and its gmic_sources.txt, which CMakeLists.txt and the
+# tests read, names that version, with the tarball's checksum: as a G'MIC bump would, in this checkout
 # only. Each local patch (CIMG_PATCHES, GMIC_PATCHES) is tried on the develop sources, in order:
 # one that fails is reported and left out of gmic_sources.txt's lists, not an error. The report (Markdown)
 # gives the commits, the version and each patch's outcome.

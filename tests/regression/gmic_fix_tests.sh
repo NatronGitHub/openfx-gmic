@@ -2,8 +2,9 @@
 # shellcheck disable=SC2016 # (the G'MIC expressions are in single quotes on purpose)
 # Checks the local fixes of G'MIC, CImg and gmic-community bugs (patches/*.sh, gmic_hotfixes.gmic)
 # with a G'MIC command-line interpreter built from the sources of the build (the patched CImg.h
-# and gmic.cpp, and the build's standard library: fft_smoke.sh builds one).
+# and gmic.cpp, and the build's standard library: the build's gmic_cli, see CMakeLists.txt).
 # Usage: gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h>
+# GMIC_TIMEOUT=<command>: GNU timeout under another name (default timeout; e.g. gtimeout)
 # Each check runs a repro of an openfx-gmic issue (or pull request) and compares its output with
 # the expected one; each group names the upstream issue and the local fix that covers it, and goes
 # away with the fix once an upstream release has it. The checks load the hot fixes that the
@@ -33,7 +34,7 @@ check() {
   # user's update<version>.gmic and ~/.gmic, whose newer filter definitions may hide a bug that a
   # hot fix covers)
   out=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" \
-    timeout -s TERM "${CHECK_TIMEOUT:-300}" "$GMIC" -v -1 "${load[@]}" "$@" 2>&1) || rc=$?
+    "${GMIC_TIMEOUT:-timeout}" -s TERM "${CHECK_TIMEOUT:-300}" "$GMIC" -v -1 "${load[@]}" "$@" 2>&1) || rc=$?
   out=$(printf '%s\n' "$out" | tail -n 1)
   if [ $rc = 0 ]; then
     case $expected in

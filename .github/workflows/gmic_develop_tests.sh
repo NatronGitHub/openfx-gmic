@@ -40,8 +40,11 @@ run_test build sh -c 'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -D
 cp "$TREE/build/gmic/gmic_stdlib_community.h" "$RESULTS/"
 stdlib=build/gmic/gmic_stdlib_community.h
 plugins=install/OFX/Plugins
-# tests/regression (ctest), as ci.yml's linux job
-run_test regression ctest --test-dir build --output-on-failure --no-tests=error
+# tests/functional and tests/regression (ctest), as ci.yml's linux job: the parser, point and FFT
+# tests, plugin_unload, and the repros of the local fixes (gmic_fix_tests.sh), with the build's
+# G'MIC interpreter (gmic_cli)
+run_test functional ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+run_test regression ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V
 
 # (OFX_GMIC_TEST_LOG_HOTFIXES=1: the plug-in also logs the hot fixes that it applies, and those
 # that G'MIC no longer needs)
@@ -51,11 +54,6 @@ run_test describe env OFX_GMIC_TEST_LOG_HOTFIXES=1 DESCRIBE_LOG="$RESULTS/descri
 # the plug-in and hotfix_blocks.py apply the same hot fixes (develop may take the "already fixed"
 # branch, which the pinned release doesn't)
 run_test hotfix_compare .github/workflows/hotfix_compare.sh "$RESULTS/describe-host.log" "$stdlib"
-run_test fft_smoke env GMIC_CLI_OUT="$TREE/gmic-cli" tests/functional/fft_smoke.sh build/gmic
-# the repros of the local fixes, with that interpreter (skipped without it)
-if [ -x "$TREE/gmic-cli" ]; then
-    run_test fix_tests tests/regression/gmic_fix_tests.sh "$TREE/gmic-cli" "$stdlib"
-fi
 run_test render python3 tests/functional/render_plugins.py --host build \
     --plugins "$plugins" --list "$RESULTS/plugins.txt" --stdlib "$stdlib" --subset all --jobs 2 \
     --work "$TREE/render-all"
