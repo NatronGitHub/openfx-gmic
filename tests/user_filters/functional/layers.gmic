@@ -1,3 +1,6 @@
+# The filters of layers.py (user_filters_test.py): layer inputs and output layers: what a filter for
+# several layers gets and gives (#187, #207, #289, #336).
+#@gui _User File Test
 # two layers (#207): [0] red, at 50% opacity in its layer name, over [1] blue. Output Layer Merged,
 # the default, gives purple (as G'MIC-Qt's Apply in GIMP), Layer 0 red, Layer -1 blue
 #@gui User File Layers : fx_userfile_layers, fx_userfile_layers
@@ -7,7 +10,7 @@ fx_userfile_layers :
 # the layer inputs (#187): a filter for several layers (input mode "*"), whose output is the number
 # of images it gets over 16 (red), and 255 (green) if image [k] has the red value 255*k/16 (the test
 # gives Layer -k k/16, and Source 0), else 0: every layer input is there, in order. 16: Source and
-# the 15 layer inputs (user_filters_test.py's STACK_LAYERS). Blue: $_input_layers over 16 (#286)
+# the 15 layer inputs (harness.py's STACK_LAYERS). Blue: $_input_layers over 16 (#286)
 #@gui User File Layer Stack : fx_userfile_layer_stack, fx_userfile_layer_stack : *
 fx_userfile_layer_stack :
   n=$! ok=1
@@ -22,37 +25,8 @@ fx_userfile_layer_stack :
 #@gui User File Layer Default : fx_userfile_layer_stack, fx_userfile_layer_stack
 #@gui : note = note("Uses another layer.")
 
-# the status after a user change of a layer input (#304, clip_changes_host.py): input mode "*"; the
-# preview's status gives Count the number of images it gets (Source and the layer inputs up to the
-# first unconnected one), which a connection or a disconnection changes. The render's red is Count
-# over 16.
-#@gui User File Layer Status : fx_userfile_layer_status, fx_userfile_layer_status_preview : *
-#@gui : Count = int(0,0,16)
-fx_userfile_layer_status :
-  k[0] fill_color {255*$1/16},0,0,255
-
-fx_userfile_layer_status_preview :
-  u "{"$!"}"
-  k[0]
-
-# (#310) where Layer -1 is, relative to Source (input mode "*", rendered with Inputs at All): red,
-# 0.5 + its pos x over twice Source's width; green, 0.5 + its pos y over twice Source's height (so
-# that a negative pos gives no negative color); blue, its width over Source's width
-#@gui User File Layer Place : fx_userfile_layer_place, fx_userfile_layer_place : *
-fx_userfile_layer_place :
-  pos=${gui_layer_pos[1]}
-  r={255*(0.5+arg0(0,$pos)/(2*w#0))} g={255*(0.5+arg0(1,$pos)/(2*h#0))} b={255*w#1/w#0}
-  k[0] fill_color $r,$g,$b,255
-
-# (#318) each layer filled with magenta, at its own size and place (input mode "*", rendered with
-# Inputs at All and Output Layer "Layer -1")
-#@gui User File Layer Fill : fx_userfile_layer_fill, fx_userfile_layer_fill : *
-fx_userfile_layer_fill :
-  fill_color 255,0,255,255
-
 # two results that G'MIC's gui_merge_layers can't merge (#260): [1] has 5 channels. Output Layer
 # Merged gives Layer 0, green, with a warning on the node
 #@gui User File Merge Fails : fx_userfile_merge_fails, fx_userfile_merge_fails
 fx_userfile_merge_fails :
   fill_color 0,255,0,255 100%,100%,1,5
-

@@ -1,3 +1,6 @@
+# The filters of result_size.py (user_filters_test.py): the size and place of a result of another
+# size than Source: the plug-in's prediction (#175, #228).
+#@gui _User File Test
 # results of another size and position (#175), uniform opaque colours: with Resize Mode Dynamic
 # (the default), the output has the result's size and position, which the region of definition
 # declares: larger (200% x 150%), smaller (50% x 25%), at Source's bottom-left corner (they keep
@@ -11,22 +14,6 @@ fx_userfile_larger :
 #@gui User File Smaller : fx_userfile_smaller, fx_userfile_smaller
 fx_userfile_smaller :
   r 50%,25%,1,100%,0 fill_color 0,255,0,255
-
-# twice Source's height, its top half red and its bottom half green: the output's top half must
-# be red (#238: it grew up from Source's bottom edge, not down from its top edge)
-#@gui User File Taller : fx_userfile_taller, fx_userfile_taller
-fx_userfile_taller :
-  r 100%,200%,1,100%,0 f "y<h/2?[255,0,0,255]:[0,255,0,255]"
-
-# no position of their own either (#238): twice Source's size, named by gui_set_layer_name, which
-# writes G'MIC's default pos(0,0), and a "+" copy, 200% x 150%, which G'MIC names Source's name _c1
-#@gui User File Layer Name : fx_userfile_layer_name, fx_userfile_layer_name
-fx_userfile_layer_name :
-  r 200%,200%,1,100%,0 fill_color 255,255,0,255 gui_set_layer_name "[Layer Name]"
-
-#@gui User File Copy : fx_userfile_copy, fx_userfile_copy
-fx_userfile_copy :
-  +r 200%,150%,1,100%,0 rm[0] fill_color 0,255,255,255
 
 #@gui User File Shifted : fx_userfile_shifted, fx_userfile_shifted
 fx_userfile_shifted :
@@ -82,7 +69,7 @@ fx_userfile_frames :
 # a layout of 17 results, for Output Layer "Frame", half of Source's size, whose names have pos()
 # that the plug-in reads in C++ (imagePosOf) when it keeps all the results, and in G'MIC
 # (kFrameSelectCommand) when it keeps only the frame's: frame k is [k], placed at the pos that
-# user_filters_test.py's POS_NAMES[k] gives (a tab in [11]; "\{" is a brace in the name)
+# result_size.py's POS_NAMES[k] gives (a tab in [11]; "\{" is a brace in the name)
 #@gui User File Pos Names : fx_userfile_pos_names, fx_userfile_pos_names
 fx_userfile_pos_names :
   r 50%,50%,1,100%,0 fill_color 255,0,255,255 [0]x16
@@ -104,3 +91,38 @@ fx_userfile_pos_names :
   nm[15] "pos(6,\{7)"
   nm[16] "pos(0,0)"
 
+# a rotation: its size, round(1 + |cos|*(W-1) + |sin|*(H-1)) wide (CImg's get_rotate), is affine
+# but irrational, which the small probes can't predict at a large size: the plug-in refines it
+# with two thin probes, within a pixel, and adds a 1-pixel margin (rendered on a 1920x1080 Source)
+#@gui User File Rotate : fx_userfile_rotate, fx_userfile_rotate
+#@gui : Angle = float(30,0,90)
+fx_userfile_rotate :
+  rotate $1,1,0 fill_color 255,128,0,255
+
+# a frame in percent of max(w,h), rounded, as Frame [Regular] (10% of the long side, and a
+# 1-pixel outline): affine only over probes of Source's proportions, so the refinement fails and
+# the plug-in confirms the size with one probe at full size (rendered on a 1920x1080 Source)
+#@gui User File Frame Max : fx_userfile_frame_max, fx_userfile_frame_max
+fx_userfile_frame_max :
+  fs={round(0.1*max(w+2,h+2))} r {w+2+2*$fs},{h+2+2*$fs},1,100%,0 fill_color 0,128,255,255
+
+# a size in percent that is no exact fraction (10%, 70%): refined with thin probes, with a margin
+# (rendered on a 1920x1080 Source)
+#@gui User File Percent : fx_userfile_percent, fx_userfile_percent
+#@gui : Percent = float(10,1,200)
+fx_userfile_percent :
+  r $1%,$1%,1,100%,0 fill_color 128,0,255,255
+
+# a weak product: W*H/1024 wide. The small and thin probes fit it within a pixel (they never have
+# both a large width and a large height), the check probe doesn't: confirmed at full size
+# (rendered on a 1920x1080 Source)
+#@gui User File Product : fx_userfile_product, fx_userfile_product
+fx_userfile_product :
+  r {round(w*h/1024)},100%,1,100%,0 fill_color 255,255,255,255
+
+# a filter slower than the plug-in's 10 s prediction budget: the prediction times out, the output
+# keeps Source's size, and the next query within 30 s doesn't try again (rendered at frames 0 and
+# 1). The waits are short, so that G'MIC stops at the deadline.
+#@gui User File Slow : fx_userfile_slow, fx_userfile_slow
+fx_userfile_slow :
+  repeat 110 { wait 100 } fill_color 64,64,64,255

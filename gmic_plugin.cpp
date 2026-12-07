@@ -2059,7 +2059,8 @@ static constexpr long kMaxPos = 1000000;
 // reads the names the plug-in gets (their first MAX_IMAGE_NAME_LENGTH characters, see
 // gmic_plugin_call), 0,0 if it has none: its first "pos(", then two of strtol's base-10 integers
 // with any one character between them, the second followed by ')', each at most kMaxPos in
-// magnitude. (user_filters_test.py's POS_NAMES check that both read the same pos.)
+// magnitude. (POS_NAMES in tests/user_filters/functional/result_size.py checks that both read the
+// same pos.)
 // _openfx_gmic_frame_count: replaces the results by one image, N + 1 pixels wide, for N results
 // (the sequence's length, see pluginSequenceLength).
 static constexpr std::string_view kFrameSelectedName = "openfx_gmic_frame_selected,";
@@ -2984,7 +2985,7 @@ static void persistentTestLog(size_t bytes, size_t nodes)
 		const char* v = getenv("OFX_GMIC_TEST_PERSISTENT_LOG");
 		return v && std::string(v) == "1";
 	}();
-	// (user_filters_test.py's PERSISTENT_LOG: keep it the same)
+	// (tests/user_filters/functional/persistent.py's PERSISTENT_LOG: keep it the same)
 	if (on) gmicLog("openfx-gmic: test: _persistent: %zu bytes in %zu nodes\n", bytes, nodes);
 }
 
@@ -3113,7 +3114,7 @@ bool GmicPersistent::set(const Value& start, Value value)
 	persistentCount(this);
 	// (OFX_GMIC_FRAME_CACHE_MB=0 keeps none: no message)
 	if (!tooLarge || budget == 0) return false;
-	// (user_filters_test.py's PERSISTENT_TOO_LARGE: keep it the same)
+	// (tests/user_filters/functional/persistent.py's PERSISTENT_TOO_LARGE: keep it the same)
 	gmicLog("openfx-gmic: a _persistent value of %zu bytes is larger than the memory budget (OFX_GMIC_FRAME_CACHE_MB): not kept\n",
 	        size);
 	return true;
@@ -3406,7 +3407,8 @@ static unsigned int resultIndexOf(const SequenceData* sequenceDataP, const Globa
 
 // The pos(x,y) of a G'MIC image name, read as G'MIC-Qt's GIMP host does (get_output_layer_props
 // in host_gimp.cpp: integers, any one character between them); 0,0 if it has none. (G'MIC reads it
-// the same way in kFrameSelectCommand: keep them alike, see POS_NAMES in user_filters_test.py.)
+// the same way in kFrameSelectCommand: keep them alike, see POS_NAMES in
+// tests/user_filters/functional/result_size.py.)
 struct ImagePos
 {
 	int x = 0;
@@ -4875,7 +4877,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 		// the result selected by G'MIC: too many or too large to keep
 		const bool selected = frameMode && isFrameSelected(images, nofImages);
 		if (selected && !isFrameOutside(images, nofImages) && verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]) > 0) {
-			// (user_filters_test.py's FRAME_SELECTED_NOTE: keep them the same)
+			// (tests/user_filters/harness.py's FRAME_SELECTED_NOTE: keep them the same)
 			gmicLog("G'MIC: %s: frame %lld: too many or too large results, G'MIC kept only this frame's result\n",
 			        effectData.name.c_str(), frame);
 		}

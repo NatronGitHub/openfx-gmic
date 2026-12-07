@@ -1,9 +1,0 @@
-# (#291) sizes its result from an image in its folder (magenta, the image's size), and saves its
-# input there, named after its size: the plug-in's measuring runs read the user's folder, so
-# that the size is predicted, and write into a copy of it
-#@gui User File Folder Size : fx_userfile_folder_size, fx_userfile_folder_size
-#@gui : Folder = folder()
-fx_userfile_folder_size :
-  o[0] "$1/openfx_test_input_"{w#0}x{h#0}.cimg
-  i "$1/openfx_test_size.pfm" r[0] {w#1},{h#1},1,100%,0 rm[1] fill_color 255,0,255,255
-

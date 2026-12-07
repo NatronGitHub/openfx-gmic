@@ -1,8 +1,6 @@
-# Filters for user_filters_test.py: a user filter file (~/.config/gmic/gmic_ofx.gmic) whose
-# filters call commands that the file defines (#168), a built-in command, and a built-in command
-# that the file replaces, two that need the state of their preview command (#206), and two with
-# push buttons (#174); it also defines a command that the plug-in hot-fixes.
-#@gui User File Test
+# The filters of results.py (user_filters_test.py): the renders of the filters of a user filter
+# file, which run the commands of the file (#168).
+#@gui _User File Test
 #@gui User File Own Command : fx_userfile_own, fx_userfile_own
 #@gui : Value = float(0.25,0,1)
 fx_userfile_own :
@@ -19,6 +17,13 @@ fx_userfile_builtin :
 #@gui User File Override : fx_userfile_override, fx_userfile_override
 fx_userfile_override :
   fc 10,20,30
+
+# replaces the built-in 'fc' (fill_color). (skip: a command that names no argument doesn't take its
+# arguments, which G'MIC would then read as the next item, here an image 10x20x30, a second result
+# that Output Layer Merged would composite, #260)
+fc :
+  skip $*
+  f 128
 
 # a result with NaN (red), +inf (green) and -inf (blue): a float output gets them as an 8-bit output
 # does, 0, 1 (255) and 0, so that the host never gets a value that is not finite
@@ -69,3 +74,12 @@ fx_userfile_empty_file :
 fx_userfile_cpus :
   f {$_cpus}
 
+# a result with 5 channels, which fails the render as in G'MIC-Qt (#206)
+#@gui User File Five Channels : fx_userfile_five_channels, fx_userfile_five_channels
+fx_userfile_five_channels :
+  r 100%,100%,1,5
+
+# a definition of its own of a command that the plug-in hot-fixes (gmic_hotfixes.gmic): it is
+# kept, with a note (no filter here calls it)
+fx_thin_edges :
+  f 0

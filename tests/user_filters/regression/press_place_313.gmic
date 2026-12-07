@@ -1,0 +1,18 @@
+# The filters of press_place_313.py (user_filters_test.py): regression test of #313: a button press
+# on a large image gives the layer inputs their place.
+#@gui _User File Test
+# - User File Press Place (#313): the status gives Layer -1's pos(x,y) and size on the image that
+#   the press's run got (input mode "*", rendered with Inputs at All): on a large Source, scaled
+#   down with Source, its offset from Source's top-left corner as well
+#@gui User File Press Place : fx_userfile_press_place, fx_userfile_press_place_preview : *
+#@gui : X = int(0,-10000,10000)
+#@gui : Y = int(0,-10000,10000)
+#@gui : Width = int(0,0,10000)
+#@gui : Height = int(0,0,10000)
+#@gui : Place = button()
+fx_userfile_press_place :
+  skip $*
+  k[0] fill_color 0,0,255
+
+fx_userfile_press_place_preview :
+  if $5 pos=${gui_layer_pos[1]} u "{"{arg0(0,$pos)}"}{"{arg0(1,$pos)}"}{"{w#1}"}{"{h#1}"}{0}" fi
