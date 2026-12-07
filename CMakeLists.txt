@@ -124,10 +124,11 @@ endif()
 # --host <build dir> [--config <config>] reads it). Off, openfx's HostSupport isn't even
 # configured. (As a subproject, openfx builds for CMAKE_OSX_ARCHITECTURES as given, the default
 # being the build machine's architecture, like the plug-in.) Also the ctest tests of
-# tests/regression/CMakeLists.txt (see the end of this file). With openfx's -DOFX_PYTHON_BINDINGS=ON
-# (needs nanobind; NumPy to run it), also its HostSupport Python bindings, the ofxh module
-# (<build>/openfx/HostSupport/python), for user_filters_test.py --ofxh.
-option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and tests/regression (ctest)" OFF)
+# tests/functional/CMakeLists.txt and tests/regression/CMakeLists.txt (see the end of this file;
+# ctest --test-dir <build>/tests/functional, or tests/regression, runs one of them). With openfx's
+# -DOFX_PYTHON_BINDINGS=ON (needs nanobind; NumPy to run it), also its HostSupport Python
+# bindings, the ofxh module (<build>/openfx/HostSupport/python), for user_filters_test.py --ofxh.
+option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and the tests of tests/functional and tests/regression (ctest)" OFF)
 if(GMIC_BUILD_TESTS)
   set(OFX_BUILD_HOSTSUPPORT ON)
   set(BUILD_EXAMPLE_HOSTS ON)
@@ -1020,9 +1021,11 @@ endif()
 
 ofx_deploy_bundle(GMIC)
 
-# The ctest tests of tests/regression/CMakeLists.txt
+# The ctest tests of tests/functional/CMakeLists.txt and tests/regression/CMakeLists.txt
+# (functional first: it defines gmic_cli, which gmic_fix_tests runs)
 if(GMIC_BUILD_TESTS)
   enable_testing()
+  add_subdirectory(tests/functional)
   add_subdirectory(tests/regression)
 endif()
 

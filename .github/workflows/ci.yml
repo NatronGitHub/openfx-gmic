@@ -19,8 +19,8 @@ name: Continuous Integration
 # -build-key.txt and -build-inputs.txt, and is also uploaded under the stable names of the latest
 # week, openfx-gmic-build-<rocky9|macos|windows_msvc>-testing.zip (and -tests.txt...), the scheme of
 # openfx-io's and openfx-misc's natron_testing bundles. -tests.txt has the tests run on that
-# bundle (regression tests on Linux and macOS, describe and render tests), and the run's URL,
-# where the other jobs' results are (the Ubuntu, MSYS2 and Natron tests).
+# bundle (functional and regression tests on Linux and macOS, describe and render tests), and the
+# run's URL, where the other jobs' results are (the Ubuntu, MSYS2 and Natron tests).
 # Natron's weekly_release.yml (pinned) uploads them and deletes the dated assets older than 30 days,
 # except the 2 newest of each platform; it never deletes a stable name. Pull requests, tags and
 # dispatches on other branches publish nothing (dispatches still upload the pkg-* artifacts).
@@ -38,10 +38,10 @@ name: Continuous Integration
 # GMIC_PATCHES from gmic_sources.txt, hence the cache keys on hashFiles('gmic_sources.txt').
 #
 # FFT: all builds use the default, pocketfft (header-only, downloaded), as Natron's builds do; each
-# checks that its bundle doesn't link FFTW (check_fft.sh), and Linux renders FFT filters on a
-# non-power-of-two image (fft_smoke.sh). The weekly and on-demand runs also build FFT=fftw3 (FFTW,
-# opt-in for GPL builds) on Linux and macOS, check that it links FFTW, and describe and render it
-# (the pr subset, with the FFT filters).
+# checks that its bundle doesn't link FFTW (check_fft.sh), and Linux and macOS render FFT filters
+# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional). The weekly and
+# on-demand runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux and macOS, check that
+# it links FFTW, and describe and render it (the pr subset, with the FFT filters).
 #
 # Render test (render_plugins.py, with openfx's hostDemo: GMIC_BUILD_TESTS=ON): per PR, a
 # representative subset of the plug-ins (the FFT and multi-layer filters, every 30th plug-in) on
@@ -223,24 +223,9 @@ jobs:
           # openfx's HostSupport Python bindings (OFX_PYTHON_BINDINGS, the ofxh module): the host
           # that tells the plug-in about clip changes (user_filters_test.py --ofxh, #304)
           /usr/bin/python3 -m pip install --user --break-system-packages "nanobind>=2.0,<4"
-      # the parser alone (no G'MIC sources): the rules on the command definitions, on cases that
-      # the stdlib doesn't have (comments, continued lines, arguments that look like commands),
-      # and value() in a locale with a decimal comma (fr_FR.UTF-8, generated here); also the
-      # reader of G'MIC-Qt's faves file (#185)
-      - name: Parser test (command definitions)
-        run: |
+          # a locale with a decimal comma, for the parser test's value() check (tests/functional)
           sudo locale-gen fr_FR.UTF-8
-          c++ -std=c++17 -O1 -Wall -Wextra -IHelpers tests/functional/parser_test.cpp Helpers/gmic_parser.cpp \
-            Helpers/gmic_faves.cpp Helpers/gmic_string.cpp Helpers/gmic_log.cpp -o parser_test
-          ./parser_test
       - uses: ./.github/actions/gmic-sources
-      # the parser alone, before the build: the point() arguments that give the point handles
-      # (#176), and the style they give them, which no other test sees (hostDemo has no overlays)
-      - name: Parser test (point arguments)
-        run: |
-          c++ -std=c++17 -O1 -Wall -Wextra -IHelpers -Iopenfx/include tests/functional/point_args_test.cpp \
-            Helpers/gmic_parser.cpp Helpers/gmic_point_style.cpp Helpers/gmic_string.cpp Helpers/gmic_log.cpp -o point_args_test
-          ./point_args_test
       # static zlib and libpng built with -fPIC, linked into GMIC.ofx (GMIC_STATIC_DEPS)
       - uses: ./.github/actions/static-deps
       - name: Build (release, OpenMP)
@@ -253,9 +238,16 @@ jobs:
           .github/workflows/check_fft.sh install/OFX/Plugins/GMIC.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
           .github/workflows/check_linux_deps.sh install/OFX/Plugins/GMIC.ofx.bundle
-      # tests/regression (e.g. GMIC.ofx unloads: plugin_unload)
+      # tests/functional (ctest): the filter parser and the point() arguments, without G'MIC; the FFT
+      # filters on a non-power-of-two image (fft_smoke.sh), with gmic_cli, the build's G'MIC
+      # interpreter
+      - name: Functional tests (ctest)
+        run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+      # tests/regression (ctest): GMIC.ofx unloads (plugin_unload); the repros of the local fixes of
+      # G'MIC, CImg and gmic-community bugs (patches/, gmic_hotfixes.gmic: gmic_fix_tests.sh), with
+      # gmic_cli
       - name: Regression tests (ctest)
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+        run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V
       # the tests run on the installed bundle, the one that is shipped (see "Upload bundle");
       # gmic_develop_tests.sh (the gmic-develop job) runs the same tests: keep them in sync
       # (OFX_GMIC_TEST_LOG_HOTFIXES=1: the plug-in also logs the hot fixes that it applies, for the
@@ -265,14 +257,6 @@ jobs:
       # the plug-in and hotfix_blocks.py (gmic_fix_tests.sh's selection) apply the same hot fixes
       - name: Hot fixes of the plug-in and of the fix tests
         run: .github/workflows/hotfix_compare.sh "$RUNNER_TEMP/describe.log" build/gmic/gmic_stdlib_community.h
-      # the default FFT (pocketfft) on a non-power-of-two image, with an interpreter built from the
-      # same sources
-      - name: Render FFT filters (720x576)
-        run: GMIC_CLI_OUT="$RUNNER_TEMP/gmic" tests/functional/fft_smoke.sh build/gmic
-      # the local fixes of G'MIC, CImg and gmic-community bugs (patches/, gmic_hotfixes.gmic):
-      # their repros, with the interpreter that fft_smoke.sh built from the build's sources
-      - name: Local fixes of upstream bugs
-        run: tests/regression/gmic_fix_tests.sh "$RUNNER_TEMP/gmic" build/gmic/gmic_stdlib_community.h
       # all the plug-ins on the weekly and on-demand runs, a subset per PR. hostDemo reports
       # multi-resolution support: the plug-in predicts each result's size (#175), as on Natron. The
       # OFX 1.4 step below runs with OFX_GMIC_MULTIRES=0, and keeps the path of hosts without
@@ -389,7 +373,8 @@ jobs:
         run: |
           .github/workflows/linux_variant.sh debug -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
-          ctest --test-dir build-debug --output-on-failure --no-tests=error # tests/regression
+          ctest --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
+          ctest --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-debug/OFX/Plugins $GMIC_PLUGIN_COUNT
       # The installed Linux bundle is uploaded as is, the one that linuxCheckBundle.sh and
       # check_linux_deps.sh checked: it needs only system libraries, but the glibc and libstdc++ of
@@ -406,7 +391,8 @@ jobs:
         run: |
           .github/workflows/linux_variant.sh cxx20 -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
-          ctest --test-dir build-cxx20 --output-on-failure --no-tests=error # tests/regression
+          ctest --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
+          ctest --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-cxx20/OFX/Plugins $GMIC_PLUGIN_COUNT
 
   # Natron 2.6's Linux baseline, weekly or on demand: Rocky Linux 9 (GCC 11, glibc 2.34; VFX
@@ -429,11 +415,12 @@ jobs:
         shell: bash -eo pipefail {0}
     steps:
       # git before the checkout, for the submodule; make for build_static_deps.sh and CMake's Unix
-      # Makefiles generator; zip for weekly_package.sh
+      # Makefiles generator; zip for weekly_package.sh; glibc-langpack-fr for the parser test's
+      # locale with a decimal comma (fr_FR.UTF-8, tests/functional)
       - name: Install packages
         run: |
           dnf install -y git gcc-c++ make cmake pkgconf-pkg-config expat-devel perl binutils diffutils \
-            findutils which xz tar gzip zip python3 mesa-libGL-devel
+            findutils which xz tar gzip zip python3 mesa-libGL-devel glibc-langpack-fr
           gcc --version | sed -n 1p; ldd --version | sed -n 1p; cmake --version | sed -n 1p
       - uses: actions/checkout@v5
         with:
@@ -447,7 +434,8 @@ jobs:
           cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
-          ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | tee -a "$RUNNER_TEMP/tests.txt" # tests/regression
+          ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/GMIC.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
@@ -566,7 +554,8 @@ jobs:
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DOFX_DEPLOY_BUNDLES=ON \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DOFX_DEPLOY_STRICT_MINOS=ON -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
-          ctest --test-dir build --output-on-failure --no-tests=error 2>&1 | tee -a "$RUNNER_TEMP/tests.txt" # tests/regression
+          ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           codesign --verify --strict install/OFX/Plugins/GMIC.ofx.bundle
           .github/workflows/check_fft.sh install/OFX/Plugins/GMIC.ofx.bundle pocketfft
@@ -595,7 +584,8 @@ jobs:
         run: |
           cmake -S . -B build-debug $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 -DGMIC_BUILD_TESTS=ON
           cmake --build build-debug -j4
-          ctest --test-dir build-debug --output-on-failure --no-tests=error # tests/regression
+          ctest --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
+          ctest --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
       # FFTW (opt-in, GPL builds only; the SDK's fftw-3, not bundled by the default build), rendered
       # with the hostDemo of the default build. (This build isn't shipped: the SDK's libfftw3 of
       # NATRON_MACOS_SDK needs macOS 15.0.)
@@ -644,7 +634,8 @@ jobs:
         run: |
           cmake -S . -B build-cxx20 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 -DGMIC_BUILD_TESTS=ON
           cmake --build build-cxx20 -j4
-          ctest --test-dir build-cxx20 --output-on-failure --no-tests=error # tests/regression
+          ctest --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
+          ctest --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT

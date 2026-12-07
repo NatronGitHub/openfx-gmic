@@ -1,12 +1,12 @@
-// Parser test (CI, Linux job): the rules of gmic_parser.cpp that read the command definitions
-// (previewFirst, the hidden filters), on cases that the G'MIC stdlib doesn't have, so that a
-// change to these rules can't go unnoticed; and the value() placeholder rule in a locale with a
-// decimal comma (fr_FR or de_DE, "skipped" if the system has none); the name, command and
+// Parser test (ctest, tests/functional): the rules of gmic_parser.cpp that read the command
+// definitions (previewFirst, the hidden filters), on cases that the G'MIC stdlib doesn't have, so
+// that a change to these rules can't go unnoticed; and the value() placeholder rule in a locale
+// with a decimal comma (fr_FR or de_DE, "skipped" if the system has none); the name, command and
 // preview command of a filter as G'MIC-Qt reads them, the reader of G'MIC-Qt's faves file
 // (gmic_faves.cpp, #185), the unescaping of texts (textUnescaped, #254), the labels and choice
-// options that the host shows, and the parameters that G'MIC-Qt randomizes ("~"). Exits 1 if a
-// case fails. Built and run by ci.yml with gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and
-// gmic_log.cpp (see there).
+// options that the host shows, and the parameters that G'MIC-Qt randomizes ("~"). Exits 1 if a case
+// fails. Built with gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and gmic_log.cpp, and run by
+// ctest (tests/functional/CMakeLists.txt).
 #include <clocale>
 #include <cstdio>
 #include <string>
