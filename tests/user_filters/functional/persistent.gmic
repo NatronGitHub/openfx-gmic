@@ -1,3 +1,6 @@
+# The filters of persistent.py (user_filters_test.py): the state that a filter's preview command
+# leaves: _persistent and its status (#206).
+#@gui _User File Test
 # need the state that their preview command leaves (#206): the plug-in runs the preview command
 # first, as G'MIC-Qt's Apply follows a preview, then the main command with the preview's
 # _persistent and the values that the preview's status gives the parameters. The preview's own
@@ -105,4 +108,3 @@ fx_userfile_persistent_status_preview :
   _persistent=1
   u "{1}"
   fill_color 255,0,255,255
-

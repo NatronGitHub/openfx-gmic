@@ -1,3 +1,6 @@
+# The filters of parameters.py (user_filters_test.py): the parameters of a filter: labels, the
+# Randomize button, and many parameters.
+#@gui _User File Test
 # HTML entities in a parameter's name and in choice options: the host shows G'MIC-Qt's plain text
 # of them, and the names stay as written. The render's red and green are Density and Mode / 2.
 #@gui User File Labels : fx_userfile_labels, fx_userfile_labels
@@ -70,4 +73,3 @@ fx_userfile_randomized_preview :
 #@gui : P291 = int(0,0,255), P292 = int(0,0,255), P293 = int(0,0,255), P294 = int(0,0,255), P295 = int(0,0,255), P296 = int(0,0,255), P297 = int(0,0,255), P298 = int(64,0,255), P299 = int(128,0,255), P300 = int(192,0,255)
 fx_userfile_many_params :
   fill_color $298,$299,$300
-

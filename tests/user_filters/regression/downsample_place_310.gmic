@@ -1,0 +1,11 @@
+# The filters of downsample_place_310.py (user_filters_test.py): regression test of #310: Downsample
+# 1/N keeps a layer input that is smaller or elsewhere.
+#@gui _User File Test
+# (#310) where Layer -1 is, relative to Source (input mode "*", rendered with Inputs at All): red,
+# 0.5 + its pos x over twice Source's width; green, 0.5 + its pos y over twice Source's height (so
+# that a negative pos gives no negative color); blue, its width over Source's width
+#@gui User File Layer Place : fx_userfile_layer_place, fx_userfile_layer_place : *
+fx_userfile_layer_place :
+  pos=${gui_layer_pos[1]}
+  r={255*(0.5+arg0(0,$pos)/(2*w#0))} g={255*(0.5+arg0(1,$pos)/(2*h#0))} b={255*w#1/w#0}
+  k[0] fill_color $r,$g,$b,255

@@ -1,0 +1,12 @@
+# The filters of render_scale.py (user_filters_test.py): renders at a render scale (#179), and point
+# defaults on a host without normalised defaults (#221).
+#@gui _User File Test
+# a filter whose preview factor ends with "+" (accurate at any zoom), so that Natron may render it
+# at a render scale (#179), rendered by render_scale.py at render scales 1 and 0.5: R and G
+# are the x and y percentages of the Spot point that G'MIC gets (from the point's canonical
+# coordinates, the render scale and the pixel aspect ratio), B is 255 if the preview area
+# ($_preview_x1, $_preview_y1) ends at the image's last column and row
+#@gui User File Render Scale : fx_userfile_render_scale, fx_userfile_render_scale(0)+
+#@gui : Spot = point(50,50)
+fx_userfile_render_scale :
+  fill_color {$1*2.55},{$2*2.55},{(0$_preview_x1+1==w&&0$_preview_y1+1==h)*255}

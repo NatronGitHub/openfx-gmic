@@ -1,0 +1,8 @@
+# The filters of downsample_fill_318.py (user_filters_test.py): regression test of #318: Downsample
+# 1/N scales each result back by N, at its place.
+#@gui _User File Test
+# (#318) each layer filled with magenta, at its own size and place (input mode "*", rendered with
+# Inputs at All and Output Layer "Layer -1")
+#@gui User File Layer Fill : fx_userfile_layer_fill, fx_userfile_layer_fill : *
+fx_userfile_layer_fill :
+  fill_color 255,0,255,255

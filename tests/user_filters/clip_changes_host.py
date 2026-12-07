@@ -2,11 +2,11 @@
 """Connects and disconnects the input clips of a plug-in, as a user does in a host (#304).
 
 hostDemo connects the clips before the instance is created and never tells the plug-in about a
-change of a clip, so user_filters_test.py (check_clip_changes) runs this host instead, on openfx's
-HostSupport Python bindings (the ofxh module, built with -DOFX_PYTHON_BINDINGS=ON). It also renders
-two instances of the plug-in in one process, which hostDemo can't (check_persistent). It runs in
-its own process, with the environment of a render (HOME, where the plug-in reads the user filter
-file when it loads).
+change of a clip, so the user-filter test (regression/clip_changes_304.py) runs this host instead,
+on openfx's HostSupport Python bindings (the ofxh module, built with -DOFX_PYTHON_BINDINGS=ON). It
+also renders two instances of the plug-in in one process, which hostDemo can't
+(functional/persistent.py). It runs in its own process, with the environment of a render (HOME,
+where the plug-in reads the user filter file when it loads).
 
     PYTHONPATH=<ofxh dir> clip_changes_host.py <plug-in dir> <plug-in id> <param> '<steps>' [WxH]
 

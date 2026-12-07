@@ -1,0 +1,18 @@
+# The filters of result_placement_238.py (user_filters_test.py): regression test of #238: a result
+# without a position of its own grows up from Source's bottom.
+#@gui _User File Test
+# twice Source's height, its top half red and its bottom half green: the output's top half must
+# be red (#238: it grew up from Source's bottom edge, not down from its top edge)
+#@gui User File Taller : fx_userfile_taller, fx_userfile_taller
+fx_userfile_taller :
+  r 100%,200%,1,100%,0 f "y<h/2?[255,0,0,255]:[0,255,0,255]"
+
+# no position of their own either (#238): twice Source's size, named by gui_set_layer_name, which
+# writes G'MIC's default pos(0,0), and a "+" copy, 200% x 150%, which G'MIC names Source's name _c1
+#@gui User File Layer Name : fx_userfile_layer_name, fx_userfile_layer_name
+fx_userfile_layer_name :
+  r 200%,200%,1,100%,0 fill_color 255,255,0,255 gui_set_layer_name "[Layer Name]"
+
+#@gui User File Copy : fx_userfile_copy, fx_userfile_copy
+fx_userfile_copy :
+  +r 200%,150%,1,100%,0 rm[0] fill_color 0,255,255,255

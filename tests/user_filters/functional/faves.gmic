@@ -1,4 +1,7 @@
-# G'MIC-Qt's faves (#185): user_filters_test.py writes a faves file (gmic_qt_faves.json) for these.
+# The filters of faves.py (user_filters_test.py): G'MIC-Qt's faves (#185), from its faves file in
+# G'MIC's folder.
+#@gui _User File Test
+# G'MIC-Qt's faves (#185): faves.py writes a faves file (gmic_qt_faves.json) for these.
 # User File Faves and User File Faves Twin have the same commands: a fave goes to the one of its
 # original name. The render's red, green and blue are Red, Pick / 2 and Steps / 10 (the note is
 # no argument: a fave has one value per argument).
@@ -25,4 +28,3 @@ fx_userfile_faves :
 
 fx_userfile_faves_preview :
   fill_color 255,0,255
-

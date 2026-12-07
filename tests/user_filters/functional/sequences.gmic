@@ -1,0 +1,13 @@
+# The filters of sequences.py (user_filters_test.py): sequence generators (#255), and hosts without
+# temporal clip access (#292).
+#@gui _<b>Sequences</b>
+# a sequence generator (#255), in a Sequences folder: its Frames results are the frames of the
+# sequence, result k filled with (50*(k+1),0,255,255). It echoes a line when it runs on the test's
+# 160x120 input, not on the plug-in's probes (smaller, or gradients whose green is about 128 at
+# the centre, where the input's red rectangle has 51), so that sequences.py counts the runs
+# at Log Verbosity Level 1
+#@gui User File Sequence : fx_userfile_sequence, fx_userfile_sequence
+#@gui : Frames = int(3,1,10)
+fx_userfile_sequence :
+  if w==160&&h==120&&i(80,60,0,1)<100 e "openfx_test_sequence_run" fi
+  repeat $1 { +fill_color[0] {50*($>+1)},0,255,255 } rm[0]
