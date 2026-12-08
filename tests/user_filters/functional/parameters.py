@@ -13,7 +13,10 @@ User File Button (status.gmic), without any, must not have. A press of it (hostD
 (a color's alpha in 164..255, a point within Source, a text of 5 to 30 letters, digits and spaces),
 keep Kept, which has no "~", and, pressed at frame 5, give an animated parameter a key there.
 User File Color Clamp's color default has channels below 0 and above 255: each must be clamped
-to 0..255, as G'MIC-Qt does (EXPECTED).
+to 0..255, as G'MIC-Qt does (EXPECTED), and so must a value typed outside 0..1 in the host
+(COLOR_TYPED). User File Color Fields' default has five channels: as G'MIC-Qt, the filter must get
+RGB, without alpha. User File Color Malformed's default has a channel that is not an integer: a
+hidden black, which keeps the later arguments in their positions (EXPECTED).
 User File Randomized's status gives Randomized G'MIC-Qt's $_randomized: it must be 1 after a press
 of Randomize, and 0 after an edit, also after a press then an edit, and in renders.
 """
@@ -32,9 +35,17 @@ EXPECTED = {
     RANDOMIZED_PLUGIN: (0.0, 0.5, 0.0),
     # its color default (-20,128,270,300), each channel clamped to 0..255 as in G'MIC-Qt
     'eu.gmic.UserFileColorClamp': (0.0, 128 / 255.0, 1.0),
+    # Tint without alpha: four arguments
+    'eu.gmic.UserFileColorFields': (10 / 255.0, 20 / 255.0, 40 / 255.0),
+    # Bad passes black: four arguments
+    'eu.gmic.UserFileColorMalformed': (40 / 255.0, 0.0, 0.5),
     # its last three parameters (of 300)
     'eu.gmic.UserFileManyParameters': (64 / 255.0, 128 / 255.0, 192 / 255.0),
 }
+# User File Color Clamp with a Tint typed outside 0..1: its channels clamped to 0..255, as G'MIC-Qt's
+# colors (unclamped, the render would be -255 + 382.5 - 255, 127.5 and 510): the host's arguments,
+# then the RGB color of the output
+COLOR_TYPED = (['-s', 'Tint=-1,0.5,2,1.5'], (0.0, 0.5, 1.0))
 RANDOMIZED_CASES = (
     # G'MIC-Qt's _randomized: 1 for the run after a press of Randomize, 0 for the run after an
     # edit, also one that follows a press, and for the render (red)
@@ -210,6 +221,24 @@ def check_many_params(host, plugins, work):
     return []
 
 
+def check_color_typed(host, plugins, work):
+    """Checks that a color typed outside 0..1 reaches G'MIC clamped to 0..255 (COLOR_TYPED).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMIC.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if the render got the clamped color.
+    """
+    pid = 'eu.gmic.UserFileColorClamp'
+    problems, _, _ = harness.render_report(host, plugins, work, pid, COLOR_TYPED[0], COLOR_TYPED[1])
+    if not problems:
+        print('a color typed outside 0..1: clamped')
+    return ['%s, typed %s: %s' % (pid, COLOR_TYPED[0][1], p) for p in problems]
+
+
 def run(ctx):
     """Runs the checks of this case file.
 
@@ -222,6 +251,7 @@ def run(ctx):
     problems = check_labels(ctx.host, ctx.plugins, ctx.work)
     problems += check_randomize(ctx.host, ctx.plugins, ctx.work)
     problems += check_many_params(ctx.host, ctx.plugins, ctx.work)
+    problems += check_color_typed(ctx.host, ctx.plugins, ctx.work)
     status_problems = harness.check_status(ctx.host, ctx.plugins, ctx.work, RANDOMIZED_CASES)
     if not status_problems:
         print("G'MIC-Qt's _randomized in the runs for the status: %d cases checked" % len(RANDOMIZED_CASES))

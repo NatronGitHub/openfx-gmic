@@ -46,6 +46,23 @@ fx_userfile_randomized_preview :
 fx_userfile_color_clamp :
   fill_color {$1+$4-255},$2,$3
 
+# as G'MIC-Qt, alpha only with exactly four channels: a fifth one is ignored, and Tint passes three
+# values. The render's blue is ten times the argument count: 40 (with an alpha: 50).
+#@gui User File Color Fields : fx_userfile_color_fields, fx_userfile_color_fields
+#@gui : Tint = color(10,20,30,40,50)
+#@gui : Level = float(0.5,0,1)
+fx_userfile_color_fields :
+  fill_color $1,$2,{$#*10}
+
+# a channel that is not an integer: G'MIC-Qt rejects the definition, and here Bad is a hidden black,
+# which keeps Level in its position. The render is ten times the argument count (40), Bad's red (0),
+# then Level: 127.5.
+#@gui User File Color Malformed : fx_userfile_color_malformed, fx_userfile_color_malformed
+#@gui : Bad = color(1.5,2,3)
+#@gui : Level = float(0.5,0,1)
+fx_userfile_color_malformed :
+  fill_color {$#*10},$1,{$4*255}
+
 # more parameters than the plug-in had room for before (256, with the ones it adds): as G'MIC-Qt,
 # no limit. The render's color is the last three.
 #@gui User File Many Parameters : fx_userfile_many_params, fx_userfile_many_params
