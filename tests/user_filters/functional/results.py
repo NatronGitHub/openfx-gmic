@@ -44,7 +44,7 @@ EXPECTED = {
     'eu.gmic.UserFileEmptyFile': (50 / 255.0,) * 3 + (1.0,),
 }
 DEFINED_BY = ' is defined by '  # the note of a kept definition of a hot-fixed command
-KEPT_NOTE = "'fx_thin_edges'" + DEFINED_BY
+KEPT_NOTE = "'_fx_marquetry_render'" + DEFINED_BY
 HOTFIX_WARNING = 'Warning: hot fix'
 CPUS_PLUGIN = 'eu.gmic.UserFileCpus'  # its output is G'MIC's $_cpus (divided by 255)
 # its result has 5 channels: the render must fail with this message
@@ -245,7 +245,7 @@ def run(ctx):
     problems += check_input_channels(ctx.host, ctx.plugins, ctx.work)
     problems += check_empty_file(ctx.host, ctx.plugins, ctx.work)
     if not any(KEPT_NOTE in log for log in ctx.render_logs):
-        problems.append("no note that the file's own definition of 'fx_thin_edges' is kept")
+        problems.append("no note that the file's own definition of '_fx_marquetry_render' is kept")
     return problems
 
 

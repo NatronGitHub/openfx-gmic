@@ -53,21 +53,6 @@
 #
 #@openfx_gmic_hotfixes 4.1.1
 
-#@hotfix fx_thin_edges - 98946cb64a393bb9 gradient_norm:94b9eb5a2c01c8d2 thinning:55212b8c0625114f
-# G'MIC 4.1.0 removed the filter Thin Edges with its command, fx_thin_edges, which three community
-# filters still call: CeKoaSa 001 and 002 (samj_CeKoaSa_001, samj_CeKoaSa_002,
-# include/sylvie_alexandre.gmic) and Photoillustration with Detail Reconstruction Style "artistic
-# modern" (fx_tk_photoillustration, include/tom_keil.gmic) fail with "Unknown command or filename
-# 'fx_thin_edges[-1]'" (CeKoaSa 003 and Toile Araignee call it too, after the 'return' that
-# disables them). From src/gmic_stdlib.gmic of G'MIC 4.0.8, unchanged; gradient_norm and thinning are
-# unchanged in 4.1.0. Upstream: not reported yet. Remove it once G'MIC defines
-# fx_thin_edges again (the plug-in then warns, or skips it if the definition is this one) or no
-# filter calls it.
-fx_thin_edges :
-  b $1% gradient_norm >= $2% thinning 1
-  if !$3 negate fi
-  n 0,255
-
 #@hotfix fx_rep_imgs2mapvals_preview dc2b284ff45fef6b 5bfca1837b9adea9
 # Map from Reference never produces a map with Reference Images Source "From File" or "From Folder":
 # "Unknown command or filename 'l[]{'". Its preview command opens three local blocks with 'l[]{',

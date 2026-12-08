@@ -54,12 +54,6 @@ check() {
 }
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
-# Thin Edges' command, which G'MIC 4.1.0 removed and three community filters still call (CeKoaSa 001
-# and 002, Photoillustration): the thin edge of a step, a 2-pixel dark line on white, as with G'MIC
-# 4.0.8 (with the bug, "Unknown command or filename 'fx_thin_edges'").
-# G'MIC 4.1.0 (not reported upstream yet): the hot fix fx_thin_edges
-check 329 "Thin Edges' command, called by three community filters (fx_thin_edges)" "64,64,1,0,255,128" \
-  64,64,1,1,'x<32?0:255' fx_thin_edges 0,15,0 e '{w},{h},{s},{im},{iM},{wh-is/255}'
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
 # which G'MIC 4.1.0 no longer reads as 'l[]').
