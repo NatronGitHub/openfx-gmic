@@ -36,10 +36,6 @@ POCKETFFT_PATCHES =
 CIMG_PATCHES = patches/cimg-omp-rand.sh
 
 # The same for G'MIC's own sources, applied after CIMG_PATCHES: on gmic.cpp, or on gmic.h for an
-# item "patches/<script>:gmic.h" (G'MIC 4.1.0 has the fixes of the gmic.cpp patches that 4.0.8
-# needed):
-# - gmic-msvc-omp-atomic-read.sh (gmic.h, MSVC): cimg_abort_test's 'atomic read' (OpenMP 3.1,
-#   new in G'MIC 4.1.0) is an OpenMP 2.0 flush and read under MSVC's default /openmp, which
-#   rejected it (error C7660, "requires '-openmp:llvm'"): gmic.cpp didn't compile with MSVC
-#   (not reported upstream yet)
-GMIC_PATCHES = patches/gmic-msvc-omp-atomic-read.sh:gmic.h
+# item "patches/<script>:gmic.h". None: G'MIC 4.1.1 has the fix of gmic-msvc-omp-atomic-read.sh
+# (gmic.h), and 4.1.0 those of the gmic.cpp patches that 4.0.8 needed.
+GMIC_PATCHES =
