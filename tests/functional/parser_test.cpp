@@ -443,7 +443,8 @@ int main()
 	}
 	// the locale: the first one with a decimal comma that the system has
 	const char* locale = nullptr;
-	for (const char* l : { "fr_FR.UTF-8", "fr_FR.utf8", "de_DE.UTF-8", "de_DE.utf8" }) {
+	// (fr-FR and de-DE: their names on Windows)
+	for (const char* l : { "fr_FR.UTF-8", "fr_FR.utf8", "de_DE.UTF-8", "de_DE.utf8", "fr-FR", "de-DE" }) {
 		if (std::setlocale(LC_NUMERIC, l)) {
 			locale = l;
 			break;

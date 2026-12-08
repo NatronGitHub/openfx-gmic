@@ -712,7 +712,11 @@ jobs:
         run: |
           pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 install/OFX/Plugins/GMIC.ofx.bundle/Contents/Win64
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      # (their output is also in the -tests.txt of the weekly Windows package, see windows-bundle)
+      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
+      # these two: the other tests are bash scripts). (Their output, and that of the describe and
+      # render tests, is also in the -tests.txt of the weekly Windows package, see windows-bundle.)
+      - name: Functional tests (ctest)
+        run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Describe all plug-ins
         run: |
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
@@ -844,6 +848,9 @@ jobs:
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/GMIC.ofx.bundle pocketfft
           .github/workflows/check_no_libcurl.sh build/Plugins/GMIC.ofx.bundle
+      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only these two)
+      - name: Functional tests (ctest)
+        run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
       - name: Describe all plug-ins
         run: |
           set -eo pipefail
@@ -948,6 +955,13 @@ jobs:
             pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "bundle-arm/GMIC.ofx.bundle/Contents/$a"
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
+      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
+      # these two), ARM64 and Arm64EC
+      - name: Functional tests (ctest)
+        run: |
+          for b in build-arm64 build-arm64x; do
+            ctest --test-dir $b/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          done
       - name: Crash dumps of hostDemo.exe (WER LocalDumps)
         shell: pwsh
         run: |
