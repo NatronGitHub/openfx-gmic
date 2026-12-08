@@ -53,16 +53,6 @@ check() {
   fi
 }
 
-# the math parser (CImg patches)
-# a fill whose run() re-allocates the image list: G'MIC's error (with the bug, 'fill' read the
-# freed image after it, and dropped the error on macOS: its writes were lost).
-# https://github.com/GreycLab/gmic/issues/231: patches/cimg-run-realloc.sh
-check 243 "fill whose run() re-allocates the image list fails" "~re-allocated the image list" \
-  100,100,1,1,7 local f[0] ">x==5&&y==5?(run('1x20');i(0,0)=3);i" e "no_error:{0,i(0,0)}" onfail e '${}' "done"
-check 243 "fill of a value-sequence-like formula whose run() re-allocates the image list fails" \
-  "~re-allocated the image list" \
-  100,100,1,1,7 local f[0] "1;run('1x20');3" e "no_error:{0,i(0,0)}" onfail e '${}' "done"
-
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # Thin Edges' command, which G'MIC 4.1.0 removed and three community filters still call (CeKoaSa 001
 # and 002, Photoillustration): the thin edge of a step, a 2-pixel dark line on white, as with G'MIC

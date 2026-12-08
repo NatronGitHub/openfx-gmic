@@ -31,14 +31,9 @@ POCKETFFT_PATCHES =
 # - cimg-omp-rand.sh: the random numbers of rand, noise and the math parser in OpenMP loops do not
 #   depend on thread scheduling, so that most seeded filters give the same result at each render
 #   (https://github.com/NatronGitHub/openfx-gmic/issues/44)
-# - cimg-run-realloc.sh: a fill whose run() inserts enough images to re-allocate the image list
-#   fails with G'MIC's error ("Running pipeline has re-allocated the image list.") instead of
-#   reading the freed image after it ('fill' dropped the error on macOS: its writes were lost)
-#   (#243, https://github.com/GreycLab/gmic/issues/231; G'MIC 4.1.0 has the error, not this part;
-#   CImg develop has it since 86d066da, https://github.com/GreycLab/CImg/issues/514, which the
-#   script recognizes)
-# G'MIC 4.1.0 has the fixes of the other patches that 4.0.8 needed (#329).
-CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-run-realloc.sh
+# G'MIC 4.1.1 has the fix of cimg-run-realloc.sh (#243), and 4.1.0 those of the other patches that
+# 4.0.8 needed (#329).
+CIMG_PATCHES = patches/cimg-omp-rand.sh
 
 # The same for G'MIC's own sources, applied after CIMG_PATCHES: on gmic.cpp, or on gmic.h for an
 # item "patches/<script>:gmic.h" (G'MIC 4.1.0 has the fixes of the gmic.cpp patches that 4.0.8
