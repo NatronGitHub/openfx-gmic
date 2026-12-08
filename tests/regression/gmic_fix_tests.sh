@@ -73,14 +73,14 @@ check 329 "Thin Edges' command, called by three community filters (fx_thin_edges
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
 # which G'MIC 4.1.0 no longer reads as 'l[]').
-# GreycLab/gmic-community (upstream draft #333, not filed yet): the hot fix fx_rep_imgs2mapvals_preview
+# https://github.com/GreycLab/gmic-community/issues/322: the hot fix fx_rep_imgs2mapvals_preview
 check 333 "Map from Reference from a file (fx_rep_imgs2mapvals_preview)" "~^1,64,64,4,.*Available for Export!" \
   64,64,1,3,'[x,y,x+y]*2' o ref.cimg rm 64,64,1,3,x _preview_area_width=64 _preview_area_height=64 \
   fx_rep_imgs2mapvals_preview '1,0,"ref.cimg","",1,0,0,0,0,".","output",0,"","",50,0,0,"","","","","","","0,0","","",0,0' \
   e '{$!},{w},{h},{s},${}'
 # Premade Palette's Export Palette, in each format: the file is '<File Name>.<extension>', and the
 # preview image is still there (with the bugs, '.gpl', '.txt' or '.pal', and no image).
-# GreycLab/gmic-community (upstream draft #334, not filed yet): the hot fix
+# https://github.com/GreycLab/gmic-community/issues/323: the hot fix
 # fx_rep_premade_palette_preview
 for ext in 0:gpl 1:txt 2:pal; do
   check 334 "Premade Palette's Export Palette, .${ext#*:} (fx_rep_premade_palette_preview)" "1,0,1,32,32" \
@@ -89,7 +89,7 @@ for ext in 0:gpl 1:txt 2:pal; do
 done
 # Marquetry with a single piece (Piece Size 64 on a 64x64 image): finite values, not uniform (with
 # the bug, NaN everywhere).
-# GreycLab/gmic (upstream draft #335, not filed yet): the hot fix _fx_marquetry_render
+# https://github.com/GreycLab/gmic/issues/238: the hot fix _fx_marquetry_render
 check 335 "Marquetry with a single piece (_fx_marquetry_render)" "64,64,3,1,1" \
   64,64,1,3,'[x,y,x+y]*2' \
   fx_marquetry 64,10,3,12,1,255,255,255,0,0,30,8,50,8,50,40,0,30,1.5,30,18,10,10,2,40,0,30,20,80,10,50,60 \

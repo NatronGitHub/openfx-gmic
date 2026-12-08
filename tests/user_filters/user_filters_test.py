@@ -9,7 +9,7 @@ regression/, joined in the order of their names; each starts with its folder lin
 so that its filters land in the same folder whatever comes before it.
 
 The file is installed as ~/.config/gmic/gmic_ofx.gmic in a temporary HOME, or with --update-file
-as G'MIC's filter update file (update410.gmic for GMICVER 4.1.0 in gmic_sources.txt, read with
+as G'MIC's filter update file (update411.gmic for GMICVER 4.1.1 in gmic_sources.txt, read with
 OFX_GMIC_UPDATE_FILE=1, #180), which replaces the built-in filters, or with --user-source as the
 user source ~/.gmic, whose filters and commands come after the built-in ones (#206). The driver
 renders each filter of the case files' EXPECTED (each output must be the uniform color given
@@ -92,7 +92,7 @@ def update_file_name():
     """Returns the name of G'MIC's update file for gmic_sources.txt's GMICVER (gmic_version.sh).
 
     Returns:
-        update<major><minor><patch>.gmic, e.g. update410.gmic for G'MIC 4.1.0.
+        update<major><minor><patch>.gmic, e.g. update411.gmic for G'MIC 4.1.1.
 
     Raises:
         subprocess.CalledProcessError: gmic_version.sh found no GMICVER in gmic_sources.txt.

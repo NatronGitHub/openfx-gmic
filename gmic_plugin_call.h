@@ -75,7 +75,7 @@ struct GmicCall
 int gmic_plugin_call(const GmicCall& call);
 
 // The name of the filter update file of the G'MIC version the plug-in is built with,
-// "update<gmic_version>.gmic" (update410.gmic for G'MIC 4.1.0), as G'MIC's 'update' command and
+// "update<gmic_version>.gmic" (update411.gmic for G'MIC 4.1.1), as G'MIC's 'update' command and
 // G'MIC-Qt name it in the G'MIC folder.
 std::string gmicUpdateFileName();
 

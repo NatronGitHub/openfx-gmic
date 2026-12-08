@@ -12,10 +12,10 @@
 # "#" starts a comment line. CMakeLists.txt fails on anything else. A patch list may be empty
 # ("GMIC_PATCHES =", e.g. after a bump that makes all its patches unnecessary), but not missing.
 
-GMICVER = 4.1.0
+GMICVER = 4.1.1
 # The checksums of the release tarballs (gmic_<version>.tar.gz), mandatory: CMakeLists.txt uses
 # GMICSRC_SHA256_<GMICVER> (or -DGMICSRC_SHA256=<sha256>).
-GMICSRC_SHA256_4.1.0 = bf53c795c872ed8d16fa74de680c42fa5b4311f6a1bf2e62ab16714e2d81971a
+GMICSRC_SHA256_4.1.1 = 75edac80b2ea682612fb59f746f27a699e63ea478a0ab4cc35548922508a53cc
 
 # pocketfft (FFT=pocketfft, the default), C++ header-only version, at a pinned commit of its 'cpp'
 # branch, and the sha256 of its pocketfft_hdronly.h

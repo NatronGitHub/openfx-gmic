@@ -4,7 +4,7 @@ openfx-gmic: G'MIC filters as OpenFX plug-ins
 openfx-gmic makes the filters of G'MIC (https://gmic.eu), an open-source image processing
 framework, available as OpenFX plug-ins, mainly for Natron (https://natrongithub.github.io).
 A single GMIC.ofx bundle registers one plug-in per filter of the G'MIC standard library and its
-community filters: 1212 plug-ins with G'MIC 4.1.0 (839 in COMMERCIAL builds). Changes since
+community filters: 1213 plug-ins with G'MIC 4.1.1 (840 in COMMERCIAL builds). Changes since
 Natron 2.5 are in CHANGELOG.md.
 
 It was written by Tobias Fleischer (reduxFX Productions, https://www.reduxfx.com), and is now
@@ -32,7 +32,7 @@ Getting the sources
     git clone --recursive https://github.com/NatronGitHub/openfx-gmic.git
     git submodule update -i    # in an existing clone: the openfx and SupportExt (GPL builds) submodules are required
 
-The G'MIC sources (version GMICVER in gmic_sources.txt, 4.1.0) are downloaded at build time and are
+The G'MIC sources (version GMICVER in gmic_sources.txt, 4.1.1) are downloaded at build time and are
 not in git: the release tarball gmic_<version>.tar.gz, from the GitHub release of GreycLab/gmic,
 gmic.eu or the MacPorts distfiles mirror, checked against GMICSRC_SHA256_<version>. They are then
 patched by the scripts that gmic_sources.txt lists and documents (CIMG_PATCHES, GMIC_PATCHES; and
@@ -205,8 +205,8 @@ when ~/.config exists (Windows: %APPDATA%\gmic).
 The filters come from the first of these that the plug-in can use:
 - gmic_ofx.gmic in G'MIC's folder, if not empty;
 - gmic_stdlib.gmic in G'MIC's folder, if not empty;
-- only with OFX_GMIC_UPDATE_FILE=1 (see "Environment"), G'MIC's update file, update410.gmic
-  (410: the G'MIC version the plug-in is built with, 4.1.0), if it has filters;
+- only with OFX_GMIC_UPDATE_FILE=1 (see "Environment"), G'MIC's update file, update411.gmic
+  (411: the G'MIC version the plug-in is built with, 4.1.1), if it has filters;
 - the standard library built into the plug-in.
 A user file (or the update file) replaces the whole filter list. Plug-in identifiers come from
 the filter names.
@@ -549,7 +549,7 @@ G'MIC-Qt does for its preview zoom:
 - "+" after the factor, e.g. "(0)+" or "(1)+": the preview is right at any zoom. In Natron, these
   filters render at the render scale, on inputs at that scale, with G'MIC-Qt's preview area
   variables at that scale too (_preview_x0 to _preview_y1; _preview_width and _preview_height
-  with Preview/Draft Mode), as in G'MIC-Qt's zoomed preview. 62 filters with G'MIC 4.1.0: colour
+  with Preview/Draft Mode), as in G'MIC-Qt's zoomed preview. 62 filters with G'MIC 4.1.1: colour
   mixers, CLUTs, Black & White... "+" is the filter author's claim. Colour-only filters look the
   same at any scale, but the "+" filters with sizes in pixels (Ascii Art, Painting, Hard
   Painting, Local Contrast, Pen Drawing, Denoise Smooth, Sharpen FFT...) look different at a
@@ -618,7 +618,7 @@ edit, more so with a large input or a slow filter.
 Environment
 -----------
 
-- OFX_GMIC_UPDATE_FILE: 1 makes the plug-in read G'MIC's filter update file, update410.gmic, if
+- OFX_GMIC_UPDATE_FILE: 1 makes the plug-in read G'MIC's filter update file, update411.gmic, if
   no user filter file comes first (see "Filters"); unset (the default) or any other value (with a
   note on stderr): the file is ignored. After G'MIC-Qt updates the file, clear the host's plug-in cache. Ignored by
   COMMERCIAL builds.
