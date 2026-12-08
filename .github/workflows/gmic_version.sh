@@ -1,5 +1,5 @@
 #!/bin/sh
-# Print the G'MIC version that gmic_sources.txt pins (GMICVER, e.g. 4.1.0), which CMakeLists.txt
+# Print the G'MIC version that gmic_sources.txt pins (GMICVER, e.g. 4.1.1), which CMakeLists.txt
 # also reads. Usage: gmic_version.sh [<gmic_sources.txt>] (default: gmic_sources.txt)
 set -e
 ver=$(sed -n 's/^GMICVER *= *//p' "${1:-gmic_sources.txt}" | tr -d '\r ')

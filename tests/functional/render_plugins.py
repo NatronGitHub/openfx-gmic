@@ -98,12 +98,12 @@ LAYER_CASES = (
     (TWO_INPUTS, 1, ['-s', 'Inputs=1']),
     (ALL_INPUTS, None, ['-s', 'Inputs=1']),
 )
-# Plug-ins that fail with their default parameters, checked with G'MIC 4.1.0 and the hot fixes of
-# gmic_hotfixes.gmic: in G'MIC itself (also with the gmic command line), in the plug-in
-# ("plug-in:"), or because of this test ("test:", e.g. every layer input is connected). Each entry
-# is (the error that the plug-in's log must contain, the reason[, the cases of LAYER_CASES where it
-# fails, all of them if not given]). An expected failure only counts
-# if the render exits with an error status and its log contains that error: a crash, a timeout, a
+# Plug-ins that fail with their default parameters, checked with G'MIC 4.1.0 (each entry again with
+# 4.1.1) and the hot fixes of gmic_hotfixes.gmic: in G'MIC itself (also with the gmic command
+# line), in the plug-in ("plug-in:"), or because of this test ("test:", e.g. every layer input is
+# connected). Each entry is (the error that the plug-in's log must contain, the reason[, the cases
+# of LAYER_CASES where it fails, all of them if not given]). An expected failure only counts if the
+# render exits with an error status and its log contains that error: a crash, a timeout, a
 # missing output or another error is a failure. A listed plug-in that renders is a failure too
 # (XPASS), so that the list never goes stale: remove it from the list.
 EXPECTED_FAIL = {
