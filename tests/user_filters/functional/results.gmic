@@ -81,5 +81,5 @@ fx_userfile_five_channels :
 
 # a definition of its own of a command that the plug-in hot-fixes (gmic_hotfixes.gmic): it is
 # kept, with a note (no filter here calls it)
-fx_thin_edges :
+_fx_marquetry_render :
   f 0

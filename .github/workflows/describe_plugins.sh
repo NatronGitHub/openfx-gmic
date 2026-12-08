@@ -252,9 +252,9 @@ fx_update_file_test :
     # with no command, as in G'MIC-Qt (#204)
     printf '%s#@gui ________\n#@gui !<b><i>[ New Version Available! ]</i></b> : _none_, _none_\n' "$one_filter" |
         update_case new-version-page 1 2
-    # fx_thin_edges is hot-fixed (gmic_hotfixes.gmic): the file's own definition is kept, with a
-    # note (not a hot fix warning)
-    printf '%sfx_thin_edges :\n  f 64\n' "$one_filter" | update_case hot-fixed-command 1 1 "'fx_thin_edges' is defined by "
+    # _fx_marquetry_render is hot-fixed (gmic_hotfixes.gmic): the file's own definition is kept,
+    # with a note (not a hot fix warning)
+    printf '%s_fx_marquetry_render :\n  f 64\n' "$one_filter" | update_case hot-fixed-command 1 1 "'_fx_marquetry_render' is defined by "
 fi
 # DESCRIBE_UPDATE_FILE=1 also checks the user source (README, "Filters"): ~/.gmic (Windows:
 # %USERPROFILE%/user.gmic), whose filters come after the built-in ones, with G'MIC-Qt's rules for
