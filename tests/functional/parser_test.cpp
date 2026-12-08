@@ -176,6 +176,25 @@ const char* const kRandom =
 	"#@gui : D = float(1,0,2)\n"
 	"#@gui : E = _bool(0)\n";
 
+// color() defaults as G'MIC-Qt's ColorParameter::initFromText() reads them: integer channels
+// (signed, blanks around them, in an int's range), alpha only with exactly four (of five or more,
+// the first three are read), or #RRGGBB[AA]; any other channel ("1.5", "nan", an empty field) makes
+// the definition malformed: a hidden black
+const char* const kColors =
+	"#@gui Test Colors : fx_col, fx_col\n"
+	"#@gui : A = color(1, -2 ,+300,4)\n"
+	"#@gui : B = color(#0a0B0c)\n"
+	"#@gui : C = color(1,2,3,4,x)\n"
+	"#@gui : D = color(1.5,2,3)\n"
+	"#@gui : E = color(nan)\n"
+	"#@gui : F = color(1,,3)\n"
+	"#@gui : G = color()\n"
+	"#@gui : H = color(#12345)\n"
+	"#@gui : I = color(1,2,3,9999999999)\n"
+	"#@gui : J = color(00000000001,2,3)\n"
+	"#@gui : K = color(1,2,3,4,)\n"
+	"#@gui : L = color(1,2,3,x,5)\n";
+
 // "<name>" in <category>[, no command][, sequence], or "hidden" (d null)
 std::string describe(const gmic_ofx::EffectData* d)
 {
@@ -385,6 +404,23 @@ int main()
 		const bool ok = got == expected;
 		if (!ok) ++failed;
 		std::printf("%s eu.gmic.TestRandom: %s (expected %s)\n", ok ? "ok" : "FAIL", got.c_str(), expected);
+	}
+	// the color() defaults: "name:type:default[:hidden];" per parameter
+	{
+		const std::vector<gmic_ofx::Filter> colorFilters = gmic_ofx::gmic_parse_multi(kColors);
+		const gmic_ofx::EffectData* const d = find(colorFilters, "eu.gmic.TestColors");
+		std::string got = d ? std::string() : std::string("hidden");
+		for (size_t i = 0; d && i < d->param.size(); ++i) {
+			const gmic_ofx::EffectParameter& p = d->param[i];
+			got += p.name + ":" + p.paramType + ":" + p.defaultValue +
+				(p.visibility == gmic_ofx::EffectParameter::Visibility::Hidden ? ":hidden;" : ";");
+		}
+		const char* const expected = "A:color:1| -2 |+300|4;B:color:10|11|12;C:color:1|2|3;D:color:0|0|0:hidden;"
+			"E:color:0|0|0:hidden;F:color:0|0|0:hidden;G:color:0|0|0:hidden;H:color:0|0|0:hidden;I:color:0|0|0|0:hidden;J:color:00000000001|2|3;"
+			"K:color:1|2|3;L:color:1|2|3;";
+		const bool ok = got == expected;
+		if (!ok) ++failed;
+		std::printf("%s eu.gmic.TestColors: %s (expected %s)\n", ok ? "ok" : "FAIL", got.c_str(), expected);
 	}
 	// the declared input modes: the id, then multiLayer, activeAndBelow and declaredAll
 	const std::vector<gmic_ofx::Filter> modeFilters = gmic_ofx::gmic_parse_multi(kInputModes);

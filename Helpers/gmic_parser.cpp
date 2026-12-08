@@ -54,6 +54,7 @@
 #include <cctype>
 #include <cfloat>
 #include <charconv>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -457,8 +458,37 @@ void processParam(const string& s, EffectParameter& cp)
 				cp.defaultValue += std::to_string((int)strtol(v.substr(k, 2).c_str(), NULL, 16));
 			}
 		} else {
-			cp.defaultValue = v;
-			strReplace(cp.defaultValue, ",", "|");
+			// As G'MIC-Qt (ColorParameter::initFromText), which reads the channels with toInt(),
+			// alpha only with exactly four (with five or more: RGB, the others ignored), and
+			// rejects the definition if one it reads is not an integer ("1.5", "nan", an empty
+			// field): a malformed one is a hidden black, which keeps the later arguments in their
+			// positions
+			vector<string> fields; // (with the empty ones, unlike strSplit)
+			for (size_t b = 0; b <= v.size();) {
+				const size_t e = std::min(v.find(',', b), v.size());
+				fields.push_back(v.substr(b, e - b));
+				b = e + 1;
+			}
+			if (fields.size() > 4) fields.resize(3);
+			for (size_t k = 0; k < fields.size(); ++k) {
+				const string t = strTrim(fields[k], " \t\r\n");
+				const size_t sign = (!t.empty() && (t[0] == '+' || t[0] == '-')) ? 1 : 0;
+				// (an int, as toInt(); a longer number gives LLONG_MAX or LLONG_MIN)
+				const long long n = std::strtoll(t.c_str(), nullptr, 10);
+				if (t.size() == sign || t.find_first_not_of("0123456789", sign) != string::npos || n > INT_MAX ||
+					n < INT_MIN) {
+					gmicLog("openfx-gmic: Warning: color parameter \"%s\" has a channel that is not an integer (\"%s\"): hidden, passed as black\n",
+						cp.name.c_str(), pval.c_str());
+					cp.defaultValue = (fields.size() == 4) ? "0|0|0|0" : "0|0|0";
+					cp.visibility = EffectParameter::Visibility::Hidden;
+					cp.random = false;
+					return;
+				}
+			}
+			cp.defaultValue = "";
+			for (size_t k = 0; k < fields.size(); ++k) {
+				cp.defaultValue += (k ? "|" : "") + fields[k];
+			}
 		}
 	} else if (cp.paramType == "point") {
 		// 'point(_X,_Y,_removable={ -1 | 0 | 1 },_R,_G,_B,_[-]A,_radius%,_is_visible={ 0 | 1 })'

@@ -1222,7 +1222,8 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		const std::string& paramType = param.paramType;
 		if (paramType == "color") {
 			t = ParamType::Color;
-			vector<string> r = strSplit(defaultValue, '|'); // drops empty fields: pad below
+			// (the parser rejects an empty field, and keeps at most four)
+			vector<string> r = strSplit(defaultValue, '|');
 			if (r.size() == 1) { r.push_back(r[0]); r.push_back(r[0]); } // gray: color(V)
 			while (r.size() < 3) r.push_back("0");
 			// each channel clamped to 0..255, as G'MIC-Qt's ColorParameter::initFromText()
@@ -1234,7 +1235,9 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			d2 = channel(r[1]);
 			d3 = channel(r[2]);
 			// color(R,_G,_B,_A): only pass alpha to G'MIC if the filter declares it
-			flags = (r.size() > 3 && !r[3].empty()) ? kParamFlagsColorRGBA : kParamFlagsColorRGB;
+			// (as G'MIC-Qt, alpha only with exactly four channels: of five or more, the parser
+			// keeps three)
+			flags = (r.size() == 4) ? kParamFlagsColorRGBA : kParamFlagsColorRGB;
 			d4 = (flags == kParamFlagsColorRGBA) ? channel(r[3]) : 1.f;
 		} else if (paramType == "point") {
 			t = ParamType::Point;
@@ -1977,9 +1980,11 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 		return quotedArgument(globalDataP, i, isFolderParam(globalDataP, i) ? userFolder(sequenceDataP, i) : text);
 	}
 	case ParamType::Color: {
-		string arg = floatToString(kGmicValueScale * fv[0]) + "," + floatToString(kGmicValueScale * fv[1]) + "," +
-			floatToString(kGmicValueScale * fv[2]);
-		if (par.flags == kParamFlagsColorRGBA) arg += "," + floatToString(kGmicValueScale * fv[3]);
+		// each channel clamped to 0..255, as G'MIC-Qt's colors (a host's color widget may accept a
+		// value typed outside 0..1), a NaN as 0
+		const auto channel = [](float v) { return floatToString(kGmicValueScale * (v > 0.f ? std::min(v, 1.f) : 0.f)); };
+		string arg = channel(fv[0]) + "," + channel(fv[1]) + "," + channel(fv[2]);
+		if (par.flags == kParamFlagsColorRGBA) arg += "," + channel(fv[3]);
 		return arg;
 	}
 	case ParamType::Point:
