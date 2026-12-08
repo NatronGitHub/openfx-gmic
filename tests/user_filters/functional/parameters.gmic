@@ -1,5 +1,5 @@
 # The filters of parameters.py (user_filters_test.py): the parameters of a filter: labels, the
-# Randomize button, and many parameters.
+# Randomize button, a color default, and many parameters.
 #@gui _User File Test
 # HTML entities in a parameter's name and in choice options: the host shows G'MIC-Qt's plain text
 # of them, and the names stay as written. The render's red and green are Density and Mode / 2.
@@ -37,6 +37,14 @@ fx_userfile_randomized :
 fx_userfile_randomized_preview :
   u "{"$1"}{"$_randomized"}"
   fill_color 255,0,255
+
+# a color default out of 0..255 in each channel: clamped, as G'MIC-Qt does (Hat Monotile's
+# color(240,220,270,255)). The render's red is red + (alpha - 255), its green green and its blue
+# blue: 0, 128 and 255 when every channel is clamped (unclamped: 25, 128 and 270).
+#@gui User File Color Clamp : fx_userfile_color_clamp, fx_userfile_color_clamp
+#@gui : Tint = color(-20,128,270,300)
+fx_userfile_color_clamp :
+  fill_color {$1+$4-255},$2,$3
 
 # more parameters than the plug-in had room for before (256, with the ones it adds): as G'MIC-Qt,
 # no limit. The render's color is the last three.

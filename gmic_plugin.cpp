@@ -1225,12 +1225,17 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			vector<string> r = strSplit(defaultValue, '|'); // drops empty fields: pad below
 			if (r.size() == 1) { r.push_back(r[0]); r.push_back(r[0]); } // gray: color(V)
 			while (r.size() < 3) r.push_back("0");
-			d1 = (float)stringToDouble(r[0]) / kGmicValueScale;
-			d2 = (float)stringToDouble(r[1]) / kGmicValueScale;
-			d3 = (float)stringToDouble(r[2]) / kGmicValueScale;
+			// each channel clamped to 0..255, as G'MIC-Qt's ColorParameter::initFromText()
+			// (clampedChannel): e.g. Hat Monotile's color(240,220,270,255) is a blue of 255
+			const auto channel = [](const string& v) {
+				return (float)std::min(std::max(stringToDouble(v), 0.), 255.) / kGmicValueScale;
+			};
+			d1 = channel(r[0]);
+			d2 = channel(r[1]);
+			d3 = channel(r[2]);
 			// color(R,_G,_B,_A): only pass alpha to G'MIC if the filter declares it
 			flags = (r.size() > 3 && !r[3].empty()) ? kParamFlagsColorRGBA : kParamFlagsColorRGB;
-			d4 = (flags == kParamFlagsColorRGBA) ? (float)stringToDouble(r[3]) / kGmicValueScale : 1.f;
+			d4 = (flags == kParamFlagsColorRGBA) ? channel(r[3]) : 1.f;
 		} else if (paramType == "point") {
 			t = ParamType::Point;
 			vector<string> r = strSplit(defaultValue, '|'); // drops empty fields: pad below

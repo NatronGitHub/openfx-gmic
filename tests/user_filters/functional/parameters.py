@@ -1,4 +1,4 @@
-"""The parameters of a filter: labels, the Randomize button, and many parameters.
+"""The parameters of a filter: labels, the Randomize button, color defaults, and many parameters.
 
 The labels, the parameter count and the Randomize button came with
 https://github.com/NatronGitHub/openfx-gmic/pull/344, $_randomized with #345.
@@ -12,6 +12,8 @@ User File Button (status.gmic), without any, must not have. A press of it (hostD
 -s RandomizeParameters) must give each of them a value in its range, as G'MIC-Qt's randomize button
 (a color's alpha in 164..255, a point within Source, a text of 5 to 30 letters, digits and spaces),
 keep Kept, which has no "~", and, pressed at frame 5, give an animated parameter a key there.
+User File Color Clamp's color default has channels below 0 and above 255: each must be clamped
+to 0..255, as G'MIC-Qt does (EXPECTED).
 User File Randomized's status gives Randomized G'MIC-Qt's $_randomized: it must be 1 after a press
 of Randomize, and 0 after an edit, also after a press then an edit, and in renders.
 """
@@ -28,6 +30,8 @@ EXPECTED = {
     'eu.gmic.UserFileRandomize': (0.0, 0.5, 0.0),
     # without an edit, no status run: Randomized's default, and the render's _randomized (0)
     RANDOMIZED_PLUGIN: (0.0, 0.5, 0.0),
+    # its color default (-20,128,270,300), each channel clamped to 0..255 as in G'MIC-Qt
+    'eu.gmic.UserFileColorClamp': (0.0, 128 / 255.0, 1.0),
     # its last three parameters (of 300)
     'eu.gmic.UserFileManyParameters': (64 / 255.0, 128 / 255.0, 192 / 255.0),
 }
