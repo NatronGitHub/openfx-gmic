@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'functional'))  # render_plugins, th
 import render_plugins  # pylint: disable=wrong-import-position
 
 # What a case file's run() gets: host, the path of hostDemo; plugins, the directory with
-# GMIC.ofx.bundle; work, the work directory, with the case files' filters installed (see
+# GMICn.ofx.bundle; work, the work directory, with the case files' filters installed (see
 # user_filters_test.install_user_file); ofxh_dir, the directory of the ofxh module, None without
 # --ofxh; user_file, whether the filters are installed as the user filter file (USER_FILE), the
 # only run that has the result-size checks and those of G'MIC's folder; render_logs, the log of
@@ -308,7 +308,7 @@ def check_geometry(host, plugins, work, cases):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         cases: the GeometryCase's.
 
@@ -391,7 +391,7 @@ def render_report(host, plugins, work, pid, host_args, output, extra_env=None, e
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         pid: the plug-in id.
         host_args: hostDemo's arguments before the render (-s name=value...).
@@ -418,7 +418,7 @@ def check_buttons(host, plugins, work, cases):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         cases: the ButtonCase's.
 
@@ -474,7 +474,7 @@ def check_status(host, plugins, work, cases):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         cases: the StatusCase's.
 
@@ -511,7 +511,7 @@ def ofxh_changes(plugins, work, ofxh_dir, pid, param, steps):
     """Makes changes to an instance of a plug-in with clip_changes_host.py, on the ofxh module.
 
     Args:
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         ofxh_dir: the directory of the ofxh module.
         pid: the plug-in id.
@@ -566,7 +566,7 @@ def describe(host, plugins, work, pid, extra_env=None):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         pid: the plug-in id.
         extra_env: environment variables to set, if any.

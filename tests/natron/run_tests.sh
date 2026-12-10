@@ -5,12 +5,12 @@
 #        regression/; a test's .gmic and .json files are next to it)
 # Environment:
 #   NATRON_BIN_DIR       the directory of the Natron and NatronRenderer launchers (required)
-#   GMIC_PLUGIN_DIR      the directory holding GMIC.ofx.bundle (required)
+#   GMIC_PLUGIN_DIR      the directory holding GMICn.ofx.bundle (required)
 #   NATRON_TEST_PLUGINS  more plug-in directories (colon-separated), e.g. openfx-misc's, for its
 #                        Constant generator (optional); OFX_PLUGIN_PATH is ignored: Natron gets only
 #                        these and GMIC_PLUGIN_DIR (not its bundled plug-ins, the default OpenFX
-#                        locations nor the user's Natron settings), and no other GMIC.ofx.bundle may
-#                        be found
+#                        locations nor the user's Natron settings), and no other GMIC*.ofx.bundle
+#                        may be found
 #   NATRON_COMMIT        the Natron commit whose Tests/gui helpers are fetched (default RB-2.6)
 #   NATRON_TEST_WRAPPER  a command to run Natron and NatronRenderer with, e.g. a debugger script (optional)
 #   OUT                  the work directory (default ./natron-tests): logs, screenshots, caches
@@ -27,16 +27,17 @@ if [ -z "${NATRON_BIN_DIR:-}" ] || [ ! -x "$renderer" ]; then
   echo "SKIP: no NatronRenderer in NATRON_BIN_DIR (${NATRON_BIN_DIR:-unset})"
   exit 77
 fi
-[ -d "${GMIC_PLUGIN_DIR:-}/GMIC.ofx.bundle" ] || { echo "FAIL: no GMIC.ofx.bundle in GMIC_PLUGIN_DIR (${GMIC_PLUGIN_DIR:-unset})"; exit 1; }
+bundle=$(cd "${GMIC_PLUGIN_DIR:-/nonexistent}" 2>/dev/null && echo GMIC*.ofx.bundle)
+[ -n "${GMIC_PLUGIN_DIR:-}" ] && [ -d "$GMIC_PLUGIN_DIR/$bundle" ] || { echo "FAIL: not one GMICn.ofx.bundle in GMIC_PLUGIN_DIR (${GMIC_PLUGIN_DIR:-unset}): $bundle"; exit 1; }
 no_skip=${NATRON_TESTS_NO_SKIP:-0}
 plugin_path=$GMIC_PLUGIN_DIR${NATRON_TEST_PLUGINS:+:$NATRON_TEST_PLUGINS}
-# another GMIC.ofx.bundle could be loaded instead of the one under test: in the other plug-in
+# another GMICn.ofx.bundle could be loaded instead of the one under test: in the other plug-in
 # directories (Natron skips its bundled plug-ins and the default OpenFX locations, see
 # natron_settings below)
 IFS=: read -r -a others <<< "${NATRON_TEST_PLUGINS:-}"
 for d in ${others[@]+"${others[@]}"}; do
-  if [ -n "$d" ] && [ -e "$d/GMIC.ofx.bundle" ]; then
-    echo "FAIL: $d/GMIC.ofx.bundle could be loaded instead of $GMIC_PLUGIN_DIR/GMIC.ofx.bundle"
+  if [ -n "$d" ] && ls -d "$d"/GMIC*.ofx.bundle >/dev/null 2>&1; then
+    echo "FAIL: $(ls -d "$d"/GMIC*.ofx.bundle) could be loaded instead of $GMIC_PLUGIN_DIR/$bundle"
     exit 1
   fi
 done
@@ -48,7 +49,7 @@ wrapper=(${NATRON_TEST_WRAPPER:-})
 # Common Files\OFX\Plugins, nor /usr/OFX/Natron, /usr/OFX/Nuke and their equivalents), which would
 # change what the tests run with, or clutter their logs with load errors (#285); and its "Use
 # bundled plug-ins" preference off: not the plug-ins bundled with Natron, e.g. another
-# GMIC.ofx.bundle, in ../Plugins/OFX/Natron from the directory of the Natron binary with its
+# GMICn.ofx.bundle, in ../Plugins/OFX/Natron from the directory of the Natron binary with its
 # symbolic links resolved (#298)
 natron_settings=(--setting useStdOFXPluginsLocation=False --setting useBundledPlugins=False)
 

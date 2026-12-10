@@ -1,14 +1,15 @@
 #!/bin/bash
-# Check that a macOS or Windows GMIC.ofx.bundle doesn't use libcurl (Linux: check_linux_deps.sh).
-# G'MIC downloads filter data with the system's curl command (see gmic_plugin_call.cpp): GMIC.ofx
+# Check that a macOS or Windows GMICn.ofx.bundle doesn't use libcurl (Linux: check_linux_deps.sh).
+# G'MIC downloads filter data with the system's curl command (see gmic_plugin_call.cpp): GMICn.ofx
 # must not link libcurl (macOS: otool -L, Windows: objdump -p), and the bundle must not contain a
 # libcurl library (macOS Contents/Libraries, Windows Contents/Win64, after osxDeploy.sh or
 # bundle_libs.sh).
-# Usage: check_no_libcurl.sh <GMIC.ofx.bundle>
+# Usage: check_no_libcurl.sh <GMICn.ofx.bundle>
 set -euo pipefail
-bundle=${1:?usage: $0 <GMIC.ofx.bundle>}
-ofx=$(find "$bundle/Contents" -type f -name GMIC.ofx | head -1)
-[ -n "$ofx" ] || { echo "Error: no GMIC.ofx in $bundle"; exit 1; }
+bundle=${1:?usage: $0 <GMICn.ofx.bundle>}
+name=$(basename "$bundle" .ofx.bundle)
+ofx=$(find "$bundle/Contents" -type f -name "$name.ofx" | head -1)
+[ -n "$ofx" ] || { echo "Error: no $name.ofx in $bundle"; exit 1; }
 case $(uname -s) in
     Darwin) libs=$(otool -L "$ofx" | tail -n +2 | awk '{print $1}') ;;
     *) libs=$(objdump -p "$ofx" | sed -n 's/.*DLL Name: //p') ;;

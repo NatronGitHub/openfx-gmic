@@ -36,7 +36,7 @@ NATRON_BIN_DIR=/path/to/natron GMIC_PLUGIN_DIR=/path/to/OFX/Plugins NATRON_TEST_
 - `NATRON_BIN_DIR`: the directory of the `Natron` and `NatronRenderer` launchers, e.g. the extracted
   `Natron-RB-2.6-Linux-x86_64.tar.xz` of Natron's `natron_testing` pre-release, or a Natron build
   with symbolic links to them.
-- `GMIC_PLUGIN_DIR`: the directory holding the `GMIC.ofx.bundle` under test.
+- `GMIC_PLUGIN_DIR`: the directory holding the `GMICn.ofx.bundle` under test.
 - `NATRON_TEST_PLUGINS`: plug-in directories (colon-separated) with a generator for the tests' source,
   openfx-misc's Constant (preferred, as in CI) or Natron's test generator (`Tests/OfxTestPlugin`);
   without one, the tests are skipped. Natron gets only these and `GMIC_PLUGIN_DIR` on its
@@ -48,7 +48,7 @@ NATRON_BIN_DIR=/path/to/natron GMIC_PLUGIN_DIR=/path/to/OFX/Plugins NATRON_TEST_
   plug-ins" preference off), so that it skips the plug-ins bundled with it (its
   `Plugins/OFX/Natron`, with the G'MIC plug-in of a Natron release): an openfx-misc installed or
   bundled there is not used, give its directory here. The script fails if another
-  `GMIC.ofx.bundle` could be loaded instead of the one under test, in these directories.
+  `GMICn.ofx.bundle` could be loaded instead of the one under test, in these directories.
 - `NATRON_TEST_WRAPPER`: a command to run Natron and NatronRenderer with (e.g. a debugger script).
 - `NATRON_TESTS_NO_SKIP=1`: a skipped test is a failure (CI sets it).
 - `OUT` (default `./natron-tests`): one directory per test, with its log (`log.txt`), screenshots and

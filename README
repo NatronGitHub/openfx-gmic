@@ -3,9 +3,17 @@ openfx-gmic: G'MIC filters as OpenFX plug-ins
 
 openfx-gmic makes the filters of G'MIC (https://gmic.eu), an open-source image processing
 framework, available as OpenFX plug-ins, mainly for Natron (https://natrongithub.github.io).
-A single GMIC.ofx bundle registers one plug-in per filter of the G'MIC standard library and its
-community filters: 1213 plug-ins with G'MIC 4.1.1 (840 in COMMERCIAL builds). Changes since
-Natron 2.5 are in CHANGELOG.md.
+A single bundle, GMIC4.ofx.bundle with G'MIC 4.x, registers one plug-in per filter of the G'MIC
+standard library and its community filters: 1213 plug-ins with G'MIC 4.1.1 (840 in COMMERCIAL
+builds). Changes since Natron 2.5 are in CHANGELOG.md.
+
+The bundle's name carries G'MIC's major version n (GMICn.ofx.bundle), so that bundles of
+different G'MIC majors, whose filters may give different results, can be installed side by side
+in the same plug-in folder; bundles of the same major replace each other. Their plug-ins have the
+same identifiers, and differ by their versions, which are G'MIC's major.minor:
+Natron loads each saved node with the plug-in major it was saved with, and creates new nodes with
+the highest version. Both bundles read the same G'MIC folder (see "Filters"). A build directory or
+install prefix that holds a bundle of an older openfx-gmic build keeps it: remove it by hand.
 
 It was written by Tobias Fleischer (reduxFX Productions, https://www.reduxfx.com), and is now
 maintained by the Natron developers at https://github.com/NatronGitHub/openfx-gmic.
@@ -55,7 +63,7 @@ Requirements
   build time).
 - Linux: the static archives of these libraries (libz.a, libpng16.a; libfftw3.a and
   libfftw3_threads.a with FFT=fftw3), built with -fPIC, found through pkg-config. They are linked
-  statically, so that GMIC.ofx needs only system libraries. Distributions' archives are often not
+  statically, so that GMICn.ofx needs only system libraries. Distributions' archives are often not
   built with -fPIC (e.g. Ubuntu's libpng16.a), and then fail to link: build them with
   .github/workflows/build_static_deps.sh <prefix>, as CI does, and set
   PKG_CONFIG_PATH=<prefix>/lib/pkgconfig. -DGMIC_STATIC_DEPS=OFF links
@@ -70,7 +78,7 @@ Requirements
   x64 with CMake, as in CI (see "Building with MSVC" below), or MSYS2 (UCRT64, tested weekly;
   libraries from its packages: mingw-w64-ucrt-x86_64-zlib, -libpng, -libgomp and -pkgconf).
 
-Runtime requirements on Linux: GMIC.ofx needs only the system libraries libc, libm, libstdc++,
+Runtime requirements on Linux: GMICn.ofx needs only the system libraries libc, libm, libstdc++,
 libgcc_s, libgomp (OpenMP builds; libgomp is a separate package, which minimal systems may not
 have) and libGL (or libOpenGL and libGLX; not in COMMERCIAL builds), plus libpthread, libdl and librt before glibc 2.34. Natron 2.6's Linux baseline is Rocky
 Linux 9 (glibc 2.34, GCC 11's libstdc++): a build there runs on newer distributions.
@@ -89,12 +97,12 @@ Building with CMake
 -------------------
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build build              # build/Plugins/GMIC.ofx.bundle
-    cmake --install build --prefix <dir>   # <dir>/OFX/Plugins/GMIC.ofx.bundle
+    cmake --build build              # build/Plugins/GMICn.ofx.bundle
+    cmake --install build --prefix <dir>   # <dir>/OFX/Plugins/GMICn.ofx.bundle
 
 For an Xcode or Visual Studio project, use CMake's generator: cmake -G Xcode, or
 cmake -G "Visual Studio <n> <year>" -A x64 (cmake --help lists them). The configurations of
-such a project share build/Plugins/GMIC.ofx.bundle: the last one built is the one there.
+such a project share build/Plugins/GMICn.ofx.bundle: the last one built is the one there.
 
 Distribute the installed bundle (cmake --install), not build/Plugins: the install finishes it
 (mode 755; macOS: rpaths into /opt/local, /usr/local and Homebrew removed, re-signed;
@@ -115,7 +123,7 @@ Options:
   missing), unpatched (the build patches a copy).
 - GMIC_STATIC_DEPS: Linux only, ON (default): link zlib, libpng and FFTW statically; OFF: shared.
 - OFX_DEPLOY_BUNDLES=ON: on macOS, the install step copies the libraries into the bundle.
-  GMIC.ofx targets macOS 14.0 by default (CMAKE_OSX_DEPLOYMENT_TARGET, MACOSX_DEPLOYMENT_TARGET),
+  GMICn.ofx targets macOS 14.0 by default (CMAKE_OSX_DEPLOYMENT_TARGET, MACOSX_DEPLOYMENT_TARGET),
   but the copied libraries keep the macOS version they were built for: a local build with
   MacPorts bundles libraries for the build machine's macOS. The macOS CI builds and weekly
   bundles use Natron's macOS SDK (MacPorts libraries built for macOS 14.0, Natron 2.6's minimum),
@@ -150,8 +158,8 @@ With a Visual Studio generator (Debug and Release in one project), use
 -DCMAKE_MSVC_RUNTIME_LIBRARY='MultiThreaded$<$<CONFIG:Debug>:Debug>' instead.
 
 OpenMP uses MSVC's /openmp (OpenMP 2.0): the bundle ships the compiler's redistributable
-vcomp140.dll (VC/Redist/MSVC/<version>/x64/Microsoft.VC<nnn>.OpenMP) next to GMIC.ofx, and a
-manifest embedded into GMIC.ofx makes the loader use that copy. GMIC.ofx then imports only
+vcomp140.dll (VC/Redist/MSVC/<version>/x64/Microsoft.VC<nnn>.OpenMP) next to GMICn.ofx, and a
+manifest embedded into GMICn.ofx makes the loader use that copy. GMICn.ofx then imports only
 KERNEL32, SHELL32 and VCOMP140 (no C++ runtime, zlib or libpng DLL). The plug-in keeps vcomp140.dll
 loaded once it has rendered (unloading it under its idle threads crashed hosts that unload
 plug-ins). Debug builds link the same vcomp140.dll (vcomp140d.dll is not redistributable).
@@ -166,13 +174,13 @@ environment, vcvarsall.bat arm64):
   -DVCPKG_TARGET_TRIPLET=arm64ec-windows-static (vcpkg-triplets/, found through
   vcpkg-configuration.json): Contents/Win-arm64ec, for Arm64EC hosts (and x64 hosts running under
   emulation, which also look there).
-- Arm64X, one GMIC.ofx with both, Microsoft's two-pass recipe: an ARM64 build configured with
+- Arm64X, one GMICn.ofx with both, Microsoft's two-pass recipe: an ARM64 build configured with
   -DGMIC_ARM64X=ARM64 -DGMIC_ARM64X_RSP=<file> writes its linker inputs into <file> (MSVC 17.11
   or later); an Arm64EC build configured afterwards with -DGMIC_ARM64X=ARM64EC and the same
-  GMIC_ARM64X_RSP links them into an Arm64X GMIC.ofx, installed into Contents/Win-arm64ec.
+  GMIC_ARM64X_RSP links them into an Arm64X GMICn.ofx, installed into Contents/Win-arm64ec.
 OpenMP works on both (the ARM64 Redist vcomp140.dll is an Arm64X image, bundled as on x64).
 The weekly Windows bundle is one bundle for x64, Arm64EC and ARM64 hosts: Contents/Win64 (x64),
-Contents/Win-arm64ec (the Arm64X GMIC.ofx) and Contents/Win-arm64 (the ARM64 one), each with its
+Contents/Win-arm64ec (the Arm64X GMICn.ofx) and Contents/Win-arm64 (the ARM64 one), each with its
 vcomp140.dll. The weekly run is never skipped: the toolchains (package managers, runner images)
 move even when master doesn't.
 Arm64EC with a CMake that doesn't report ARM64EC as the compiler's architecture: -arm64EC (or
@@ -185,7 +193,7 @@ build and tests have passed:
 - Linux x86_64, built on Rocky Linux 9: needs glibc 2.34 or later (EL9, Ubuntu 22.04, ...), the
   Natron 2.6 baseline;
 - macOS arm64, built with Natron's macOS SDK: needs macOS 14.0 or later; remove the quarantine
-  from the unzipped bundle before use (xattr -dr com.apple.quarantine GMIC.ofx.bundle);
+  from the unzipped bundle before use (xattr -dr com.apple.quarantine GMIC4.ofx.bundle);
 - Windows: the bundle for x64, Arm64EC and ARM64 hosts above.
 openfx-gmic-build-rocky9-testing.zip, openfx-gmic-build-macos-testing.zip and
 openfx-gmic-build-windows_msvc-testing.zip are the latest ones, and
@@ -328,7 +336,7 @@ Choosing the plug-ins
 
 Contents/Resources/gmic_ofx_plugins.txt in the bundle lists every plug-in, one identifier per
 line (the identifier that hosts save in projects), grouped by menu. In a Natron install, the
-bundle is Plugins/OFX/Natron/GMIC.ofx.bundle (macOS: Natron.app/Contents/Plugins/OFX/Natron).
+bundle is Plugins/OFX/Natron/GMICn.ofx.bundle (macOS: Natron.app/Contents/Plugins/OFX/Natron).
 To disable plug-ins, copy the list to gmic_ofx_plugins.txt in G'MIC's folder (see "Filters";
 by default ~/.config/gmic, Windows: %APPDATA%\gmic) and comment out their lines with '#':
 
@@ -709,14 +717,14 @@ runs tests/natron.
   G'MIC's update file, --update-file, or ~/.gmic, --user-source), and runs the checks of their .py
   files; see the script's help.
 - ctest --test-dir <build dir>/tests/regression runs tests/regression/CMakeLists.txt's tests:
-  GMIC.ofx's unloading (plugin_unload; not on Windows), and, with FFT=pocketfft, Python 3 and
+  GMICn.ofx's unloading (plugin_unload; not on Windows), and, with FFT=pocketfft, Python 3 and
   timeout (or gtimeout), the repros of the local fixes of upstream bugs (patches/,
   gmic_hotfixes.gmic: gmic_fix_tests.sh; not in COMMERCIAL builds), with gmic_cli.
 - tests/natron/run_tests.sh runs the tests that need Natron (see tests/natron/README.md).
 
 CI also checks the build with these tools of .github/workflows:
 
-- describe_plugins.sh <dir with GMIC.ofx.bundle> <plug-in count> builds a minimal OpenFX host
+- describe_plugins.sh <dir with GMICn.ofx.bundle> <plug-in count> builds a minimal OpenFX host
   and describes every plug-in; the built-in standard library must give exactly that number of
   plug-ins (GMIC_PLUGIN_COUNT in ci.yml). It also checks that every plug-in's version is G'MIC's
   major.minor (check_versions.sh).

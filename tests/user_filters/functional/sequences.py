@@ -83,7 +83,7 @@ def check_sequence(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -185,7 +185,7 @@ def check_no_temporal_access(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:

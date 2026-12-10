@@ -144,7 +144,7 @@ def check_persistent(host, plugins, work, ofxh_dir):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         ofxh_dir: the directory of the ofxh module, for the renders of two instances; None to skip
             them.
@@ -209,7 +209,7 @@ def check_full_image_press(plugins, work, ofxh_dir):
     """Presses FULL_PRESS_PLUGIN's button on a large Source: its full-image preview gets it at full size.
 
     Args:
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         ofxh_dir: the directory of the ofxh module.
 
@@ -227,7 +227,7 @@ def check_persistent_memory(plugins, work, ofxh_dir):
     """Checks that the nodes' _persistent values count in the memory budget, and are all freed.
 
     Args:
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         ofxh_dir: the directory of the ofxh module.
 
@@ -278,7 +278,7 @@ def host_steps(plugins, work, ofxh_dir, pid, param, name, cases, size=None, extr
     """Makes the steps of cases on a plug-in with clip_changes_host.py, and checks their results.
 
     Args:
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file (and the faves file, if any) installed.
         ofxh_dir: the directory of the ofxh module.
         pid: the plug-in id.

@@ -1,8 +1,8 @@
-// Build tool: writes the list of the plug-ins of a GMIC.ofx (the bundle's
+// Build tool: writes the list of the plug-ins of a GMICn.ofx (the bundle's
 // Contents/Resources/gmic_ofx_plugins.txt, see README, "Choosing the plug-ins"), every plug-in
 // enabled.
 //
-//   gmic_ofx_plugin_list <GMIC.ofx> <output file>
+//   gmic_ofx_plugin_list <GMICn.ofx> <output file>
 //
 // It loads the plug-in and calls OfxGetNumberOfPlugins, with OFX_GMIC_WRITE_PLUGIN_LIST set: the
 // plug-in writes the list when it builds it (gmic_plugin.cpp). HOME, APPDATA and USERPROFILE are
@@ -194,7 +194,7 @@ int main(int argc, char** argv)
 #endif
 {
     if (argc != 3) {
-        fprintf(stderr, "Usage: gmic_ofx_plugin_list <GMIC.ofx> <output file>\n");
+        fprintf(stderr, "Usage: gmic_ofx_plugin_list <GMICn.ofx> <output file>\n");
         return 2;
     }
     return run(argv[1], argv[2]);

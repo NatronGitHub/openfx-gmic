@@ -16,7 +16,8 @@ if [ -z "$expected" ]; then
     echo "FAIL  G'MIC version '$1': expected X.Y.Z"
     exit 2
 fi
-awk -v expected="$expected" '
+# the bundle, GMIC<G'MIC's major>.ofx.bundle (CMakeLists.txt)
+awk -v expected="$expected" -v bundle="GMIC${expected%%.*}.ofx.bundle" '
     { sub(/\r$/, "") }
     NF == 0 { next }
     NF != 2 || $2 !~ /^[0-9]+\.[0-9]+$/ {
@@ -26,7 +27,7 @@ awk -v expected="$expected" '
     {
         n++
         if ($2 "" != expected "") {  # as strings: 3.60 is not 3.6
-            printf "FAIL  %s v%s (GMIC.ofx.bundle): version %s, expected %s (the G'\''MIC version, GMICVER)\n", $1, $2, $2, expected
+            printf "FAIL  %s v%s (%s): version %s, expected %s (the G'\''MIC version, GMICVER)\n", $1, $2, bundle, $2, expected
             bad++
         }
     }

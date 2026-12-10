@@ -32,7 +32,7 @@ def runs():
 
 def main(app):
     ids = natron.getPluginIDs()
-    check(PLUGIN in ids, "%s not found: GMIC.ofx.bundle not on OFX_PLUGIN_PATH (%s), or the user filter file "
+    check(PLUGIN in ids, "%s not found: GMICn.ofx.bundle not on OFX_PLUGIN_PATH (%s), or the user filter file "
           "not loaded (HOME=%s)" % (PLUGIN, os.environ.get("OFX_PLUGIN_PATH", ""), os.environ.get("HOME")))
     require_plugins(CONSTANT, DISK_CACHE)
     format_name, width, height = FORMAT

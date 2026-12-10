@@ -1,6 +1,6 @@
 #!/bin/bash
 # What openfx's Support/include/linuxCheckBundle.sh (run on the same bundles in ci.yml) doesn't
-# check in a Linux GMIC.ofx:
+# check in a Linux GMICn.ofx:
 # - it doesn't need libcurl (G'MIC downloads with the curl or wget command), FFTW (linked
 #   statically with FFT=fftw3) or EGL; OpenGL only as libGL.so.1, for the point handles of GPL
 #   builds (SupportExt's PointsInteract; CMake's OpenGL_GL_PREFERENCE LEGACY), not GLVND's
@@ -15,14 +15,14 @@
 #   OFX_PLUGIN_BUILD_WITH_INSTALL_RPATH). Check the installed bundle: it is the one shipped.
 # SHARED_DEPS=1: a GMIC_STATIC_DEPS=OFF build (Natron's release builds, distribution packages),
 # which may need the shared zlib and libpng (libz.so.1, libpng16.so.16).
-# Usage: [SHARED_DEPS=1] [COMMERCIAL=1] check_linux_deps.sh <GMIC.ofx.bundle>
+# Usage: [SHARED_DEPS=1] [COMMERCIAL=1] check_linux_deps.sh <GMICn.ofx.bundle>
 set -euo pipefail
 
 if [ $# != 1 ]; then
-    echo "Usage: $0 <GMIC.ofx.bundle>"
+    echo "Usage: $0 <GMICn.ofx.bundle>"
     exit 1
 fi
-bin=$(ls "$1"/Contents/Linux-*/GMIC.ofx)
+bin=$(ls "$1"/Contents/Linux-*/"$(basename "$1" .ofx.bundle)".ofx)
 status=0
 
 needed=$(readelf -d "$bin" | sed -n -e 's/.*(NEEDED).*\[\(.*\)\]/\1/p')

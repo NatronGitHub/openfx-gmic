@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build a minimal HostSupport host and run describe + describeInContext on every plug-in.
-# Usage: describe_plugins.sh <dir containing GMIC.ofx.bundle> <number of plug-ins>
+# Usage: describe_plugins.sh <dir containing GMICn.ofx.bundle> <number of plug-ins>
 # Also checks that every plug-in's version is G'MIC's major.minor, gmic_sources.txt's GMICVER
 # (check_versions.sh).
 # The number of plug-ins from the built-in standard library must be exactly that one (ci.yml's
@@ -131,7 +131,7 @@ gmicver=$("$SRC/.github/workflows/gmic_version.sh" "$SRC/gmic_sources.txt")
 "$SRC/.github/workflows/check_versions.sh" "$gmicver" versions.txt || status=1
 # The bundle's list of the plug-ins (README, "Choosing the plug-ins") has the described plug-ins,
 # all enabled; DESCRIBE_USER_LIST=1: a user's list that disables two of them leaves them out.
-SHIPPED_LIST="$BUNDLE_DIR/GMIC.ofx.bundle/Contents/Resources/gmic_ofx_plugins.txt"
+SHIPPED_LIST=$(echo "$BUNDLE_DIR"/GMIC*.ofx.bundle)/Contents/Resources/gmic_ofx_plugins.txt
 if [ ! -f "$SHIPPED_LIST" ] && [ "${DESCRIBE_USER_LIST:-}" = 1 ]; then
     echo "FAIL: no list of the plug-ins in the bundle, $SHIPPED_LIST"
     status=1

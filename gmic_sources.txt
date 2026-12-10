@@ -1,7 +1,9 @@
 # The G'MIC sources of the build: the pinned G'MIC release (its tarball's checksum), the pocketfft
 # pin, and the local patches applied to the extracted sources, in order. The place to change the
 # G'MIC version and its checksum (add GMICSRC_SHA256_<version>). A bump also updates
-# GMIC_PLUGIN_COUNT in ci.yml and the '#@openfx_gmic_hotfixes' line of gmic_hotfixes.gmic.
+# GMIC_PLUGIN_COUNT in ci.yml and the '#@openfx_gmic_hotfixes' line of gmic_hotfixes.gmic. A new
+# G'MIC major also renames the bundle (GMICn.ofx.bundle, CMakeLists.txt): update GMIC_OFX in
+# ci.yml and README's GMIC4.
 #
 # Read by CMakeLists.txt, .github/workflows/gmic_version.sh (GMICVER), gmic_develop_sources.sh
 # (which rewrites GMICVER, the checksum and the patch lists in a test checkout), the cache key of
@@ -23,7 +25,7 @@ POCKETFFTCOMMIT = 2b80f5e8f323e5c5f5aa8f4f579265d9c364728d
 POCKETFFT_SHA256 = c24d4e4ad1bc3a4b58fe658b90f3675588d5cb73787fb728e439fa1135c1fe5d
 # Local patches to pocketfft_hdronly.h, applied in order (openfx-misc copies them, as the CImg
 # patches): none since 2b80f5e8, whose thread pool has no thread_local variables (macOS never
-# unloaded GMIC.ofx with them: https://github.com/mreineck/pocketfft/pull/3,
+# unloaded GMICn.ofx with them: https://github.com/mreineck/pocketfft/pull/3,
 # https://github.com/NatronGitHub/openfx/issues/385, #265)
 POCKETFFT_PATCHES =
 

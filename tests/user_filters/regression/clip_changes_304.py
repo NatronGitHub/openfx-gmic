@@ -35,7 +35,7 @@ def check_clip_changes(plugins, work, ofxh_dir):
     ofxh module.
 
     Args:
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         ofxh_dir: the directory of the ofxh module.
 

@@ -21,7 +21,7 @@ same, the case files' run_with_stdlib(ctx) checks run, and the render times with
 printed (G'MIC parses the file on every render).
 
 usage: user_filters_test.py --host <hostDemo, or the CMake build directory> [--config <config>]
-                            --plugins <dir with GMIC.ofx.bundle>
+                            --plugins <dir with GMICn.ofx.bundle>
                             [--stdlib <gmic_stdlib_community.h>] [--runs N] [--work <dir>]
                             [--update-file | --user-source] [--ofxh <dir>]
 """
@@ -131,7 +131,7 @@ def render_all(host, plugins, work, runs, expected):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         runs: the number of renders of each plug-in.
         expected: {plug-in id: the RGB(A) value of its output}.
@@ -184,7 +184,7 @@ def run_test(host, plugins, stdlib, runs, work, name, ofxh_dir):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         stdlib: gmic_stdlib_community.h, or None to skip the copy of the standard library.
         runs: the number of renders of each plug-in with each file.
         work: the work directory.
