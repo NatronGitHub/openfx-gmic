@@ -146,7 +146,8 @@ awk -v conf="$conf" -v ver="$ver" '
 # commands. Variables ($name), assignments (name=..., name.=...), math functions (name(...)) and
 # the rest of the line after messages and checks (e "...", error "...", check "...", ...) are not
 # taken for calls.
-"$work/gmic_stdlib_dump" > "$work/stdlib_tarball.gmic" || fail "could not read the tarball's standard library"
+"$work/gmic_stdlib_dump" > "$work/stdlib_tarball.gmic" && [ -s "$work/stdlib_tarball.gmic" ] ||
+  fail "could not read the tarball's standard library"
 awk '
   function defname(s,   n) {
     if (!match(s, /^\+?[A-Za-z_][A-Za-z0-9_]*[ \t]*:/) || substr(s, RLENGTH + 1, 1) == "=") return ""
@@ -200,6 +201,55 @@ awk '
     if (bad) exit 1
   }' "$work/stdlib_tarball.gmic" "$work/update_commercial.gmic" ||
   fail "kept filters call commands of left-out files (see above): add these filters to gmic_stdlib_commercial.txt"
+
+# G'MIC uses a command's last definition. A command that the standard library and a kept community
+# file both define (e.g. std_noise) is defined twice here, and parse_gui orders the copies by filter,
+# so the last one need not be the tarball's. At each such command's last definition, put the copy
+# that the tarball's library ends with (compared without their comment lines, which G'MIC ignores).
+# If no copy here is that one (a newer community file), only warn: copying the tarball's could bring
+# in code from a left-out file. ("name" and "+name" are two commands.)
+awk '
+  function defname(s,   n) {
+    if (!match(s, /^\+?[A-Za-z_][A-Za-z0-9_]*[ \t]*:/) || substr(s, RLENGTH + 1, 1) == "=") return ""
+    n = s; sub(/[ \t]*:.*$/, "", n); return n
+  }
+  # the definitions: from their "name :" line to the next definition or "#@" line; code: without
+  # the comment lines
+  function line(s,   n) {
+    n = defname(s)
+    if (n != "") { cur = n; ++count[file, n] } else if (s ~ /^#@/) cur = ""
+  }
+  FNR == 1 { file++; cur = "" }
+  file == 1 {
+    line($0)
+    if (cur != "") { if (defname($0) != "") last[cur] = ""; if ($0 !~ /^[ \t]*#/) last[cur] = last[cur] $0 "\n" }
+    next
+  }
+  file == 2 {
+    line($0)
+    if (cur != "") {
+      copy[cur, count[2, cur]] = copy[cur, count[2, cur]] $0 "\n"
+      if ($0 !~ /^[ \t]*#/) code[cur, count[2, cur]] = code[cur, count[2, cur]] $0 "\n"
+    }
+    next
+  }
+  FNR == 1 {
+    for (k in count) {
+      split(k, p, SUBSEP); n = p[2]
+      if (p[1] != 2 || count[k] < 2 || !(n in last) || code[n, count[k]] == last[n]) continue
+      for (j = 1; j < count[k]; j++) if (code[n, j] == last[n]) break
+      if (j == count[k]) { print "  Warning: " n ": no copy here is the one that the tarball'"'"'s library uses" > "/dev/stderr"; continue }
+      use[n] = copy[n, j]; print "  " n ": the copy that the tarball'"'"'s library uses" > "/dev/stderr"
+    }
+  }
+  {
+    n = defname($0)
+    if (n != "") { seen[n]++; skip = (n in use) && seen[n] == count[2, n]; if (skip) printf "%s", use[n] }
+    else if ($0 ~ /^#@/) skip = 0
+    if (!skip) print
+  }' "$work/stdlib_tarball.gmic" "$work/update_commercial.gmic" "$work/update_commercial.gmic" > "$work/update_commercial.tmp" ||
+  fail "could not order the commands defined twice"
+mv "$work/update_commercial.tmp" "$work/update_commercial.gmic"
 
 # The names of the defined commands (for the hot fixes)
 awk 'match($0, /^\+?[A-Za-z_][A-Za-z0-9_]*[ \t]*:/) && substr($0, RLENGTH + 1, 1) != "=" { sub(/[ \t]*:.*$/, ""); sub(/^\+/, ""); print }' \
