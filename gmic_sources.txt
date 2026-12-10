@@ -31,9 +31,13 @@ POCKETFFT_PATCHES =
 # - cimg-omp-rand.sh: the random numbers of rand, noise and the math parser in OpenMP loops do not
 #   depend on thread scheduling, so that most seeded filters give the same result at each render
 #   (https://github.com/NatronGitHub/openfx-gmic/issues/44)
+# - cimg-equalize-bins.sh: equalize looks each value up in the histogram bin it was counted in
+#   (one bin lower before: results too dark by up to one level), and leaves the values outside
+#   its range, and NaN values, unchanged (on ARM, the bug mapped NaN to a finite value)
+#   (https://github.com/GreycLab/CImg/issues/516)
 # G'MIC 4.1.1 has the fix of cimg-run-realloc.sh (#243), and 4.1.0 those of the other patches that
 # 4.0.8 needed (#329).
-CIMG_PATCHES = patches/cimg-omp-rand.sh
+CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh
 
 # The same for G'MIC's own sources, applied after CIMG_PATCHES: on gmic.cpp, or on gmic.h for an
 # item "patches/<script>:gmic.h". None: G'MIC 4.1.1 has the fix of gmic-msvc-omp-atomic-read.sh
