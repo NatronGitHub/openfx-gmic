@@ -87,6 +87,14 @@ std::string gmicUpdateFileName()
 	return "update" + std::to_string(gmic_version) + ".gmic";
 }
 
+int gmicVersion()
+{
+	// three digits, major.minor.patch (the plug-in's version is gmic_version / 100 and
+	// gmic_version / 10 % 10, see getPluginInfo)
+	static_assert(gmic_version >= 100 && gmic_version <= 999, "gmic_version: expected three digits");
+	return gmic_version;
+}
+
 std::string gmicFolder()
 {
 	// gmic::path_rc() falls back to the temporary folder (TMP, TEMP, TMPDIR) when none of these is

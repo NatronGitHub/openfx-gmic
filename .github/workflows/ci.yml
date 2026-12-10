@@ -240,7 +240,7 @@ jobs:
           .github/workflows/check_linux_deps.sh install/OFX/Plugins/GMIC.ofx.bundle
       # tests/functional (ctest): the filter parser and the point() arguments, without G'MIC; the FFT
       # filters on a non-power-of-two image (fft_smoke.sh), with gmic_cli, the build's G'MIC
-      # interpreter
+      # interpreter; the plug-in version check (check_versions_test.sh)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
       # tests/regression (ctest): GMIC.ofx unloads (plugin_unload); the repros of the local fixes of

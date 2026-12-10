@@ -1,8 +1,8 @@
 # Functional tests (ctest), built with GMIC_BUILD_TESTS: each checks a contract (the filter
-# definitions as G'MIC-Qt reads them, the point() arguments, the FFT). render_plugins.py, next to
-# this file, is a CI step of its own (it needs the installed bundle and a plug-in list), not a
-# ctest test. On Windows, only parser_test and point_args_test, which are portable C++ (the other
-# tests are scripts that need bash).
+# definitions as G'MIC-Qt reads them, the point() arguments, the FFT, the plug-in versions).
+# render_plugins.py, next to this file, is a CI step of its own (it needs the installed bundle and
+# a plug-in list), not a ctest test. On Windows, only parser_test and point_args_test, which are
+# portable C++ (the other tests are scripts that need bash).
 
 # parser_test: the rules of Helpers/gmic_parser.cpp that read the command definitions, the reader
 # of G'MIC-Qt's faves file (#185), the labels and the randomized parameters; also value() in a
@@ -32,6 +32,10 @@ endforeach()
 if(WIN32)
   return()
 endif()
+
+# check_versions: the check that describe_plugins.sh runs on the plug-in versions (G'MIC's
+# major.minor)
+add_test(NAME check_versions COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/check_versions_test.sh" "${PROJECT_SOURCE_DIR}")
 
 # gmic_cli: G'MIC's command-line interpreter, built from the build's sources (the patched CImg.h
 # and gmic.cpp, and the build's standard library), for fft_smoke.sh and tests/regression's

@@ -700,7 +700,8 @@ runs tests/natron.
   tests/functional/CMakeLists.txt's tests: the filter parser and the point() arguments
   (parser_test.cpp, point_args_test.cpp, without G'MIC), and, with FFT=pocketfft, the FFT filters
   on a non-power-of-two image (fft_smoke.sh; not on Windows), with gmic_cli, a G'MIC command-line
-  interpreter built from the build's sources.
+  interpreter built from the build's sources, and the plug-in version check
+  (check_versions_test.sh; not on Windows).
 - tests/functional/render_plugins.py renders the plug-ins with openfx's hostDemo (CMake with
   -DGMIC_BUILD_TESTS=ON); see the script's help.
 - tests/user_filters/user_filters_test.py renders, with hostDemo, the filters of a user file made of
@@ -717,7 +718,8 @@ CI also checks the build with these tools of .github/workflows:
 
 - describe_plugins.sh <dir with GMIC.ofx.bundle> <plug-in count> builds a minimal OpenFX host
   and describes every plug-in; the built-in standard library must give exactly that number of
-  plug-ins (GMIC_PLUGIN_COUNT in ci.yml).
+  plug-ins (GMIC_PLUGIN_COUNT in ci.yml). It also checks that every plug-in's version is G'MIC's
+  major.minor (check_versions.sh).
 - hotfix_compare.sh <describe log> <gmic_stdlib_community.h> checks that the plug-in and
   hotfix_blocks.py (gmic_fix_tests.sh's selection) apply the same hot fixes; the log is that of
   describe_plugins.sh with OFX_GMIC_TEST_LOG_HOTFIXES=1 and DESCRIBE_LOG=<file>.
