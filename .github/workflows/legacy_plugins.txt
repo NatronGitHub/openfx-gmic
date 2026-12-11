@@ -1,0 +1,360 @@
+eu.gmic.3DBlocks	1.0	GMIC/Rendering	GMIC 3D Blocks
+eu.gmic.3DColoredObject	1.0	GMIC/Rendering	GMIC 3D Colored Object
+eu.gmic.3DElevation	1.0	GMIC/Rendering	GMIC 3D Elevation
+eu.gmic.3DExtrusion	1.0	GMIC/Rendering	GMIC 3D Extrusion
+eu.gmic.3DImageObject	1.0	GMIC/Rendering	GMIC 3D Image Object
+eu.gmic.3DLathing	1.0	GMIC/Rendering	GMIC 3D Lathing
+eu.gmic.3DRandomObjects	1.0	GMIC/Rendering	GMIC 3D Random Objects
+eu.gmic.AboutGMIC	1.0	GMIC	About GMIC
+eu.gmic.Abstraction	1.0	GMIC/Colors	GMIC Abstraction
+eu.gmic.AddGrain	1.0	GMIC/Degradations	GMIC Add Grain
+eu.gmic.AlignLayers	1.0	GMIC/Layers	GMIC Align Layers
+eu.gmic.ApplyExternalCLUT	1.0	GMIC/Colors	GMIC Apply External CLUT
+eu.gmic.ArrayFaded	1.0	GMIC/Arrays  Tiles	GMIC Array Faded
+eu.gmic.ArrayMirrored	1.0	GMIC/Arrays  Tiles	GMIC Array Mirrored
+eu.gmic.ArrayRandom	1.0	GMIC/Arrays  Tiles	GMIC Array Random
+eu.gmic.ArrayRandomColors	1.0	GMIC/Arrays  Tiles	GMIC Array Random Colors
+eu.gmic.ArrayRegular	1.0	GMIC/Arrays  Tiles	GMIC Array Regular
+eu.gmic.AsciiArt	1.0	GMIC/Arrays  Tiles	GMIC Ascii Art
+eu.gmic.BWStencil	1.0	GMIC/Black  White	GMIC BW Stencil
+eu.gmic.Ball	1.0	GMIC/Rendering	GMIC Ball
+eu.gmic.Bandpass	1.0	GMIC/Frequencies	GMIC Bandpass
+eu.gmic.BarnsleyFern	1.0	GMIC/Nature	GMIC Barnsley Fern
+eu.gmic.BasicAdjustments	1.0	GMIC/Colors	GMIC Basic Adjustments
+eu.gmic.BayerFilter	1.0	GMIC/Patterns	GMIC Bayer Filter
+eu.gmic.BayerReconstruction	1.0	GMIC/Repair	GMIC Bayer Reconstruction
+eu.gmic.BlackWhite	1.0	GMIC/Black  White	GMIC Black  White
+eu.gmic.BlendAverageAll	1.0	GMIC/Layers	GMIC Blend Average All
+eu.gmic.BlendEdges	1.0	GMIC/Layers	GMIC Blend Edges
+eu.gmic.BlendFade	1.0	GMIC/Layers	GMIC Blend Fade
+eu.gmic.BlendMedian	1.0	GMIC/Layers	GMIC Blend Median
+eu.gmic.BlendSeamless	1.0	GMIC/Layers	GMIC Blend Seamless
+eu.gmic.BlendStandard	1.0	GMIC/Layers	GMIC Blend Standard
+eu.gmic.BlurAngular	1.0	GMIC/Degradations	GMIC Blur Angular
+eu.gmic.BlurBloom	1.0	GMIC/Degradations	GMIC Blur Bloom
+eu.gmic.BlurDepthofField	1.0	GMIC/Degradations	GMIC Blur Depth-of-Field
+eu.gmic.BlurGaussian	1.0	GMIC/Degradations	GMIC Blur Gaussian
+eu.gmic.BlurGlow	1.0	GMIC/Degradations	GMIC Blur Glow
+eu.gmic.BlurLinear	1.0	GMIC/Degradations	GMIC Blur Linear
+eu.gmic.BlurRadial	1.0	GMIC/Degradations	GMIC Blur Radial
+eu.gmic.Bokeh	1.0	GMIC/Artistic	GMIC Bokeh
+eu.gmic.BoostChromaticity	1.0	GMIC/Colors	GMIC Boost Chromaticity
+eu.gmic.BoostFade	1.0	GMIC/Colors	GMIC Boost-Fade
+eu.gmic.BoxFitting	1.0	GMIC/Patterns	GMIC Box Fitting
+eu.gmic.Brushify	1.0	GMIC/Artistic	GMIC Brushify
+eu.gmic.Burn	1.0	GMIC/Lights  Shadows	GMIC Burn
+eu.gmic.CLUTfromAfterBeforeLayers	1.0	GMIC/Colors	GMIC CLUT from After Before Layers
+eu.gmic.Camouflage	1.0	GMIC/Patterns	GMIC Camouflage
+eu.gmic.Canvas	1.0	GMIC/Patterns	GMIC Canvas
+eu.gmic.CanvasTexture	1.0	GMIC/Patterns	GMIC Canvas Texture
+eu.gmic.CartesianTransform	1.0	GMIC/Deformations	GMIC Cartesian Transform
+eu.gmic.Cartoon	1.0	GMIC/Artistic	GMIC Cartoon
+eu.gmic.ChannelProcessing	1.0	GMIC/Colors	GMIC Channel Processing
+eu.gmic.ChannelstoLayers	1.0	GMIC/Colors	GMIC Channels to Layers
+eu.gmic.Charcoal	1.0	GMIC/Black  White	GMIC Charcoal
+eu.gmic.Chessboard	1.0	GMIC/Arrays  Tiles	GMIC Chessboard
+eu.gmic.ChromaticAberrations	1.0	GMIC/Degradations	GMIC Chromatic Aberrations
+eu.gmic.CircleAbstraction	1.0	GMIC/Artistic	GMIC Circle Abstraction
+eu.gmic.CircleArt	1.0	GMIC/Rendering	GMIC Circle Art
+eu.gmic.CircleTransform	1.0	GMIC/Deformations	GMIC Circle Transform
+eu.gmic.ColorBalance	1.0	GMIC/Colors	GMIC Color Balance
+eu.gmic.ColorBlindness	1.0	GMIC/Colors	GMIC Color Blindness
+eu.gmic.ColorPresets	1.0	GMIC/Colors	GMIC Color Presets
+eu.gmic.ColorfulBlobs	1.0	GMIC/Colors	GMIC Colorful Blobs
+eu.gmic.ColorizeLineartAutoFill	1.0	GMIC/Black  White	GMIC Colorize Lineart Auto-Fill
+eu.gmic.ColorizeLineartPropagation	1.0	GMIC/Black  White	GMIC Colorize Lineart Propagation
+eu.gmic.ColorizeLineartSmartColoring	1.0	GMIC/Black  White	GMIC Colorize Lineart Smart Coloring
+eu.gmic.ColorizePhotographs	1.0	GMIC/Black  White	GMIC Colorize Photographs
+eu.gmic.ColorizewithColormap	1.0	GMIC/Black  White	GMIC Colorize with Colormap
+eu.gmic.Colormap	1.0	GMIC/Colors	GMIC Colormap
+eu.gmic.ColorstoLayers	1.0	GMIC/Layers	GMIC Colors to Layers
+eu.gmic.ConformalMaps	1.0	GMIC/Deformations	GMIC Conformal Maps
+eu.gmic.ContrastSwissMask	1.0	GMIC/Lights  Shadows	GMIC Contrast Swiss Mask
+eu.gmic.Convolve	1.0	GMIC/Contours	GMIC Convolve
+eu.gmic.Cracks	1.0	GMIC/Patterns	GMIC Cracks
+eu.gmic.Crease	1.0	GMIC/Deformations	GMIC Crease
+eu.gmic.Crystal	1.0	GMIC/Patterns	GMIC Crystal
+eu.gmic.CrystalBackground	1.0	GMIC/Patterns	GMIC Crystal Background
+eu.gmic.Cubism	1.0	GMIC/Artistic	GMIC Cubism
+eu.gmic.Cupid	1.0	GMIC/Misc	GMIC Cupid
+eu.gmic.Curvature	1.0	GMIC/Contours	GMIC Curvature
+eu.gmic.CustomCodeGlobal	1.0	GMIC/Various	GMIC Custom Code Global
+eu.gmic.CustomCodeLocal	1.0	GMIC/Various	GMIC Custom Code Local
+eu.gmic.CustomizeCLUT	1.0	GMIC/Colors	GMIC Customize CLUT
+eu.gmic.Cutout	1.0	GMIC/Artistic	GMIC Cutout
+eu.gmic.DecomposeChannels	1.0	GMIC/Colors	GMIC Decompose Channels
+eu.gmic.Deinterlace	1.0	GMIC/Repair	GMIC Deinterlace
+eu.gmic.DetailsEqualizer	1.0	GMIC/Details	GMIC Details Equalizer
+eu.gmic.DetectSkin	1.0	GMIC/Colors	GMIC Detect Skin
+eu.gmic.Dices	1.0	GMIC/Arrays  Tiles	GMIC Dices
+eu.gmic.DifferenceofGaussians	1.0	GMIC/Contours	GMIC Difference of Gaussians
+eu.gmic.DiffusionTensors	1.0	GMIC/Artistic	GMIC Diffusion Tensors
+eu.gmic.Dirty	1.0	GMIC/Degradations	GMIC Dirty
+eu.gmic.DistanceTransform	1.0	GMIC/Contours	GMIC Distance Transform
+eu.gmic.DistortLens	1.0	GMIC/Deformations	GMIC Distort Lens
+eu.gmic.Dithering	1.0	GMIC/Black  White	GMIC Dithering
+eu.gmic.DragonCurve	1.0	GMIC/Others	GMIC Dragon Curve
+eu.gmic.DrawnMontage	1.0	GMIC/Arrays  Tiles	GMIC Drawn Montage
+eu.gmic.DropShadow	1.0	GMIC/Lights  Shadows	GMIC Drop Shadow
+eu.gmic.DropShadow3D	1.0	GMIC/Lights  Shadows	GMIC Drop Shadow 3D
+eu.gmic.DropWater	1.0	GMIC/Deformations	GMIC Drop Water
+eu.gmic.Droste	1.0	GMIC/Frames	GMIC Droste
+eu.gmic.Edges	1.0	GMIC/Contours	GMIC Edges
+eu.gmic.EdgesOffsets	1.0	GMIC/Contours	GMIC Edges Offsets
+eu.gmic.Ellipsionism	1.0	GMIC/Artistic	GMIC Ellipsionism
+eu.gmic.Engrave	1.0	GMIC/Black  White	GMIC Engrave
+eu.gmic.EqualizeHSIHSLHSV	1.0	GMIC/Colors	GMIC Equalize HSI-HSL-HSV
+eu.gmic.EqualizeHSV	1.0	GMIC/Colors	GMIC Equalize HSV
+eu.gmic.EqualizeLocalHistograms	1.0	GMIC/Details	GMIC Equalize Local Histograms
+eu.gmic.EqualizeShadow	1.0	GMIC/Lights  Shadows	GMIC Equalize Shadow
+eu.gmic.EquationPlotParametric	1.0	GMIC/Rendering	GMIC Equation Plot Parametric
+eu.gmic.EquationPlotYfX	1.0	GMIC/Rendering	GMIC Equation Plot Y=f(X)
+eu.gmic.EquirectangulartoNadirZenith	1.0	GMIC/Deformations	GMIC Equirectangular to Nadir-Zenith
+eu.gmic.EuclideanPolar	1.0	GMIC/Deformations	GMIC Euclidean Polar
+eu.gmic.ExtractObjects	1.0	GMIC/Arrays  Tiles	GMIC Extract Objects
+eu.gmic.FadeLayers	1.0	GMIC/Layers	GMIC Fade Layers
+eu.gmic.FeltPen	1.0	GMIC/Artistic	GMIC Felt Pen
+eu.gmic.FishEye	1.0	GMIC/Deformations	GMIC Fish-Eye
+eu.gmic.FlipRotateBlocs	1.0	GMIC/Degradations	GMIC Flip  Rotate Blocs
+eu.gmic.Flower	1.0	GMIC/Deformations	GMIC Flower
+eu.gmic.FourierAnalysis	1.0	GMIC/Frequencies	GMIC Fourier Analysis
+eu.gmic.FourierTransform	1.0	GMIC/Frequencies	GMIC Fourier Transform
+eu.gmic.FourierWatermark	1.0	GMIC/Frequencies	GMIC Fourier Watermark
+eu.gmic.Fractalize	1.0	GMIC/Artistic	GMIC Fractalize
+eu.gmic.FrameBlur	1.0	GMIC/Frames	GMIC Frame Blur
+eu.gmic.FrameCube	1.0	GMIC/Frames	GMIC Frame Cube
+eu.gmic.FrameFuzzy	1.0	GMIC/Frames	GMIC Frame Fuzzy
+eu.gmic.FrameMirror	1.0	GMIC/Frames	GMIC Frame Mirror
+eu.gmic.FramePainting	1.0	GMIC/Frames	GMIC Frame Painting
+eu.gmic.FramePattern	1.0	GMIC/Frames	GMIC Frame Pattern
+eu.gmic.FrameRegular	1.0	GMIC/Frames	GMIC Frame Regular
+eu.gmic.FrameRound	1.0	GMIC/Frames	GMIC Frame Round
+eu.gmic.FrameSmooth	1.0	GMIC/Frames	GMIC Frame Smooth
+eu.gmic.FreakyBW	1.0	GMIC/Black  White	GMIC Freaky BW
+eu.gmic.FreakyDetails	1.0	GMIC/Details	GMIC Freaky Details
+eu.gmic.GamesDemos	1.0	GMIC/Various	GMIC Games  Demos
+eu.gmic.Gear	1.0	GMIC/Misc	GMIC Gear
+eu.gmic.GradientCorners	1.0	GMIC/Rendering	GMIC Gradient Corners
+eu.gmic.GradientCustomShape	1.0	GMIC/Rendering	GMIC Gradient Custom Shape
+eu.gmic.GradientLinear	1.0	GMIC/Rendering	GMIC Gradient Linear
+eu.gmic.GradientNorm	1.0	GMIC/Contours	GMIC Gradient Norm
+eu.gmic.GradientRGB	1.0	GMIC/Contours	GMIC Gradient RGB
+eu.gmic.GradientRadial	1.0	GMIC/Rendering	GMIC Gradient Radial
+eu.gmic.GradientRandom	1.0	GMIC/Rendering	GMIC Gradient Random
+eu.gmic.GradientfromLine	1.0	GMIC/Rendering	GMIC Gradient from Line
+eu.gmic.GridCartesian	1.0	GMIC/Arrays  Tiles	GMIC Grid Cartesian
+eu.gmic.GridHexagonal	1.0	GMIC/Arrays  Tiles	GMIC Grid Hexagonal
+eu.gmic.GridTriangular	1.0	GMIC/Arrays  Tiles	GMIC Grid Triangular
+eu.gmic.Halftone	1.0	GMIC/Patterns	GMIC Halftone
+eu.gmic.HardSketch	1.0	GMIC/Artistic	GMIC Hard Sketch
+eu.gmic.Heart	1.0	GMIC/Misc	GMIC Heart
+eu.gmic.Hearts	1.0	GMIC/Patterns	GMIC Hearts
+eu.gmic.HighlightBloom	1.0	GMIC/Artistic	GMIC Highlight Bloom
+eu.gmic.HistogramAnalysis	1.0	GMIC/Various	GMIC Histogram Analysis
+eu.gmic.HopePoster	1.0	GMIC/Artistic	GMIC Hope Poster
+eu.gmic.HoughSketch	1.0	GMIC/Artistic	GMIC Hough Sketch
+eu.gmic.Illuminate2DShape	1.0	GMIC/Lights  Shadows	GMIC Illuminate 2D Shape
+eu.gmic.ImportData	1.0	GMIC/Various	GMIC Import Data
+eu.gmic.InkWash	1.0	GMIC/Black  White	GMIC Ink Wash
+eu.gmic.InpaintHoles	1.0	GMIC/Repair	GMIC Inpaint Holes
+eu.gmic.InpaintMorphological	1.0	GMIC/Repair	GMIC Inpaint Morphological
+eu.gmic.InpaintMultiScale	1.0	GMIC/Repair	GMIC Inpaint Multi-Scale
+eu.gmic.InpaintPatchBased	1.0	GMIC/Repair	GMIC Inpaint Patch-Based
+eu.gmic.InpaintTransportDiffusion	1.0	GMIC/Repair	GMIC Inpaint Transport-Diffusion
+eu.gmic.Intarsia	1.0	GMIC/Various	GMIC Intarsia
+eu.gmic.Isophotes	1.0	GMIC/Contours	GMIC Isophotes
+eu.gmic.JPEGArtefacts	1.0	GMIC/Degradations	GMIC JPEG Artefacts
+eu.gmic.KaleidoscopeBlended	1.0	GMIC/Deformations	GMIC Kaleidoscope Blended
+eu.gmic.KaleidoscopePolar	1.0	GMIC/Deformations	GMIC Kaleidoscope Polar
+eu.gmic.KaleidoscopeSymmetry	1.0	GMIC/Deformations	GMIC Kaleidoscope Symmetry
+eu.gmic.Kuwahara	1.0	GMIC/Artistic	GMIC Kuwahara
+eu.gmic.Laplacian	1.0	GMIC/Contours	GMIC Laplacian
+eu.gmic.Lava	1.0	GMIC/Patterns	GMIC Lava
+eu.gmic.LayerstoTiles	1.0	GMIC/Layers	GMIC Layers to Tiles
+eu.gmic.LightGlow	1.0	GMIC/Lights  Shadows	GMIC Light Glow
+eu.gmic.LightLeaks	1.0	GMIC/Lights  Shadows	GMIC Light Leaks
+eu.gmic.LightPatch	1.0	GMIC/Lights  Shadows	GMIC Light Patch
+eu.gmic.LightRays	1.0	GMIC/Lights  Shadows	GMIC Light Rays
+eu.gmic.Lightning	1.0	GMIC/Rendering	GMIC Lightning
+eu.gmic.Linify	1.0	GMIC/Artistic	GMIC Linify
+eu.gmic.Lissajous	1.0	GMIC/Rendering	GMIC Lissajous
+eu.gmic.LocalNormalization	1.0	GMIC/Details	GMIC Local Normalization
+eu.gmic.LocalOrientation	1.0	GMIC/Contours	GMIC Local Orientation
+eu.gmic.LocalProcessing	1.0	GMIC/Details	GMIC Local Processing
+eu.gmic.Lomo	1.0	GMIC/Degradations	GMIC Lomo
+eu.gmic.LylejksPainting	1.0	GMIC/Artistic	GMIC Lylejks Painting
+eu.gmic.MagicDetails	1.0	GMIC/Details	GMIC Magic Details
+eu.gmic.MakeSeamlessDiffusion	1.0	GMIC/Arrays  Tiles	GMIC Make Seamless Diffusion
+eu.gmic.MakeSeamlessPatchBased	1.0	GMIC/Arrays  Tiles	GMIC Make Seamless Patch-Based
+eu.gmic.MandelbrotJuliaSets	1.0	GMIC/Rendering	GMIC Mandelbrot Julia Sets
+eu.gmic.Marble	1.0	GMIC/Patterns	GMIC Marble
+eu.gmic.Maze	1.0	GMIC/Patterns	GMIC Maze
+eu.gmic.MesswithBits	1.0	GMIC/Degradations	GMIC Mess with Bits
+eu.gmic.MightyDetails	1.0	GMIC/Details	GMIC Mighty Details
+eu.gmic.MineralMosaic	1.0	GMIC/Patterns	GMIC Mineral Mosaic
+eu.gmic.Ministeck	1.0	GMIC/Arrays  Tiles	GMIC Ministeck
+eu.gmic.MixerCMYK	1.0	GMIC/Colors	GMIC Mixer CMYK
+eu.gmic.MixerHSV	1.0	GMIC/Colors	GMIC Mixer HSV
+eu.gmic.MixerLab	1.0	GMIC/Colors	GMIC Mixer Lab
+eu.gmic.MixerPCA	1.0	GMIC/Colors	GMIC Mixer PCA
+eu.gmic.MixerRGB	1.0	GMIC/Colors	GMIC Mixer RGB
+eu.gmic.MixerYCbCr	1.0	GMIC/Colors	GMIC Mixer YCbCr
+eu.gmic.Montage	1.0	GMIC/Arrays  Tiles	GMIC Montage
+eu.gmic.MorphLayers	1.0	GMIC/Layers	GMIC Morph Layers
+eu.gmic.MorphologicalFilter	1.0	GMIC/Contours	GMIC Morphological Filter
+eu.gmic.Mosaic	1.0	GMIC/Patterns	GMIC Mosaic
+eu.gmic.MultiscaleOperator	1.0	GMIC/Layers	GMIC Multiscale Operator
+eu.gmic.NeonLightning	1.0	GMIC/Rendering	GMIC Neon Lightning
+eu.gmic.NewtonFractal	1.0	GMIC/Rendering	GMIC Newton Fractal
+eu.gmic.NoiseAdditive	1.0	GMIC/Degradations	GMIC Noise Additive
+eu.gmic.NoisePerlin	1.0	GMIC/Degradations	GMIC Noise Perlin
+eu.gmic.NoiseSpread	1.0	GMIC/Degradations	GMIC Noise Spread
+eu.gmic.OldMovieStripes	1.0	GMIC/Degradations	GMIC Old-Movie Stripes
+eu.gmic.OldPhotograph	1.0	GMIC/Frames	GMIC Old Photograph
+eu.gmic.Oldschool8bits	1.0	GMIC/Degradations	GMIC Oldschool 8bits
+eu.gmic.OpArt	1.0	GMIC/Patterns	GMIC Op Art
+eu.gmic.Pack	1.0	GMIC/Layers	GMIC Pack
+eu.gmic.PackSprites	1.0	GMIC/Patterns	GMIC Pack Sprites
+eu.gmic.Painting	1.0	GMIC/Artistic	GMIC Painting
+eu.gmic.PaperTexture	1.0	GMIC/Patterns	GMIC Paper Texture
+eu.gmic.PenDrawing	1.0	GMIC/Artistic	GMIC Pen Drawing
+eu.gmic.Pencil	1.0	GMIC/Black  White	GMIC Pencil
+eu.gmic.PencilPortrait	1.0	GMIC/Black  White	GMIC Pencil Portrait
+eu.gmic.Perspective	1.0	GMIC/Deformations	GMIC Perspective
+eu.gmic.PixelSort	1.0	GMIC/Degradations	GMIC Pixel Sort
+eu.gmic.Plaid	1.0	GMIC/Patterns	GMIC Plaid
+eu.gmic.Plasma	1.0	GMIC/Rendering	GMIC Plasma
+eu.gmic.PolarTransform	1.0	GMIC/Deformations	GMIC Polar Transform
+eu.gmic.Polaroid	1.0	GMIC/Frames	GMIC Polaroid
+eu.gmic.PolkaDots	1.0	GMIC/Patterns	GMIC Polka Dots
+eu.gmic.PolygonizeDelaunay	1.0	GMIC/Artistic	GMIC Polygonize Delaunay
+eu.gmic.PolygonizeEnergy	1.0	GMIC/Artistic	GMIC Polygonize Energy
+eu.gmic.PopShadows	1.0	GMIC/Lights  Shadows	GMIC Pop Shadows
+eu.gmic.PosterEdges	1.0	GMIC/Artistic	GMIC Poster Edges
+eu.gmic.Posterize	1.0	GMIC/Artistic	GMIC Posterize
+eu.gmic.Puzzle	1.0	GMIC/Arrays  Tiles	GMIC Puzzle
+eu.gmic.Quadrangle	1.0	GMIC/Deformations	GMIC Quadrangle
+eu.gmic.QuadtreeVariations	1.0	GMIC/Artistic	GMIC Quadtree Variations
+eu.gmic.QuickCopyright	1.0	GMIC/Rendering	GMIC Quick Copyright
+eu.gmic.RainSnow	1.0	GMIC/Degradations	GMIC Rain  Snow
+eu.gmic.Rainbow	1.0	GMIC/Rendering	GMIC Rainbow
+eu.gmic.Raindrops	1.0	GMIC/Deformations	GMIC Raindrops
+eu.gmic.Random	1.0	GMIC/Deformations	GMIC Random
+eu.gmic.RandomColorEllipses	1.0	GMIC/Patterns	GMIC Random Color Ellipses
+eu.gmic.RandomShadeStripes	1.0	GMIC/Degradations	GMIC Random Shade Stripes
+eu.gmic.RedEyeAttenuation	1.0	GMIC/Repair	GMIC Red-Eye Attenuation
+eu.gmic.Reflection	1.0	GMIC/Deformations	GMIC Reflection
+eu.gmic.ReliefLight	1.0	GMIC/Lights  Shadows	GMIC Relief Light
+eu.gmic.RemoveHotPixels	1.0	GMIC/Repair	GMIC Remove Hot Pixels
+eu.gmic.ResynthetizeTextureFFT	1.0	GMIC/Patterns	GMIC Resynthetize Texture FFT
+eu.gmic.ResynthetizeTexturePatchBased	1.0	GMIC/Patterns	GMIC Resynthetize Texture Patch-Based
+eu.gmic.Retinex	1.0	GMIC/Colors	GMIC Retinex
+eu.gmic.RetroFade	1.0	GMIC/Colors	GMIC Retro Fade
+eu.gmic.Ripple	1.0	GMIC/Deformations	GMIC Ripple
+eu.gmic.Rodilius	1.0	GMIC/Artistic	GMIC Rodilius
+eu.gmic.Rorschach	1.0	GMIC/Patterns	GMIC Rorschach
+eu.gmic.SampleImage	1.0	GMIC/Various	GMIC Sample Image
+eu.gmic.Satin	1.0	GMIC/Patterns	GMIC Satin
+eu.gmic.Scanlines	1.0	GMIC/Degradations	GMIC Scanlines
+eu.gmic.Seamcarve	1.0	GMIC/Deformations	GMIC Seamcarve
+eu.gmic.SeamlessTurbulence	1.0	GMIC/Patterns	GMIC Seamless Turbulence
+eu.gmic.Segmentation	1.0	GMIC/Contours	GMIC Segmentation
+eu.gmic.SelectReplaceColor	1.0	GMIC/Colors	GMIC Select-Replace Color
+eu.gmic.SelectiveDesaturation	1.0	GMIC/Colors	GMIC Selective Desaturation
+eu.gmic.SelfGlitching	1.0	GMIC/Degradations	GMIC Self Glitching
+eu.gmic.Sepia	1.0	GMIC/Colors	GMIC Sepia
+eu.gmic.ShadeBobs	1.0	GMIC/Rendering	GMIC Shade Bobs
+eu.gmic.ShadowPatch	1.0	GMIC/Lights  Shadows	GMIC Shadow Patch
+eu.gmic.Shapeism	1.0	GMIC/Artistic	GMIC Shapeism
+eu.gmic.SharpAbstract	1.0	GMIC/Artistic	GMIC Sharp Abstract
+eu.gmic.SharpenDeblur	1.0	GMIC/Details	GMIC Sharpen Deblur
+eu.gmic.SharpenGoldMeinel	1.0	GMIC/Details	GMIC Sharpen Gold-Meinel
+eu.gmic.SharpenInverseDiffusion	1.0	GMIC/Details	GMIC Sharpen Inverse Diffusion
+eu.gmic.SharpenMultiscale	1.0	GMIC/Details	GMIC Sharpen Multiscale
+eu.gmic.SharpenOctaveSharpening	1.0	GMIC/Details	GMIC Sharpen Octave Sharpening
+eu.gmic.SharpenRichardsonLucy	1.0	GMIC/Details	GMIC Sharpen Richardson-Lucy
+eu.gmic.SharpenShockFilters	1.0	GMIC/Details	GMIC Sharpen Shock Filters
+eu.gmic.SharpenTexture	1.0	GMIC/Details	GMIC Sharpen Texture
+eu.gmic.SharpenUnsharpMask	1.0	GMIC/Details	GMIC Sharpen Unsharp Mask
+eu.gmic.ShockWaves	1.0	GMIC/Patterns	GMIC Shock Waves
+eu.gmic.SierpinskiTriangle	1.0	GMIC/Misc	GMIC Sierpinski Triangle
+eu.gmic.SimulateFilm	1.0	GMIC/Colors	GMIC Simulate Film
+eu.gmic.Skeleton	1.0	GMIC/Contours	GMIC Skeleton
+eu.gmic.Sketch	1.0	GMIC/Artistic	GMIC Sketch
+eu.gmic.SliceLuminosity	1.0	GMIC/Lights  Shadows	GMIC Slice Luminosity
+eu.gmic.SmoothAbstract	1.0	GMIC/Artistic	GMIC Smooth Abstract
+eu.gmic.SmoothAnisotropic	1.0	GMIC/Repair	GMIC Smooth Anisotropic
+eu.gmic.SmoothAntialias	1.0	GMIC/Repair	GMIC Smooth Antialias
+eu.gmic.SmoothBilateral	1.0	GMIC/Repair	GMIC Smooth Bilateral
+eu.gmic.SmoothDiffusion	1.0	GMIC/Repair	GMIC Smooth Diffusion
+eu.gmic.SmoothGuided	1.0	GMIC/Repair	GMIC Smooth Guided
+eu.gmic.SmoothMeanCurvature	1.0	GMIC/Repair	GMIC Smooth Mean-Curvature
+eu.gmic.SmoothMedian	1.0	GMIC/Repair	GMIC Smooth Median
+eu.gmic.SmoothNLMeans	1.0	GMIC/Repair	GMIC Smooth NL-Means
+eu.gmic.SmoothPatchBased	1.0	GMIC/Repair	GMIC Smooth Patch-Based
+eu.gmic.SmoothPatchPCA	1.0	GMIC/Repair	GMIC Smooth Patch-PCA
+eu.gmic.SmoothPeronaMalik	1.0	GMIC/Repair	GMIC Smooth Perona-Malik
+eu.gmic.SmoothSelectiveGaussian	1.0	GMIC/Repair	GMIC Smooth Selective Gaussian
+eu.gmic.SmoothSkin	1.0	GMIC/Repair	GMIC Smooth Skin
+eu.gmic.SmoothThinBrush	1.0	GMIC/Repair	GMIC Smooth Thin Brush
+eu.gmic.SmoothTotalVariation	1.0	GMIC/Repair	GMIC Smooth Total Variation
+eu.gmic.SmoothWavelets	1.0	GMIC/Repair	GMIC Smooth Wavelets
+eu.gmic.Snowflake	1.0	GMIC/Nature	GMIC Snowflake
+eu.gmic.Solidify	1.0	GMIC/Repair	GMIC Solidify
+eu.gmic.SolveMaze	1.0	GMIC/Various	GMIC Solve Maze
+eu.gmic.Sphere	1.0	GMIC/Deformations	GMIC Sphere
+eu.gmic.Spherize	1.0	GMIC/Deformations	GMIC Spherize
+eu.gmic.SplitDetailsAlpha	1.0	GMIC/Details	GMIC Split Details Alpha
+eu.gmic.SplitDetailsGaussian	1.0	GMIC/Details	GMIC Split Details Gaussian
+eu.gmic.SplitDetailsWavelets	1.0	GMIC/Details	GMIC Split Details Wavelets
+eu.gmic.Sponge	1.0	GMIC/Patterns	GMIC Sponge
+eu.gmic.SquaretoCircle	1.0	GMIC/Deformations	GMIC Square to Circle
+eu.gmic.StainedGlass	1.0	GMIC/Patterns	GMIC Stained Glass
+eu.gmic.Stamp	1.0	GMIC/Black  White	GMIC Stamp
+eu.gmic.Stars	1.0	GMIC/Patterns	GMIC Stars
+eu.gmic.Stencil	1.0	GMIC/Patterns	GMIC Stencil
+eu.gmic.StereographicProjection	1.0	GMIC/Deformations	GMIC Stereographic Projection
+eu.gmic.Streak	1.0	GMIC/Degradations	GMIC Streak
+eu.gmic.Stroke	1.0	GMIC/Layers	GMIC Stroke
+eu.gmic.Stylize	1.0	GMIC/Artistic	GMIC Stylize
+eu.gmic.SuperPixels	1.0	GMIC/Contours	GMIC Super-Pixels
+eu.gmic.Superformula	1.0	GMIC/Rendering	GMIC Superformula
+eu.gmic.Symmetric2DShape	1.0	GMIC/Rendering	GMIC Symmetric 2D Shape
+eu.gmic.Symmetrize	1.0	GMIC/Deformations	GMIC Symmetrize
+eu.gmic.Taquin	1.0	GMIC/Arrays  Tiles	GMIC Taquin
+eu.gmic.Tetris	1.0	GMIC/Patterns	GMIC Tetris
+eu.gmic.TexturedGlass	1.0	GMIC/Deformations	GMIC Textured Glass
+eu.gmic.ThinEdges	1.0	GMIC/Contours	GMIC Thin Edges
+eu.gmic.TileableRotation	1.0	GMIC/Arrays  Tiles	GMIC Tileable Rotation
+eu.gmic.TiledIsolation	1.0	GMIC/Arrays  Tiles	GMIC Tiled Isolation
+eu.gmic.TiledNormalization	1.0	GMIC/Arrays  Tiles	GMIC Tiled Normalization
+eu.gmic.TiledParameterization	1.0	GMIC/Arrays  Tiles	GMIC Tiled Parameterization
+eu.gmic.TiledRandomShifts	1.0	GMIC/Arrays  Tiles	GMIC Tiled Random Shifts
+eu.gmic.TiledRotation	1.0	GMIC/Arrays  Tiles	GMIC Tiled Rotation
+eu.gmic.TilestoLayers	1.0	GMIC/Layers	GMIC Tiles to Layers
+eu.gmic.ToneMapping	1.0	GMIC/Details	GMIC Tone Mapping
+eu.gmic.ToneMappingFast	1.0	GMIC/Details	GMIC Tone Mapping Fast
+eu.gmic.TonestoLayers	1.0	GMIC/Layers	GMIC Tones to Layers
+eu.gmic.TransferColorsHistogram	1.0	GMIC/Colors	GMIC Transfer Colors Histogram
+eu.gmic.TransferColorsPCA	1.0	GMIC/Colors	GMIC Transfer Colors PCA
+eu.gmic.TransferColorsVariational	1.0	GMIC/Colors	GMIC Transfer Colors Variational
+eu.gmic.Truchet	1.0	GMIC/Patterns	GMIC Truchet
+eu.gmic.Tunnel	1.0	GMIC/Frames	GMIC Tunnel
+eu.gmic.Turbulence	1.0	GMIC/Rendering	GMIC Turbulence
+eu.gmic.Twirl	1.0	GMIC/Deformations	GMIC Twirl
+eu.gmic.UpscaleDCCI2x	1.0	GMIC/Repair	GMIC Upscale DCCI2x
+eu.gmic.UpscaleDiffusion	1.0	GMIC/Repair	GMIC Upscale Diffusion
+eu.gmic.UpscaleScale2x	1.0	GMIC/Repair	GMIC Upscale Scale2x
+eu.gmic.UserDefined	1.0	GMIC/Colors	GMIC User-Defined
+eu.gmic.VectorPainting	1.0	GMIC/Artistic	GMIC Vector Painting
+eu.gmic.Vignette	1.0	GMIC/Frames	GMIC Vignette
+eu.gmic.VisibleWatermark	1.0	GMIC/Degradations	GMIC Visible Watermark
+eu.gmic.Warhol	1.0	GMIC/Artistic	GMIC Warhol
+eu.gmic.WarpbyIntensity	1.0	GMIC/Degradations	GMIC Warp by Intensity
+eu.gmic.Water	1.0	GMIC/Deformations	GMIC Water
+eu.gmic.Wave	1.0	GMIC/Deformations	GMIC Wave
+eu.gmic.Weave	1.0	GMIC/Patterns	GMIC Weave
+eu.gmic.WhirlDrawing	1.0	GMIC/Artistic	GMIC Whirl Drawing
+eu.gmic.Whirls	1.0	GMIC/Patterns	GMIC Whirls
+eu.gmic.Wind	1.0	GMIC/Deformations	GMIC Wind
+eu.gmic.Zoom	1.0	GMIC/Deformations	GMIC Zoom
