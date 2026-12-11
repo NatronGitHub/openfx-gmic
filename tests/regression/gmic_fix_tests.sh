@@ -53,6 +53,21 @@ check() {
   fi
 }
 
+# CImg (CImg patches)
+# equalize: each value is looked up in the histogram bin it was counted in (with the bug, one bin
+# lower: {0.6,0.6} with 2 levels gave {0,0}), values at vmax in the last bin, and values outside
+# [vmin,vmax] unchanged (with the bug, those in the first or last bin were mapped), and NaN values
+# too (with the bug, mapped to a finite value on ARM: the NaN check fails there only).
+# https://github.com/GreycLab/CImg/issues/516: patches/cimg-equalize-bins.sh
+check 365 "equalize looks a value up in its histogram bin" "1,1" \
+  2,1,1,1,0.6 equalize 2,0,1 e '{i(0)},{i(1)}'
+check 365 "equalize: bins of 0.25 and 0.75, and vmax in the last bin" "0.25,0.5,1,1" \
+  '(0,0.25,0.75,1)' equalize 4,0,1 e '{i(0)},{i(1)},{i(2)},{i(3)}'
+check 365 "equalize leaves the values outside [vmin,vmax] unchanged" "-0.5,1,1.5" \
+  '(-0.5,0.5,1.5)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
+check 365 "equalize leaves NaN values unchanged" "0.5,nan,1" \
+  '(0,nan,1)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
+
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
