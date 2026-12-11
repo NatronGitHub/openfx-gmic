@@ -1,0 +1,14 @@
+{
+  "$comment": "MSVC builds (README, Legacy build): zlib, libpng and FFTW (with its threads, in fftw3.lib) for the plug-in, expat for the describe test's host. CI uses the x64-windows-static, arm64-windows-static and arm64ec-windows-static triplets (static libraries, static C runtime /MT).",
+  "name": "openfx-gmic-legacy",
+  "dependencies": [
+    "zlib",
+    "libpng",
+    "expat",
+    {
+      "name": "fftw3",
+      "features": [ "threads", { "name": "sse2", "platform": "x64" }, { "name": "avx", "platform": "x64" }, { "name": "avx2", "platform": "x64" } ]
+    }
+  ],
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489"
+}

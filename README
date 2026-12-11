@@ -1,3 +1,74 @@
+LEGACY BUILD (branch legacy-2.5)
+================================
+
+This branch is the GMIC.ofx.bundle that Natron 2.5.0 shipped: G'MIC 2.8.4, with the same filters,
+plug-in identifiers and versions, for the users who still need it now that Natron's upgrades
+remove it. It is only rebuilt for today's systems, not developed.
+
+Download
+--------
+
+The release Natron-2.5.0-gmic-legacy of this repository has one zip of GMIC.ofx.bundle per system:
+
+  GMIC-Linux-x86-64.zip     Linux x86_64 (glibc 2.34 or later, e.g. Rocky Linux 9, Ubuntu 22.04)
+  GMIC-Linux-aarch64.zip    Linux aarch64 (glibc 2.34 or later)
+  GMIC-macOS-x86_64.zip     macOS 14 or later, Intel
+  GMIC-macOS-arm64.zip      macOS 14 or later, Apple silicon
+  GMIC-Windows-x86-64.zip   Windows x64
+  GMIC-Windows-arm64.zip    Windows on Arm (Arm64EC hosts, x64 hosts under emulation, native ARM64 hosts)
+
+Each .zip has its .sha256. The release also has the sources of what the bundles contain: G'MIC
+2.8.4's tarball and gmic_stdlib_gmic.h, and the zlib, libpng and FFTW tarballs.
+
+Install: unzip GMIC.ofx.bundle into the system's OFX plug-in folder (Linux: /usr/OFX/Plugins,
+macOS: /Library/OFX/Plugins, Windows: C:\Program Files\Common Files\OFX\Plugins), or into a
+folder of your own listed in the OFX_PLUGIN_PATH environment variable. Not into Natron's own
+Plugins/OFX/Natron folder: Natron's installer and upgrades replace what is there (and on macOS it
+is inside Natron.app). Keep a single GMIC.ofx.bundle: Natron 2.5.0's own copy, if it is still
+installed, has the same plug-ins and versions.
+It can be installed next to GMIC4.ofx.bundle (G'MIC 4, from this repository's master branch):
+both have the same plug-in identifiers, but this one's plug-ins are version 1.0 and G'MIC 4's
+are 4.x, so Natron loads each saved node with the version it was saved with, and creates new
+nodes with the highest version.
+Like Natron 2.5.0's, this bundle takes its filters from gmic_ofx.gmic, or else gmic_stdlib.gmic,
+in ~/.config/gmic (Windows: %APPDATA%\gmic) when one of them exists, and otherwise from the G'MIC
+2.8.4 library built into it: a file there that was written for another G'MIC version changes
+this bundle's filters too.
+macOS: the bundle is signed ad hoc; remove the quarantine attribute that the download added:
+  xattr -dr com.apple.quarantine GMIC.ofx.bundle
+The filters that download data from gmic.eu use the system's curl command.
+
+Build
+-----
+
+CMake 3.21 or later (with Ninja), a C++17 compiler, and the submodules (git submodule update -i).
+zlib, libpng and FFTW 3 (with fftw3_threads) are found with pkg-config; with MSVC, with vcpkg
+(vcpkg.json). The G'MIC 2.8.4 sources are downloaded at configure time and checked against their
+SHA-256 (see CMakeLists.txt).
+
+  cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+  cmake --build build
+  cmake --install build --prefix <dir>      # <dir>/OFX/Plugins/GMIC.ofx.bundle
+
+On Linux, zlib, libpng and FFTW are linked statically (-DGMIC_STATIC_DEPS=OFF links the shared
+libraries): .github/workflows/build_static_deps.sh <prefix> builds them, then build with
+PKG_CONFIG_PATH=<prefix>/lib/pkgconfig. On macOS, Apple clang needs LLVM's libomp for OpenMP
+(MacPorts' libomp is found; else build it with .github/workflows/build_libomp.sh <prefix> and
+configure with -DOFX_LIBOMP_ROOT=<prefix>); -DOFX_DEPLOY_BUNDLES=ON copies it into the installed
+bundle. .github/workflows/legacy.yml builds the six zips, describes all plug-ins and renders a
+few; on a tag Natron-2.5.0-gmic-legacy* on this branch, it uploads them and the sources to a
+draft release of the tag, which a maintainer publishes.
+
+The macOS x86_64 zip is built on GitHub's macos-15-intel runner, which GitHub retires in 2027.
+After that, build it on an Apple silicon runner (macos-15) with -DCMAKE_OSX_ARCHITECTURES=x86_64
+(and the static libraries and libomp built for x86_64, e.g. with CFLAGS="-arch x86_64"), and run
+the describe and render tests under Rosetta (arch -x86_64).
+
+The Makefiles are those of Natron 2.5.0's build, kept for reference only.
+
+ORIGINAL README
+===============
+
 G'MIC as a plugin for Adobe hosts (After Effects and Premiere Pro) and OpenFX (Nuke, Natron, etc.)
 
 Licenses:
