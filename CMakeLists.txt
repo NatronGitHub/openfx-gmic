@@ -14,11 +14,11 @@
 #     ( http://www.cecill.info/licences/Licence_CeCILL_V2-en.html , Licence_CeCILL_V2-en.txt )
 # ***** END LICENSE BLOCK *****
 
-# CMake build of GMIC.ofx.bundle, the only build system (Natron's build-plugins.sh and CI use it):
+# CMake build of GMICn.ofx.bundle, the only build system (Natron's build-plugins.sh and CI use it):
 #
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # Debug, RelWithDebInfo
-#   cmake --build build                    # assembles build/Plugins/GMIC.ofx.bundle
-#   cmake --install build --prefix <dir>   # installs <dir>/OFX/Plugins/GMIC.ofx.bundle
+#   cmake --build build                    # assembles build/Plugins/GMICn.ofx.bundle
+#   cmake --install build --prefix <dir>   # installs <dir>/OFX/Plugins/GMICn.ofx.bundle
 #
 # Options: -DOFX_CXX_STANDARD=20 (default: CMAKE_CXX_STANDARD, or 17), -DOFX_USE_OPENMP=OFF
 # (default ON), -DOFX_LIBOMP_ROOT=<dir> (Apple clang: libomp, default MacPorts'),
@@ -208,6 +208,14 @@ elseif(NOT GMICVER STREQUAL _pin_gmicver)
   message(WARNING "GMICVER=${GMICVER} (command line or cache) overrides gmic_sources.txt's ${_pin_gmicver}: "
     "remove it with -UGMICVER")
 endif()
+# The bundle is GMIC<G'MIC's major version>.ofx.bundle (GMIC4.ofx.bundle with G'MIC 4.x), so that
+# bundles of different G'MIC majors can be installed side by side (README): their plug-ins have
+# the same identifiers, and the host tells them apart by their majors.
+string(REGEX MATCH "^[0-9]+" _gmic_major "${GMICVER}")
+if(NOT _gmic_major)
+  message(FATAL_ERROR "GMICVER=${GMICVER}: no major version")
+endif()
+set(GMIC_BUNDLE_NAME "GMIC${_gmic_major}")
 gmic_sources_var("GMICSRC_SHA256_${GMICVER}" _pin_sha256)
 if(NOT GMICSRC_SHA256)
   set(GMICSRC_SHA256 "${_pin_sha256}")
@@ -485,13 +493,13 @@ if(GMIC_FFT STREQUAL "pocketfft")
   configure_file("${_pocketfft_patch_dir}/pocketfft_hdronly.h" "${_pocketfft}" COPYONLY)
   file(REMOVE_RECURSE "${_pocketfft_patch_dir}")
   file(READ "${_pocketfft}" _text)
-  # Thread-local variables in the thread pool would keep macOS from ever unloading GMIC.ofx
+  # Thread-local variables in the thread pool would keep macOS from ever unloading GMICn.ofx
   # (pocketfft before 2b80f5e8 had two): fail now rather than after a full build (tests/regression's
   # plugin_unload), e.g. if a new POCKETFFTCOMMIT brings them back.
   if(_pocketfft_threads)
     string(FIND "${_text}" "thread_local" _tl)
     if(NOT _tl EQUAL -1)
-      message(FATAL_ERROR "${_pocketfft} has thread_local: macOS could never unload GMIC.ofx "
+      message(FATAL_ERROR "${_pocketfft} has thread_local: macOS could never unload ${GMIC_BUNDLE_NAME}.ofx "
         "(https://github.com/NatronGitHub/openfx-gmic/issues/265). Check POCKETFFTCOMMIT in ${GMIC_SOURCES_FILE}, "
         "or add a patch to POCKETFFT_PATCHES.")
     endif()
@@ -642,6 +650,7 @@ endif()
 # the .cpp files of GMICSOURCES (gmic.cpp) and the plug-in's
 # (gmic_plugin_call.cpp replaces gmic_libc.cpp)
 add_ofx_plugin(GMIC
+  BUNDLE_NAME ${GMIC_BUNDLE_NAME}
   INFO_PLIST GMIC_OFX/Info.plist
   SOURCES
     ${GMIC_EXTRACTED_SOURCES}
@@ -703,7 +712,7 @@ endif()
 # fresh prefix after such a switch.
 set(_resources_key "OFX_LICENSE=${OFX_LICENSE} FFT=${GMIC_FFT}")
 if(DEFINED GMIC_RESOURCES_KEY AND NOT GMIC_RESOURCES_KEY STREQUAL _resources_key)
-  file(REMOVE_RECURSE "${OFX_PLUGIN_BUILD_DIR}/GMIC.ofx.bundle/Contents/Resources")
+  file(REMOVE_RECURSE "${OFX_PLUGIN_BUILD_DIR}/${GMIC_BUNDLE_NAME}.ofx.bundle/Contents/Resources")
 endif()
 set(GMIC_RESOURCES_KEY "${_resources_key}" CACHE INTERNAL "OFX_LICENSE and FFT of the bundle's resources")
 # GMIC_PLUGIN_LIST: the list of the plug-ins (README, "Choosing the plug-ins"),
@@ -737,7 +746,7 @@ if(GMIC_PLUGIN_LIST)
     DEPENDS GMIC gmic_ofx_plugin_list
     VERBATIM)
   add_custom_target(gmic_plugin_list ALL DEPENDS "${_list}")
-  install(FILES "${_list}" DESTINATION "${PLUGIN_INSTALLDIR}/GMIC.ofx.bundle/Contents/Resources" COMPONENT GMIC)
+  install(FILES "${_list}" DESTINATION "${PLUGIN_INSTALLDIR}/${GMIC_BUNDLE_NAME}.ofx.bundle/Contents/Resources" COMPONENT GMIC)
 endif()
 ofx_plugin_resources(GMIC ${GMIC_RESOURCES})
 source_group("G'MIC" FILES ${GMIC_EXTRACTED_SOURCES})
@@ -801,7 +810,7 @@ endif()
 # gmic_plugin_call.cpp sets its path: macOS /usr/bin/curl, Windows 10 1803 and later
 # System32\curl.exe, other systems curl or wget from PATH).
 #
-# Linux: GMIC.ofx needs only system libraries (libc, libm, libstdc++,
+# Linux: GMICn.ofx needs only system libraries (libc, libm, libstdc++,
 # libgcc_s, libgomp), so that one binary runs on every distribution
 # (Natron 2.6's baseline: Rocky Linux 9, glibc 2.34, GCC 11). zlib, libpng and FFTW are linked
 # statically with GMIC_STATIC_DEPS (ON by default on Linux): their static archives (libz.a,
@@ -810,7 +819,7 @@ endif()
 # linker's search path. -DGMIC_STATIC_DEPS=OFF links the shared libraries, e.g. for
 # distribution packages. The version script of add_ofx_plugin keeps their symbols local.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  option(GMIC_STATIC_DEPS "Linux: link zlib, libpng and FFTW statically (GMIC.ofx needs only system libraries)" ON)
+  option(GMIC_STATIC_DEPS "Linux: link zlib, libpng and FFTW statically (GMICn.ofx needs only system libraries)" ON)
 else()
   set(GMIC_STATIC_DEPS OFF)
 endif()
@@ -872,7 +881,7 @@ else()
 endif()
 
 # OpenMP (OFX_USE_OPENMP). MSVC: /openmp (OpenMP 2.0, which CImg supports: it drops collapse()
-# with MSVC), whose runtime, vcomp140.dll, is copied next to GMIC.ofx (below). (CMake's FindOpenMP
+# with MSVC), whose runtime, vcomp140.dll, is copied next to GMICn.ofx (below). (CMake's FindOpenMP
 # is not used with MSVC: it may pick /openmp:llvm or /openmp:experimental, and its check failed with
 # the static C runtime. /openmp:llvm is not usable: its libomp140 DLL isn't redistributable, and it
 # aborts in CImg's nested parallel regions.)
@@ -881,7 +890,7 @@ if(OFX_USE_OPENMP AND MSVC)
   target_compile_definitions(GMIC PRIVATE cimg_use_openmp)
   # Debug builds (/MTd, /MDd) link the release OpenMP runtime too, vcomp140.dll (not
   # vcomp140d.dll, which is not redistributable), so that the bundle and its manifest are the same
-  # in every configuration. (vcomp's API is C: it doesn't depend on the C runtime of GMIC.ofx.)
+  # in every configuration. (vcomp's API is C: it doesn't depend on the C runtime of GMICn.ofx.)
   target_link_options(GMIC PRIVATE /NODEFAULTLIB:vcompd.lib)
   target_link_libraries(GMIC PRIVATE vcomp.lib)
 elseif(OFX_USE_OPENMP)
@@ -891,15 +900,15 @@ endif()
 
 # MSVC with OpenMP: vcomp140.dll, from the redistributable files of this compiler
 # (VC/Redist/MSVC/<version>/<arch>/Microsoft.VC<nnn>.OpenMP/vcomp140.dll: not the debug_nonredist,
-# onecore or OpenMP.LLVM copies), is copied app-local into Contents/<ARCHDIR> next to GMIC.ofx, in
+# onecore or OpenMP.LLVM copies), is copied app-local into Contents/<ARCHDIR> next to GMICn.ofx, in
 # the build tree and at install. Hosts load the plug-in with LoadLibrary(<path>), which doesn't
-# look for its dependencies in its directory: a manifest embedded into GMIC.ofx lists vcomp140.dll
+# look for its dependencies in its directory: a manifest embedded into GMICn.ofx lists vcomp140.dll
 # as a file of the plug-in's private assembly, so that the loader takes the bundled copy (as the
 # MSYS2 artifacts' bundle_libs.sh does). -DGMIC_VCOMP_DLL=<path> chooses another copy.
 if(OFX_USE_OPENMP AND MSVC)
   # the Redist folders to look in, and the manifest's processorArchitecture. Arm64EC (and Arm64X)
   # code uses the arm64 folder's vcomp140.dll, an Arm64X image that loads in Arm64EC and in ARM64
-  # processes, unless an arm64ec folder exists. (An Arm64X GMIC.ofx gets the Arm64EC build's amd64
+  # processes, unless an arm64ec folder exists. (An Arm64X GMICn.ofx gets the Arm64EC build's amd64
   # manifest, which ARM64 processes also accept.)
   string(TOLOWER "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}" _vcomp_arch)
   # (CMake versions that don't report ARM64EC as the architecture: -arm64EC or /arm64EC in the flags)
@@ -943,7 +952,7 @@ if(OFX_USE_OPENMP AND MSVC)
       endforeach()
       if(_dll)
         list(GET _dll 0 _dll)
-        set(GMIC_VCOMP_DLL "${_dll}" CACHE FILEPATH "MSVC's OpenMP runtime, copied next to GMIC.ofx")
+        set(GMIC_VCOMP_DLL "${_dll}" CACHE FILEPATH "MSVC's OpenMP runtime, copied next to the plug-in's binary")
         break()
       endif()
     endforeach()
@@ -957,25 +966,25 @@ if(OFX_USE_OPENMP AND MSVC)
   if(_dll MATCHES "debug_nonredist|/onecore/|openmp\\.llvm|debugopenmp|vcomp140d")
     message(FATAL_ERROR "GMIC_VCOMP_DLL=${GMIC_VCOMP_DLL} is not the redistributable vcomp140.dll")
   endif()
-  message(STATUS "OpenMP (MSVC /openmp): ${GMIC_VCOMP_DLL} is copied next to GMIC.ofx (manifest: ${_manifest_arch})")
+  message(STATUS "OpenMP (MSVC /openmp): ${GMIC_VCOMP_DLL} is copied next to ${GMIC_BUNDLE_NAME}.ofx (manifest: ${_manifest_arch})")
   # its notice: vcomp140.dll is Microsoft's, not under the plug-in's licence
   ofx_plugin_resources(GMIC GMIC_OFX/vcomp140-NOTICE.txt)
-  configure_file(GMIC_OFX/GMIC.ofx.manifest.in "${GMIC_GENERATED_DIR}/GMIC.ofx.manifest" @ONLY)
-  target_sources(GMIC PRIVATE "${GMIC_GENERATED_DIR}/GMIC.ofx.manifest")
+  configure_file(GMIC_OFX/GMIC.ofx.manifest.in "${GMIC_GENERATED_DIR}/${GMIC_BUNDLE_NAME}.ofx.manifest" @ONLY)
+  target_sources(GMIC PRIVATE "${GMIC_GENERATED_DIR}/${GMIC_BUNDLE_NAME}.ofx.manifest")
   add_custom_command(TARGET GMIC POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${GMIC_VCOMP_DLL}" "$<TARGET_FILE_DIR:GMIC>/vcomp140.dll"
     VERBATIM)
   install(FILES "${GMIC_VCOMP_DLL}" RENAME vcomp140.dll
-    DESTINATION "${PLUGIN_INSTALLDIR}/GMIC.ofx.bundle/Contents/${ARCHDIR}")
+    DESTINATION "${PLUGIN_INSTALLDIR}/${GMIC_BUNDLE_NAME}.ofx.bundle/Contents/${ARCHDIR}")
 endif()
 
 # Arm64X (MSVC, two builds, Microsoft's recipe: https://learn.microsoft.com/windows/arm/arm64x-build):
-# GMIC.ofx holds both ARM64 and Arm64EC code, and loads in native ARM64 hosts and in Arm64EC hosts
+# GMICn.ofx holds both ARM64 and Arm64EC code, and loads in native ARM64 hosts and in Arm64EC hosts
 # (and x64 hosts under emulation).
 # - GMIC_ARM64X=ARM64: an ARM64 build, which also writes its linker inputs (objects, libraries) with
 #   their full paths into GMIC_ARM64X_RSP (MSVC 17.11 or later: /LINKREPROFULLPATHRSP);
 # - GMIC_ARM64X=ARM64EC: an Arm64EC build (/arm64EC), configured after the ARM64 build, which links
-#   GMIC.ofx with those inputs as an Arm64X image (/machine:arm64x). It installs into Win-arm64ec.
+#   GMICn.ofx with those inputs as an Arm64X image (/machine:arm64x). It installs into Win-arm64ec.
 set(GMIC_ARM64X "" CACHE STRING "MSVC Arm64X: ARM64 (first build) or ARM64EC (second build); empty: no Arm64X")
 set(GMIC_ARM64X_RSP "" CACHE FILEPATH "Arm64X: the linker inputs of the ARM64 build (written by it, read by the Arm64EC build)")
 if(GMIC_ARM64X)
@@ -1013,7 +1022,7 @@ if(GMIC_ARM64X)
     endif()
     list(LENGTH _objs _n_objs)
     list(LENGTH _libs _n_libs)
-    message(STATUS "Arm64X: GMIC.ofx links the ${_n_objs} objects and ${_n_libs} libraries of the ARM64 build too")
+    message(STATUS "Arm64X: ${GMIC_BUNDLE_NAME}.ofx links the ${_n_objs} objects and ${_n_libs} libraries of the ARM64 build too")
     target_sources(GMIC PRIVATE ${_objs})
     target_link_options(GMIC PRIVATE /machine:arm64x ${_libs})
   endif()
@@ -1031,4 +1040,4 @@ endif()
 
 message(STATUS "G'MIC ${GMICVER} (${_gmic_tarball}), ${OFX_LICENSE}, FFT: ${GMIC_FFT}, C++${OFX_CXX_STANDARD}, OpenMP: ${OFX_USE_OPENMP}, "
   "static zlib/libpng/FFTW: ${GMIC_STATIC_DEPS}, "
-  "bundle: ${OFX_PLUGIN_BUILD_DIR}/GMIC.ofx.bundle/Contents/${ARCHDIR}")
+  "bundle: ${OFX_PLUGIN_BUILD_DIR}/${GMIC_BUNDLE_NAME}.ofx.bundle/Contents/${ARCHDIR}")

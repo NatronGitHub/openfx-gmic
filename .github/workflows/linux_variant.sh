@@ -9,4 +9,4 @@ shift
 cmake -S . -B "build-$name" -G Ninja -DGMIC_DOWNLOAD_DIR="$PWD" "$@"
 cmake --build "build-$name" -j4
 cmake --install "build-$name" --prefix "install-$name"
-.github/workflows/check_linux_deps.sh "install-$name/OFX/Plugins/GMIC.ofx.bundle"
+.github/workflows/check_linux_deps.sh install-"$name"/OFX/Plugins/GMIC*.ofx.bundle

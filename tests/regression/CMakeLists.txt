@@ -3,7 +3,7 @@
 
 # plugin_unload (https://github.com/NatronGitHub/openfx/issues/385, the pocketfft part:
 # https://github.com/NatronGitHub/openfx-gmic/issues/265): openfx's plugin-unload-test
-# (Support/tests/regression/PluginUnloadTest.cpp, not on Windows) loads GMIC.ofx, lists its
+# (Support/tests/regression/PluginUnloadTest.cpp, not on Windows) loads GMICn.ofx, lists its
 # plug-ins without a host, checks that it has no thread-local variables (macOS: the
 # MH_HAS_TLV_DESCRIPTORS flag, with which dyld never unloads it; Linux: a PT_TLS segment, which
 # glibc unloads, but which reveals the same variables) and that dlclose() unloads it, twice (it

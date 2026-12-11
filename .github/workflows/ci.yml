@@ -51,7 +51,7 @@ name: Continuous Integration
 # Natron tests (tests/natron, the natron job): weekly and on demand, on Linux, what hostDemo can't
 # test (point handles and their undo, parameter visibilities), in Natron RB-2.6 (see the job).
 #
-# Linux dependencies: GMIC.ofx may need only system libraries (glibc's, libstdc++, libgcc_s,
+# Linux dependencies: GMICn.ofx may need only system libraries (glibc's, libstdc++, libgcc_s,
 # libgomp): no libcurl, static zlib and libpng (see CMakeLists.txt). Each Linux build checks it
 # with openfx's linuxCheckBundle.sh on the installed bundle (Ubuntu builds: with Ubuntu 24.04's
 # glibc and libstdc++ versions as the limits; GMIC_STATIC_DEPS=OFF: shared zlib and libpng
@@ -60,7 +60,7 @@ name: Continuous Integration
 # baseline, checked with linuxCheckBundle.sh's defaults (EL9).
 #
 # Downloads: no libcurl on any system (macOS checks it with check_no_libcurl.sh, Windows with the
-# list of DLLs that GMIC.ofx may import, check_win_imports.sh): G'MIC downloads filter data with
+# list of DLLs that GMICn.ofx may import, check_win_imports.sh): G'MIC downloads filter data with
 # the system's curl command (macOS /usr/bin/curl, Windows System32's curl.exe, Linux curl or wget
 # from PATH; see gmic_plugin_call.cpp). The weekly and on-demand runs render Add Grain on the three
 # systems, which downloads its grain images that way (check_download.sh; gmic.eu may refuse
@@ -140,6 +140,9 @@ env:
   # button of the filters with "~" parameters; read by describe_plugins.sh): update when upgrading
   # G'MIC
   PUSH_BUTTON_COUNT: 589
+  # the bundle's name, GMIC<G'MIC's major>.ofx.bundle (CMakeLists.txt): update when upgrading to a
+  # new G'MIC major version
+  GMIC_OFX: GMIC4
   # extra variants (debug, C++20) only on the weekly schedule or on demand
   BUILD_VARIANTS: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   # artifacts only on demand or for pre-release tags (containing "alpha", "beta" or "rc", e.g.
@@ -226,7 +229,7 @@ jobs:
           # a locale with a decimal comma, for the parser test's value() check (tests/functional)
           sudo locale-gen fr_FR.UTF-8
       - uses: ./.github/actions/gmic-sources
-      # static zlib and libpng built with -fPIC, linked into GMIC.ofx (GMIC_STATIC_DEPS)
+      # static zlib and libpng built with -fPIC, linked into GMICn.ofx (GMIC_STATIC_DEPS)
       - uses: ./.github/actions/static-deps
       - name: Build (release, OpenMP)
         run: |
@@ -235,15 +238,15 @@ jobs:
             -DPython_EXECUTABLE=/usr/bin/python3
           cmake --build build -j4
           cmake --install build --prefix install
-          .github/workflows/check_fft.sh install/OFX/Plugins/GMIC.ofx.bundle pocketfft
+          .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
-          .github/workflows/check_linux_deps.sh install/OFX/Plugins/GMIC.ofx.bundle
+          .github/workflows/check_linux_deps.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle
       # tests/functional (ctest): the filter parser and the point() arguments, without G'MIC; the FFT
       # filters on a non-power-of-two image (fft_smoke.sh), with gmic_cli, the build's G'MIC
       # interpreter; the plug-in version check (check_versions_test.sh)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
-      # tests/regression (ctest): GMIC.ofx unloads (plugin_unload); the repros of the local fixes of
+      # tests/regression (ctest): the plug-in unloads (plugin_unload); the repros of the local fixes of
       # G'MIC, CImg and gmic-community bugs (patches/, gmic_hotfixes.gmic: gmic_fix_tests.sh), with
       # gmic_cli
       - name: Regression tests (ctest)
@@ -279,12 +282,12 @@ jobs:
           python3 tests/functional/render_plugins.py --host build --host-arg=--ofx14 --host-threads \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr --jobs 2 --work render-ofx14
-      # the OpenMP runtime stays loaded when the host unloads GMIC.ofx (#213): libgomp, unloaded
+      # the OpenMP runtime stays loaded when the host unloads GMICn.ofx (#213): libgomp, unloaded
       # with it, crashed intermittently under its threads that were still exiting. In glibc's
       # LD_DEBUG=files log of hostDemo (one ld.<pid> file per process), the plug-in's pin is
       # "activating NODELETE" for libgomp, at the first G'MIC run (a render, or a probe of the
-      # region of definition action); after it, GMIC.ofx is unloaded ("destroying link map") and
-      # libgomp is not. hostDemo also loads and unloads GMIC.ofx for the plug-in scan, before any
+      # region of definition action); after it, GMICn.ofx is unloaded ("destroying link map") and
+      # libgomp is not. hostDemo also loads and unloads GMICn.ofx for the plug-in scan, before any
       # G'MIC run: libgomp, not pinned yet, is unloaded then, harmlessly (no OpenMP thread exists
       # before the first G'MIC run), and loaded again for the render
       - name: Check that unloading the plug-in keeps libgomp loaded
@@ -295,20 +298,20 @@ jobs:
             --work render-unload
           status=0 pinned=0
           for f in ld-debug/ld.*; do
-            # the loads, unloads and NODELETE pins of libgomp and GMIC.ofx in this process
-            lines=$(grep -E '(libgomp[^ ]*|GMIC\.ofx) \[[0-9]+\]; +(generating|destroying) link map|NODELETE for [^ ]*libgomp' "$f") ||
+            # the loads, unloads and NODELETE pins of libgomp and GMICn.ofx in this process
+            lines=$(grep -E '(libgomp[^ ]*|GMIC[0-9]*\.ofx) \[[0-9]+\]; +(generating|destroying) link map|NODELETE for [^ ]*libgomp' "$f") ||
               continue
             echo "${f##*/}:" && echo "$lines"
             rc=0
             echo "$lines" | awk '/activating NODELETE for [^ ]*libgomp/ { pin = 1; next }
               pin && /libgomp[^ ]* \[[0-9]+\]; +destroying link map/ { unpinned = 1 }
-              pin && /GMIC\.ofx \[[0-9]+\]; +destroying link map/ { unloaded = 1 }
+              pin && /GMIC[0-9]*\.ofx \[[0-9]+\]; +destroying link map/ { unloaded = 1 }
               END { exit !pin ? 1 : unpinned ? 2 : unloaded ? 0 : 3 }' || rc=$?
             case $rc in
               0) ;;
               1) continue ;;  # no render in this process
               2) echo "FAIL: ${f##*/}: libgomp was unloaded after the plug-in pinned it"; status=1 ;;
-              *) echo "FAIL: ${f##*/}: GMIC.ofx was not unloaded after the pin: the check proves nothing"; status=1 ;;
+              *) echo "FAIL: ${f##*/}: $GMIC_OFX.ofx was not unloaded after the pin: the check proves nothing"; status=1 ;;
             esac
             pinned=1
           done
@@ -346,7 +349,7 @@ jobs:
         run: |
           sudo apt-get install -y libfftw3-dev
           .github/workflows/linux_variant.sh fftw3 -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DFFT=fftw3
-          .github/workflows/check_fft.sh install-fftw3/OFX/Plugins/GMIC.ofx.bundle fftw3
+          .github/workflows/check_fft.sh install-fftw3/OFX/Plugins/$GMIC_OFX.ofx.bundle fftw3
           openfx/Support/include/linuxCheckBundle.sh install-fftw3/OFX/Plugins
           PLUGIN_LIST=plugins-fftw3.txt .github/workflows/describe_plugins.sh install-fftw3/OFX/Plugins $GMIC_PLUGIN_COUNT
           python3 tests/functional/render_plugins.py --host build \
@@ -360,11 +363,11 @@ jobs:
         run: |
           SHARED_DEPS=1 env -u PKG_CONFIG_PATH .github/workflows/linux_variant.sh shared -DCMAKE_BUILD_TYPE=Release \
             -DOFX_CXX_STANDARD=17 -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_STATIC_DEPS=OFF
-          .github/workflows/check_fft.sh install-shared/OFX/Plugins/GMIC.ofx.bundle pocketfft
+          .github/workflows/check_fft.sh install-shared/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           # the shared zlib and libpng may come from the system (or Natron's installer bundles them);
           # any other non-system library must be bundled
           OFX_ABI_OPTIONAL_LIBS="libz.so.1 libpng16.so.16" openfx/Support/include/linuxCheckBundle.sh install-shared/OFX/Plugins
-          readelf -d install-shared/OFX/Plugins/GMIC.ofx.bundle/Contents/Linux-x86-64/GMIC.ofx | grep -q 'NEEDED.*libpng16\.so' ||
+          readelf -d install-shared/OFX/Plugins/$GMIC_OFX.ofx.bundle/Contents/Linux-x86-64/$GMIC_OFX.ofx | grep -q 'NEEDED.*libpng16\.so' ||
             { echo "FAIL: GMIC_STATIC_DEPS=OFF does not link the shared libpng"; exit 1; }
           .github/workflows/describe_plugins.sh install-shared/OFX/Plugins $GMIC_PLUGIN_COUNT
       # debug build (CMAKE_BUILD_TYPE=Debug), described
@@ -385,7 +388,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openfx-gmic-linux-release
-          path: install/OFX/Plugins/GMIC.ofx.bundle
+          path: install/OFX/Plugins/${{ env.GMIC_OFX }}.ofx.bundle
       - name: Build and describe (release, C++20)
         if: env.BUILD_VARIANTS == 'true'
         run: |
@@ -426,7 +429,7 @@ jobs:
         with:
           submodules: recursive
       - uses: ./.github/actions/gmic-sources
-      # static zlib and libpng built with -fPIC, linked into GMIC.ofx (GMIC_STATIC_DEPS)
+      # static zlib and libpng built with -fPIC, linked into GMICn.ofx (GMIC_STATIC_DEPS)
       - uses: ./.github/actions/static-deps
       - name: Build (release, OpenMP, C++17)
         run: |
@@ -437,9 +440,9 @@ jobs:
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
-          .github/workflows/check_fft.sh build/Plugins/GMIC.ofx.bundle pocketfft
+          .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
-          .github/workflows/check_linux_deps.sh install/OFX/Plugins/GMIC.ofx.bundle
+          .github/workflows/check_linux_deps.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle
       # (their output is also the -tests.txt of the weekly package)
       - name: Describe all plug-ins
         run: |
@@ -548,7 +551,7 @@ jobs:
       # (osxDeploy.sh) and signs it; the describe test runs on the installed bundle, so that the
       # deployment is tested on each PR. OFX_DEPLOY_STRICT_MINOS: the install fails if a bundled
       # library needs a macOS newer than the target; Natron's check-minos.sh then checks every
-      # Mach-O file of the bundle, GMIC.ofx included.
+      # Mach-O file of the bundle, GMICn.ofx included.
       - name: Build and install (release, OpenMP)
         run: |
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DOFX_DEPLOY_BUNDLES=ON \
@@ -557,10 +560,10 @@ jobs:
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
-          codesign --verify --strict install/OFX/Plugins/GMIC.ofx.bundle
-          .github/workflows/check_fft.sh install/OFX/Plugins/GMIC.ofx.bundle pocketfft
-          .github/workflows/check_no_libcurl.sh install/OFX/Plugins/GMIC.ofx.bundle
-          natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" install/OFX/Plugins/GMIC.ofx.bundle
+          codesign --verify --strict install/OFX/Plugins/$GMIC_OFX.ofx.bundle
+          .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
+          .github/workflows/check_no_libcurl.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle
+          natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" install/OFX/Plugins/$GMIC_OFX.ofx.bundle
           # release builds: without MACOSX_DEPLOYMENT_TARGET, CMakeLists.txt defaults to 14.0
           env -u MACOSX_DEPLOYMENT_TARGET cmake -S . -B build-target14 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release
           grep -q '^CMAKE_OSX_DEPLOYMENT_TARGET:STRING=14.0$' build-target14/CMakeCache.txt
@@ -595,7 +598,7 @@ jobs:
           pkg-config --modversion fftw3
           cmake -S . -B build-fftw3 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DFFT=fftw3
           cmake --build build-fftw3 -j4
-          .github/workflows/check_fft.sh build-fftw3/Plugins/GMIC.ofx.bundle fftw3
+          .github/workflows/check_fft.sh build-fftw3/Plugins/$GMIC_OFX.ofx.bundle fftw3
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib PLUGIN_LIST=plugins-fftw3.txt \
             .github/workflows/describe_plugins.sh build-fftw3/Plugins $GMIC_PLUGIN_COUNT
@@ -606,18 +609,18 @@ jobs:
       # step's osxDeploy.sh (OFX_DEPLOY_BUNDLES) already copied the SDK's dylibs into
       # Contents/Libraries; bundle_libs.sh copies any that's missing, removes the rpaths into
       # /opt/local, signs the bundle ad hoc, and fails if a dependency is neither a system library
-      # nor bundled. GMIC.ofx and every bundled dylib must load on macOS 14.0 (check-minos.sh). It
-      # must be unquarantined after download (xattr -dr com.apple.quarantine GMIC.ofx.bundle); see
+      # nor bundled. GMICn.ofx and every bundled dylib must load on macOS 14.0 (check-minos.sh). It
+      # must be unquarantined after download (xattr -dr com.apple.quarantine GMICn.ofx.bundle); see
       # the header of bundle_libs.sh.
       # (also weekly: the weekly macOS package is this bundle)
       - name: Bundle libraries
         if: env.UPLOAD_ARTIFACTS == 'true' || env.WEEKLY_PACKAGES == 'true'
         run: |
           rm -rf Bundle && mkdir Bundle
-          cp -R install/OFX/Plugins/GMIC.ofx.bundle Bundle/
-          .github/workflows/bundle_libs.sh Bundle/GMIC.ofx.bundle
-          .github/workflows/check_no_libcurl.sh Bundle/GMIC.ofx.bundle
-          natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" Bundle/GMIC.ofx.bundle
+          cp -R install/OFX/Plugins/$GMIC_OFX.ofx.bundle Bundle/
+          .github/workflows/bundle_libs.sh Bundle/$GMIC_OFX.ofx.bundle
+          .github/workflows/check_no_libcurl.sh Bundle/$GMIC_OFX.ofx.bundle
+          natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" Bundle/$GMIC_OFX.ofx.bundle
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
@@ -626,7 +629,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openfx-gmic-macos-release
-          path: Bundle/GMIC.ofx.bundle
+          path: Bundle/${{ env.GMIC_OFX }}.ofx.bundle
           # (macos also runs, and is re-run, as a dependent of a re-run linux or windows job)
           overwrite: true
       - name: Build and describe (release, C++20)
@@ -657,7 +660,7 @@ jobs:
   # apply the patches): static zlib, libpng (and expat, for the test hosts) from vcpkg's
   # x64-windows-static triplet, pinned by vcpkg.json's builtin-baseline, and the static C runtime
   # (/MT). OpenMP is MSVC's /openmp: the bundle ships the redistributable vcomp140.dll next to
-  # GMIC.ofx. GMIC.ofx may only import KERNEL32, OPENGL32 (the point handles, openfx-supportext's
+  # GMICn.ofx. GMICn.ofx may only import KERNEL32, OPENGL32 (the point handles, openfx-supportext's
   # overlay, GPL builds), SHELL32 and VCOMP140.
   windows:
     name: Windows x64 (MSVC)
@@ -691,26 +694,26 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
-      # The DLLs that GMIC.ofx imports (no C++ runtime, zlib, libpng, FFTW or libcurl DLL), the
-      # redistributable vcomp140.dll next to it, listed in GMIC.ofx's embedded manifest, and
+      # The DLLs that GMICn.ofx imports (no C++ runtime, zlib, libpng, FFTW or libcurl DLL), the
+      # redistributable vcomp140.dll next to it, listed in GMICn.ofx's embedded manifest, and
       # actually loaded from there (by a process that also finds System32's copy)
       - name: Check the bundle's dependencies
         run: |
-          dir=install/OFX/Plugins/GMIC.ofx.bundle/Contents/Win64
-          ofx=$dir/GMIC.ofx
+          dir=install/OFX/Plugins/$GMIC_OFX.ofx.bundle/Contents/Win64
+          ofx=$dir/$GMIC_OFX.ofx
           .github/workflows/check_win_imports.sh "$ofx"
           ls -l "$dir"
-          [ "$(ls "$dir" | tr '\n' ' ')" = "GMIC.ofx vcomp140.dll " ] ||
-            { echo "FAIL: Contents/Win64 must have GMIC.ofx and vcomp140.dll only"; exit 1; }
-          MSYS2_ARG_CONV_EXCL='*' mt -nologo "-inputresource:$(cygpath -w "$ofx");#2" -out:GMIC.ofx.manifest
-          cat GMIC.ofx.manifest; echo
-          grep -q 'file name="vcomp140.dll"' GMIC.ofx.manifest || { echo "FAIL: no vcomp140.dll in the manifest"; exit 1; }
-          cat install/OFX/Plugins/GMIC.ofx.bundle/Contents/Resources/vcomp140-NOTICE.txt ||
+          [ "$(ls "$dir" | tr '\n' ' ')" = "$GMIC_OFX.ofx vcomp140.dll " ] ||
+            { echo "FAIL: Contents/Win64 must have $GMIC_OFX.ofx and vcomp140.dll only"; exit 1; }
+          MSYS2_ARG_CONV_EXCL='*' mt -nologo "-inputresource:$(cygpath -w "$ofx");#2" -out:plugin.manifest
+          cat plugin.manifest; echo
+          grep -q 'file name="vcomp140.dll"' plugin.manifest || { echo "FAIL: no vcomp140.dll in the manifest"; exit 1; }
+          cat install/OFX/Plugins/$GMIC_OFX.ofx.bundle/Contents/Resources/vcomp140-NOTICE.txt ||
             { echo "FAIL: no vcomp140-NOTICE.txt in Contents/Resources"; exit 1; }
       - name: Check that vcomp140.dll is loaded from the bundle
         shell: pwsh
         run: |
-          pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 install/OFX/Plugins/GMIC.ofx.bundle/Contents/Win64
+          pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "install/OFX/Plugins/${env:GMIC_OFX}.ofx.bundle/Contents/Win64"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
       # these two: the other tests are bash scripts). (Their output, and that of the describe and
@@ -775,7 +778,7 @@ jobs:
             '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>' -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET
           cmake --build build-debug -j4
           # Debug builds link the release OpenMP runtime (vcomp140.dll, bundled), not vcomp140d.dll
-          .github/workflows/check_win_imports.sh build-debug/Plugins/GMIC.ofx.bundle/Contents/Win64/GMIC.ofx
+          .github/workflows/check_win_imports.sh build-debug/Plugins/$GMIC_OFX.ofx.bundle/Contents/Win64/$GMIC_OFX.ofx
       - name: Build and describe (release, C++20)
         if: env.BUILD_VARIANTS == 'true'
         run: |
@@ -846,8 +849,8 @@ jobs:
             -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
           cmake --install build --prefix install
-          .github/workflows/check_fft.sh build/Plugins/GMIC.ofx.bundle pocketfft
-          .github/workflows/check_no_libcurl.sh build/Plugins/GMIC.ofx.bundle
+          .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
+          .github/workflows/check_no_libcurl.sh build/Plugins/$GMIC_OFX.ofx.bundle
       # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only these two)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
@@ -865,9 +868,9 @@ jobs:
         run: |
           set -eo pipefail
           rm -rf Bundle && mkdir -p Bundle
-          cp -R install/OFX/Plugins/GMIC.ofx.bundle Bundle/
-          .github/workflows/bundle_libs.sh Bundle/GMIC.ofx.bundle
-          .github/workflows/check_no_libcurl.sh Bundle/GMIC.ofx.bundle
+          cp -R install/OFX/Plugins/$GMIC_OFX.ofx.bundle Bundle/
+          .github/workflows/bundle_libs.sh Bundle/$GMIC_OFX.ofx.bundle
+          .github/workflows/check_no_libcurl.sh Bundle/$GMIC_OFX.ofx.bundle
           CXX="c++ -DXML_STATIC" HOST_LDFLAGS=-static HOST_RUN_PATH=/c/Windows/System32:/c/Windows \
             .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT
 
@@ -880,7 +883,7 @@ jobs:
   #   the ARM64 build's objects (Microsoft's two-pass recipe, see CMakeLists.txt):
   #   Contents/Win-arm64ec, the normative folder for Arm64EC hosts and x64 hosts under emulation.
   # The bundle is described and renders the pr subset with an ARM64 host (Win-arm64) and an
-  # Arm64EC host (Win-arm64ec), and the Arm64X GMIC.ofx also with the ARM64 host (from a copy in
+  # Arm64EC host (Win-arm64ec), and the Arm64X GMICn.ofx also with the ARM64 host (from a copy in
   # Win-arm64x, where native hosts also look). Uploaded weekly and on demand, for windows-bundle,
   # which merges it with the x64 bundle. A failed render keeps its work directory and the crash
   # dumps of hostDemo.exe (WER LocalDumps) as an artifact.
@@ -926,33 +929,33 @@ jobs:
       - name: Assemble and check the bundle
         run: |
           rm -rf bundle-arm && mkdir -p bundle-arm
-          cp -R install-arm64x/OFX/Plugins/GMIC.ofx.bundle bundle-arm/
-          cp -R install-arm64/OFX/Plugins/GMIC.ofx.bundle/Contents/Win-arm64 bundle-arm/GMIC.ofx.bundle/Contents/
+          cp -R install-arm64x/OFX/Plugins/$GMIC_OFX.ofx.bundle bundle-arm/
+          cp -R install-arm64/OFX/Plugins/$GMIC_OFX.ofx.bundle/Contents/Win-arm64 bundle-arm/$GMIC_OFX.ofx.bundle/Contents/
           find bundle-arm -type f -exec ls -l {} \; | awk '{print $5, $9}'
           for a in Win-arm64ec:ARM64X Win-arm64:ARM64; do
-            dir=bundle-arm/GMIC.ofx.bundle/Contents/${a%%:*} want=${a##*:}
-            [ "$(ls "$dir" | tr '\n' ' ')" = "GMIC.ofx vcomp140.dll " ] || { echo "FAIL: $dir must have GMIC.ofx and vcomp140.dll only"; exit 1; }
-            w=$(cygpath -w "$dir/GMIC.ofx")
-            .github/workflows/check_win_imports.sh "$dir/GMIC.ofx"
+            dir=bundle-arm/$GMIC_OFX.ofx.bundle/Contents/${a%%:*} want=${a##*:}
+            [ "$(ls "$dir" | tr '\n' ' ')" = "$GMIC_OFX.ofx vcomp140.dll " ] || { echo "FAIL: $dir must have $GMIC_OFX.ofx and vcomp140.dll only"; exit 1; }
+            w=$(cygpath -w "$dir/$GMIC_OFX.ofx")
+            .github/workflows/check_win_imports.sh "$dir/$GMIC_OFX.ofx"
             machine=$(MSYS2_ARG_CONV_EXCL='*' dumpbin -nologo -headers "$w" | grep -m1 ' machine ' | tr -d '\r' | sed 's/^ *//; s/ *$//')
-            echo "$dir/GMIC.ofx: $machine"
+            echo "$dir/$GMIC_OFX.ofx: $machine"
             case $want in
               ARM64X) echo "$machine" | grep -q 'AA64 machine (ARM64) (ARM64X)' ;;
               ARM64) echo "$machine" | grep -q 'AA64 machine (ARM64)$' ;;
-            esac || { echo "FAIL: $dir/GMIC.ofx is not $want"; exit 1; }
+            esac || { echo "FAIL: $dir/$GMIC_OFX.ofx is not $want"; exit 1; }
             # vcomp140.dll must serve both kinds of code: the ARM64 Redist copy is an Arm64X image
             MSYS2_ARG_CONV_EXCL='*' dumpbin -nologo -headers "$(cygpath -w "$dir/vcomp140.dll")" | grep -q 'AA64 machine (ARM64) (ARM64X)' ||
               { echo "FAIL: $dir/vcomp140.dll is not Arm64X"; exit 1; }
-            MSYS2_ARG_CONV_EXCL='*' mt -nologo "-inputresource:$w;#2" -out:GMIC.ofx.manifest
-            grep -q 'file name="vcomp140.dll"' GMIC.ofx.manifest || { echo "FAIL: no vcomp140.dll in $dir's manifest"; exit 1; }
+            MSYS2_ARG_CONV_EXCL='*' mt -nologo "-inputresource:$w;#2" -out:plugin.manifest
+            grep -q 'file name="vcomp140.dll"' plugin.manifest || { echo "FAIL: no vcomp140.dll in $dir's manifest"; exit 1; }
           done
-          cat bundle-arm/GMIC.ofx.bundle/Contents/Resources/vcomp140-NOTICE.txt
+          cat bundle-arm/$GMIC_OFX.ofx.bundle/Contents/Resources/vcomp140-NOTICE.txt
       # (native ARM64 PowerShell, which loads ARM64 and Arm64X DLLs; one process per DLL)
       - name: Check that vcomp140.dll is loaded from the bundle (ARM64 process)
         shell: pwsh
         run: |
           foreach ($a in @('Win-arm64', 'Win-arm64ec')) {
-            pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "bundle-arm/GMIC.ofx.bundle/Contents/$a"
+            pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "bundle-arm/${env:GMIC_OFX}.ofx.bundle/Contents/$a"
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
       # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
@@ -993,13 +996,13 @@ jobs:
               tee -a "$RUNNER_TEMP/tests.txt"
             echo "::endgroup::"
           }
-          # the bundle: an ARM64 host takes Win-arm64, an Arm64EC host Win-arm64ec (the Arm64X GMIC.ofx)
+          # the bundle: an ARM64 host takes Win-arm64, an Arm64EC host Win-arm64ec (the Arm64X GMICn.ofx)
           test_one arm64 build-arm64 bundle-arm arm64-windows-static "" ""
           test_one arm64ec build-arm64x bundle-arm arm64ec-windows-static -arm64EC -MACHINE:ARM64EC
-          # the Arm64X GMIC.ofx in an ARM64 host: from Win-arm64x, which native hosts check after Win-arm64
-          rm -rf bundle-arm64x && mkdir -p bundle-arm64x/GMIC.ofx.bundle/Contents
-          cp -R bundle-arm/GMIC.ofx.bundle/Contents/Info.plist bundle-arm/GMIC.ofx.bundle/Contents/Resources bundle-arm64x/GMIC.ofx.bundle/Contents/
-          cp -R bundle-arm/GMIC.ofx.bundle/Contents/Win-arm64ec bundle-arm64x/GMIC.ofx.bundle/Contents/Win-arm64x
+          # the Arm64X GMICn.ofx in an ARM64 host: from Win-arm64x, which native hosts check after Win-arm64
+          rm -rf bundle-arm64x && mkdir -p bundle-arm64x/$GMIC_OFX.ofx.bundle/Contents
+          cp -R bundle-arm/$GMIC_OFX.ofx.bundle/Contents/Info.plist bundle-arm/$GMIC_OFX.ofx.bundle/Contents/Resources bundle-arm64x/$GMIC_OFX.ofx.bundle/Contents/
+          cp -R bundle-arm/$GMIC_OFX.ofx.bundle/Contents/Win-arm64ec bundle-arm64x/$GMIC_OFX.ofx.bundle/Contents/Win-arm64x
           test_one arm64x-in-arm64 build-arm64 bundle-arm64x arm64-windows-static "" ""
       - name: Upload the failed render's work directories and crash dumps
         if: failure()
@@ -1029,7 +1032,7 @@ jobs:
           retention-days: 14 # (see pkg-linux)
 
   # Weekly and on demand: one Windows bundle for x64, Arm64EC and ARM64 hosts (Contents/Win64,
-  # Win-arm64ec with the Arm64X GMIC.ofx, Win-arm64), merged from the two Windows MSVC bundles,
+  # Win-arm64ec with the Arm64X GMICn.ofx, Win-arm64), merged from the two Windows MSVC bundles,
   # whose Info.plist and Resources must be identical. Only when both jobs succeeded: no partial
   # bundle.
   windows-bundle:
@@ -1060,13 +1063,13 @@ jobs:
           path: arm
       - name: Merge
         run: |
-          x=x64/GMIC.ofx.bundle/Contents a=arm/GMIC.ofx.bundle/Contents
+          x=x64/$GMIC_OFX.ofx.bundle/Contents a=arm/$GMIC_OFX.ofx.bundle/Contents
           cmp $x/Info.plist $a/Info.plist
           diff -r $x/Resources $a/Resources
-          rm -rf merged && mkdir -p merged && cp -R x64/GMIC.ofx.bundle merged/
-          cp -R $a/Win-arm64ec $a/Win-arm64 merged/GMIC.ofx.bundle/Contents/
-          [ "$(ls merged/GMIC.ofx.bundle/Contents | tr '\n' ' ')" = "Info.plist Resources Win-arm64 Win-arm64ec Win64 " ] ||
-            { echo "FAIL: unexpected Contents:"; ls merged/GMIC.ofx.bundle/Contents; exit 1; }
+          rm -rf merged && mkdir -p merged && cp -R x64/$GMIC_OFX.ofx.bundle merged/
+          cp -R $a/Win-arm64ec $a/Win-arm64 merged/$GMIC_OFX.ofx.bundle/Contents/
+          [ "$(ls merged/$GMIC_OFX.ofx.bundle/Contents | tr '\n' ' ')" = "Info.plist Resources Win-arm64 Win-arm64ec Win64 " ] ||
+            { echo "FAIL: unexpected Contents:"; ls merged/$GMIC_OFX.ofx.bundle/Contents; exit 1; }
           find merged -type f -printf '%s %P\n' | sort -k2
       - name: Upload the Windows bundle
         uses: actions/upload-artifact@v4
@@ -1206,7 +1209,7 @@ jobs:
   # regressions would turn unrelated PRs red. In CI, a skipped test is a failure
   # (NATRON_TESTS_NO_SKIP): a missing OpenGL context or Natron test API must not go unnoticed.
   # Later, Natron's natron_testing pre-release (Natron-RB-2.6-Linux-x86_64.tar.xz, with
-  # natron_testing-commit.txt) could replace the build: remove its bundled GMIC.ofx.bundle, and
+  # natron_testing-commit.txt) could replace the build: remove its bundled GMICn.ofx.bundle, and
   # check first that the plug-in built here (Ubuntu 24.04, GLIBCXX_3.4.33) loads with the libstdc++
   # of that Rocky Linux 9 archive.
   natron:

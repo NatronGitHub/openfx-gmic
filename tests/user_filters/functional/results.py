@@ -81,7 +81,7 @@ def check_input_channels(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -157,7 +157,7 @@ def check_empty_file(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -190,7 +190,7 @@ def check_cpus(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -216,7 +216,7 @@ def check_channels(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:

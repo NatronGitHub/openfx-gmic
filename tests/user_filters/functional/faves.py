@@ -116,7 +116,7 @@ def check_faves(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -145,7 +145,7 @@ def check_fave_case(host, plugins, work, case):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file and the faves file installed.
         case: the FaveCase.
 

@@ -161,7 +161,7 @@ def check_status_folders(host, plugins, work, ofxh_dir):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
         ofxh_dir: the directory of the ofxh module, or None to skip the edits on it.
 
@@ -220,7 +220,7 @@ def check_premade_palette(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with a copy of the standard library in the user file.
 
     Returns:

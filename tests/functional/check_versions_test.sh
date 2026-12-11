@@ -36,11 +36,11 @@ expect() {
 }
 expect "G'MIC's version" 0 4.1.1 'eu.gmic.A 4.1\neu.gmic.B 4.1\n' "versions: ok, 2 plug-ins at G'MIC 4.1"
 expect "another version" 3 4.1.1 'eu.gmic.A 4.1\neu.gmic.B 2.0\neu.gmic.C 4.0\n' \
-    "FAIL  eu.gmic.B v2.0 (GMIC.ofx.bundle): version 2.0, expected 4.1 (the G'MIC version, GMICVER)" \
-    "FAIL  eu.gmic.C v4.0 (GMIC.ofx.bundle): version 4.0, expected 4.1 (the G'MIC version, GMICVER)" \
+    "FAIL  eu.gmic.B v2.0 (GMIC4.ofx.bundle): version 2.0, expected 4.1 (the G'MIC version, GMICVER)" \
+    "FAIL  eu.gmic.C v4.0 (GMIC4.ofx.bundle): version 4.0, expected 4.1 (the G'MIC version, GMICVER)" \
     "versions: 2 plug-ins with another version, G'MIC 4.1"
 expect "3.60 is not 3.6" 3 3.6.0 'eu.gmic.A 3.60\n' \
-    "FAIL  eu.gmic.A v3.60 (GMIC.ofx.bundle): version 3.60, expected 3.6 (the G'MIC version, GMICVER)"
+    "FAIL  eu.gmic.A v3.60 (GMIC3.ofx.bundle): version 3.60, expected 3.6 (the G'MIC version, GMICVER)"
 expect "CRLF line ends" 0 4.1.1 'eu.gmic.A 4.1\r\n\r\n' "versions: ok, 1 plug-in at G'MIC 4.1"
 expect "a malformed G'MIC version" 2 4.1 'eu.gmic.A 4.1\n' "FAIL  G'MIC version '4.1': expected X.Y.Z"
 expect "a malformed line" 2 4.1.1 'eu.gmic.A 4\n' \

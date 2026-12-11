@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build static zlib and libpng archives with -fPIC, for linking into GMIC.ofx on Linux
+# Build static zlib and libpng archives with -fPIC, for linking into GMICn.ofx on Linux
 # (GMIC_STATIC_DEPS): distributions' archives are often built without -fPIC (e.g. Ubuntu's
 # libpng16.a), and cannot go into a shared object. The tarballs are sha256-checked.
 # Usage: build_static_deps.sh <prefix>

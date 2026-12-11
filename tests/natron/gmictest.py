@@ -1,6 +1,6 @@
 # Helpers for openfx-gmic's Natron GUI tests (Natron --test test_gmic_*.py), on top of Natron's
 # natrontest.py (Tests/gui/natrontest.py, which run_tests.sh fetches at the Natron commit under test).
-# The tests need GMIC.ofx.bundle and a generator on OFX_PLUGIN_PATH: openfx-misc's Constant (as in CI)
+# The tests need GMICn.ofx.bundle and a generator on OFX_PLUGIN_PATH: openfx-misc's Constant (as in CI)
 # or Natron's test generator (net.natron.test.Generator, Tests/OfxTestPlugin). A missing generator
 # skips a test; a missing G'MIC plug-in fails it.
 import math

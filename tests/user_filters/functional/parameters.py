@@ -68,7 +68,7 @@ def check_labels(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -148,7 +148,7 @@ def check_randomize(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -205,7 +205,7 @@ def check_many_params(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:
@@ -226,7 +226,7 @@ def check_color_typed(host, plugins, work):
 
     Args:
         host: the path of hostDemo.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with the user file installed.
 
     Returns:

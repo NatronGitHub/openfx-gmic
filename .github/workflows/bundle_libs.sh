@@ -1,7 +1,7 @@
 #!/bin/bash
 # Make an OFX plug-in bundle self-contained: copy the non-system shared libraries it depends on
 # (recursively) into the bundle, so that it loads on a machine without the build dependencies.
-# Usage: bundle_libs.sh <path to GMIC.ofx.bundle>   (the bundle is modified in place; running it
+# Usage: bundle_libs.sh <path to GMICn.ofx.bundle>   (the bundle is modified in place; running it
 # again on the same bundle is harmless)
 #
 # macOS: release builds already run openfx's Support/include/osxDeploy.sh at link time, which
@@ -27,7 +27,7 @@
 # Limitations of the resulting bundles:
 # - macOS: the binaries require the macOS version that they and the bundled libraries were built
 #   for or newer (their minos: 14.0 in CI, with Natron's macOS SDK), and a downloaded bundle must
-#   be unquarantined: xattr -dr com.apple.quarantine GMIC.ofx.bundle
+#   be unquarantined: xattr -dr com.apple.quarantine GMICn.ofx.bundle
 # - Windows: the bundled libstdc++/libgcc_s/libgomp/libwinpthread DLLs have the same names as the
 #   ones of an MSYS2-built host (Natron): a DLL of that name already loaded by the host is used
 #   instead of the bundled one.
@@ -36,7 +36,7 @@
 # commands in $(...) are checked explicitly).
 set -euo pipefail
 
-BUNDLE=${1:?usage: $0 <path to GMIC.ofx.bundle>}
+BUNDLE=${1:?usage: $0 <path to GMICn.ofx.bundle>}
 BUNDLE=$(cd "$BUNDLE" && pwd)
 NAME=$(basename "$BUNDLE" .ofx.bundle)
 TMPD=$(mktemp -d)

@@ -1,13 +1,14 @@
 #!/bin/bash
-# Check the FFT library that a GMIC.ofx.bundle links: pocketfft (the default, header-only) must
+# Check the FFT library that a GMICn.ofx.bundle links: pocketfft (the default, header-only) must
 # not link FFTW, fftw3 must link libfftw3 and libfftw3_threads. On Linux, FFTW is linked statically
 # (GMIC_STATIC_DEPS): then its (unstripped) symbol table must define fftw_execute (libfftw3.a) and
 # fftw_plan_with_nthreads (libfftw3_threads.a), with no undefined FFTW symbol.
-# Usage: check_fft.sh <GMIC.ofx.bundle> pocketfft|fftw3
+# Usage: check_fft.sh <GMICn.ofx.bundle> pocketfft|fftw3
 set -euo pipefail
 bundle=$1 fft=$2
-ofx=$(find "$bundle/Contents" -type f -name GMIC.ofx | head -1)
-[ -n "$ofx" ] || { echo "Error: no GMIC.ofx in $bundle"; exit 1; }
+name=$(basename "$bundle" .ofx.bundle)
+ofx=$(find "$bundle/Contents" -type f -name "$name.ofx" | head -1)
+[ -n "$ofx" ] || { echo "Error: no $name.ofx in $bundle"; exit 1; }
 case $(uname -s) in
     Darwin) libs=$(otool -L "$ofx" | tail -n +2 | awk '{print $1}') ;;
     Linux) libs=$(readelf -d "$ofx" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p') ;;
@@ -38,7 +39,7 @@ case $fft in
         if [ $static_complete = 0 ] && [ $shared_complete = 0 ]; then
             echo "Error: $ofx (FFT=fftw3) does not link libfftw3 and libfftw3_threads:" $libs $static; exit 1
         fi ;;
-    *) echo "Usage: $0 <GMIC.ofx.bundle> pocketfft|fftw3"; exit 2 ;;
+    *) echo "Usage: $0 <GMICn.ofx.bundle> pocketfft|fftw3"; exit 2 ;;
 esac
 fftw="$fftw$static"
 echo "OK: $ofx (FFT=$fft) links:" ${fftw:-no FFTW}

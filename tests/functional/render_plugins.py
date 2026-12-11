@@ -20,7 +20,7 @@ result's size was not predicted (#228) is listed, with a warning unless it is in
 and one in KNOWN_UNPREDICTED that was predicted gets a warning too: warnings, not failures.
 
 usage: render_plugins.py --host <hostDemo, or the CMake build directory> [--config <config>]
-                         --plugins <dir with GMIC.ofx.bundle>
+                         --plugins <dir with GMICn.ofx.bundle>
                          --list <plug-in list> [--subset pr|all] [--stdlib <gmic_stdlib_community.h>]
                          [--jobs N] [--timeout S] [--min-rendered N] [--work <dir>]
                          [--only <id>[,<id>...]] [--host-arg <arg>]... [--host-threads]
@@ -459,7 +459,7 @@ def render_env(plugins, work):
     Windows, where it is the runner's %APPDATA%/gmic (APPDATA is not changed).
 
     Args:
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory (its home is HOME and USERPROFILE).
 
     Returns:
@@ -479,7 +479,7 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
     Args:
         host: the path of hostDemo.
         host_args: more hostDemo arguments.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory, with input.pfm (the input of every clip) and home (HOME and
             USERPROFILE of the render).
         timeout: the timeout of the render, in seconds.
@@ -584,7 +584,7 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
     Args:
         host: the path of hostDemo.
         host_args: more hostDemo arguments.
-        plugins: the directory with GMIC.ofx.bundle.
+        plugins: the directory with GMICn.ofx.bundle.
         work: the work directory (see render()).
         timeout: the timeout of each run, in seconds.
         plugin: (id, context, input clips), as in the plug-in list.
