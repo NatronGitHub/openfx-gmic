@@ -79,6 +79,10 @@ int gmic_plugin_call(const GmicCall& call);
 // G'MIC-Qt name it in the G'MIC folder.
 std::string gmicUpdateFileName();
 
+// The version of the G'MIC that the plug-in is built with, gmic.h's gmic_version (411 for G'MIC
+// 4.1.1).
+int gmicVersion();
+
 // G'MIC's own folder, with a trailing separator, as G'MIC and G'MIC-Qt find it (gmic::path_rc()):
 // $GMIC_PATH, else $XDG_CONFIG_HOME/gmic, else $HOME/.config/gmic if $HOME/.config exists, else
 // $HOME/gmic (Windows: %APPDATA%\gmic after the first two); empty when none of these variables is

@@ -50,9 +50,8 @@
 // (The plug-in's history is in CHANGELOG.md; it started from
 // https://github.com/dtschump/gmic-community/tree/master/gmic_plugin, version 0.3.2.)
 
-// version and description of the plug-ins (the name, grouping and identifier are the filter's)
-constexpr int kPluginVersionMajor = 2;
-constexpr int kPluginVersionMinor = 0;
+// description of the plug-ins (the name, grouping and identifier are the filter's; the version is
+// G'MIC's, see getPluginInfo)
 constexpr const char* kPluginDescription = "Wrapper for the G'MIC framework (http://gmic.eu) written by Tobias Fleischer (http://www.reduxfx.com) and Frederic Devernay.";
 // The pixel values that G'MIC gets, in every plug-in's description (pluginDescription): the
 // pixels and colours pass raw, in the host's working space, which G'MIC-Qt's hosts don't do
@@ -5534,8 +5533,15 @@ PluginInfo getPluginInfo(int pluginIndex)
 	pluginInfo.identifier = effectData.uniqueId;
 	pluginInfo.category = effectData.category;
 	// (the description is made by pluginSetup)
-	pluginInfo.major_version = kPluginVersionMajor;
-	pluginInfo.minor_version = kPluginVersionMinor;
+	// The version of every plug-in is G'MIC's major.minor (4.1 for G'MIC 4.1.1, gmic_version 411):
+	// the version that a host saves with a node names the G'MIC that made it (the maintainer's
+	// decision, 2026-12-10; before, 1.x until Natron 2.5.0, then 2.0). Only a new G'MIC major is a
+	// new OFX major, which a host reports (Natron loads a node saved with another major using the
+	// installed one, and lists it in its error log); a new G'MIC minor, even one that changes a
+	// filter's parameters, is an OFX minor, which hosts load silently. A break of the plug-in's own
+	// therefore waits for a new G'MIC version, or keeps the old behaviour by default.
+	pluginInfo.major_version = gmicVersion() / 100;
+	pluginInfo.minor_version = gmicVersion() / 10 % 10;
 	return pluginInfo;
 }
 

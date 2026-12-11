@@ -1,6 +1,8 @@
 #!/bin/bash
 # Build a minimal HostSupport host and run describe + describeInContext on every plug-in.
 # Usage: describe_plugins.sh <dir containing GMIC.ofx.bundle> <number of plug-ins>
+# Also checks that every plug-in's version is G'MIC's major.minor, gmic_sources.txt's GMICVER
+# (check_versions.sh).
 # The number of plug-ins from the built-in standard library must be exactly that one (ci.yml's
 # GMIC_PLUGIN_COUNT): a filter that a G'MIC update shows or hides (e.g. one that the parser's
 # generic rules no longer hide) then fails the test, and is checked before the count is updated.
@@ -123,6 +125,10 @@ if grep "openfx-gmic: Warning: hot fix" describe.log; then
     echo "FAIL: hot fixes not applied, review them in gmic_hotfixes.gmic (see above)"
     status=1
 fi
+# The plug-in versions: G'MIC's major.minor (check_versions.sh)
+tr -d '\r' < describe.log | sed -n -e 's/^VERSION //p' > versions.txt
+gmicver=$("$SRC/.github/workflows/gmic_version.sh" "$SRC/gmic_sources.txt")
+"$SRC/.github/workflows/check_versions.sh" "$gmicver" versions.txt || status=1
 # The bundle's list of the plug-ins (README, "Choosing the plug-ins") has the described plug-ins,
 # all enabled; DESCRIBE_USER_LIST=1: a user's list that disables two of them leaves them out.
 SHIPPED_LIST="$BUNDLE_DIR/GMIC.ofx.bundle/Contents/Resources/gmic_ofx_plugins.txt"

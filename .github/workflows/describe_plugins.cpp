@@ -3,8 +3,8 @@
 // kOfxImageEffectActionDescribeInContext (Filter if the plug-in supports it, else General) on each,
 // and fails if any plug-in cannot be described or if fewer than argv[1] plug-ins were found.
 //
-// stderr: a PLUGIN, a GROUPING and a RENDERINFO line per plug-in, and a PUSHBUTTON line per push
-// button (describe_plugins.sh reads them),
+// stderr: a PLUGIN, a VERSION, a GROUPING and a RENDERINFO line per plug-in, and a PUSHBUTTON
+// line per push button (describe_plugins.sh reads them),
 // and the plug-ins' messages; stdout: the DESCRIBE_FAILED lines and the summary line.
 // Duplicate param/clip definitions are rejected by HostSupport with kOfxStatErrExists:
 // describe_plugins.sh builds HostSupport with small patches that log them as DUPLICATE_PARAM /
@@ -82,6 +82,8 @@ int main(int argc, char** argv)
     for (size_t i = 0; i < plugins.size(); ++i) {
         const std::string id = plugins[i]->getIdentifier();
         std::fprintf(stderr, "PLUGIN %s\n", id.c_str());
+        std::fprintf(stderr, "VERSION %s %d.%d\n", id.c_str(), plugins[i]->getVersionMajor(),
+                     plugins[i]->getVersionMinor());
         // the menu group ('/' between nested groups) and the label
         const ImageEffect::Descriptor& desc = plugins[i]->getDescriptor();
         std::fprintf(stderr, "GROUPING %s\t%s\t%s\n", id.c_str(), desc.getPluginGrouping().c_str(), desc.getLabel().c_str());
