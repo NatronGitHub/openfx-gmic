@@ -274,6 +274,16 @@ jobs:
       OFX_ABI_GLIBC: '2.39'
       OFX_ABI_GLIBCXX: '3.4.33'
       OFX_ABI_CXXABI: '1.3.15'
+      # ccache (see "Restore ccache"): every CMake build of the job, the variants too
+      # (linux_variant.sh), compiles through it (CMake's CMAKE_<LANG>_COMPILER_LAUNCHER variables
+      # start from these environment variables); 500M (compressed): the release build and, weekly,
+      # the four variants (the debug objects are the largest)
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 500M
+      CCACHE_SLOPPINESS: time_macros
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
         with:
@@ -282,12 +292,29 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config zlib1g-dev libpng-dev libexpat1-dev \
-            libgl-dev python3-dev python3-numpy python3-pip
+            libgl-dev python3-dev python3-numpy python3-pip ccache
           # openfx's HostSupport Python bindings (OFX_PYTHON_BINDINGS, the ofxh module): the host
           # that tells the plug-in about clip changes (user_filters_test.py --ofxh, #304)
           /usr/bin/python3 -m pip install --user --break-system-packages "nanobind>=2.0,<4"
           # a locale with a decimal comma, for the parser test's value() check (tests/functional)
           sudo locale-gen fr_FR.UTF-8
+      # The compiler cache of this job: the latest run's, on the same G'MIC version if there is one
+      # (a pull request's earlier runs', or else its base branch's). gmic.cpp is one large translation unit (most of the
+      # build time). The patches (patches/*.sh, at configure time) change the sources that ccache
+      # hashes, so a changed patch recompiles. CImg.h has __DATE__ and __TIME__ (in cimg::info()
+      # and cimg::option(), which the plug-in doesn't call): without time_macros, ccache would
+      # never find gmic.cpp in its cache.
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ github.job }}-${{ hashFiles('gmic_sources.txt') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ github.job }}-${{ hashFiles('gmic_sources.txt') }}-
+            ccache-${{ github.job }}-
+      - name: Zero the ccache statistics
+        run: ccache -z
       - uses: ./.github/actions/gmic-sources
       # static zlib and libpng built with -fPIC, linked into GMICn.ofx (GMIC_STATIC_DEPS)
       - uses: ./.github/actions/static-deps
@@ -457,6 +484,16 @@ jobs:
           ctest --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
           ctest --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-cxx20/OFX/Plugins $GMIC_PLUGIN_COUNT
+      # (also after a failed test: the objects are good)
+      - name: ccache statistics
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
+        run: ccache -s
+      - name: Save ccache
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   # Natron 2.6's Linux baseline, weekly or on demand: Rocky Linux 9 (GCC 11, glibc 2.34; VFX
   # Reference Platform CY2027), with EL9's CMake and Ninja (ninja-build, from the CRB repository),
@@ -475,21 +512,44 @@ jobs:
     defaults:
       run:
         shell: bash -eo pipefail {0}
+    env:
+      # ccache, as in the linux job (CCACHE_DIR and CCACHE_BASEDIR: see "Restore ccache")
+      CCACHE_MAXSIZE: 250M
+      CCACHE_SLOPPINESS: time_macros
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       # git before the checkout, for the submodule; make for build_static_deps.sh; ninja-build for
       # CMake (in the CRB repository, enabled with dnf-plugins-core's config-manager); zip for
       # weekly_package.sh; glibc-langpack-fr for the parser test's locale with a decimal comma
-      # (fr_FR.UTF-8, tests/functional)
+      # (fr_FR.UTF-8, tests/functional); ccache from EPEL
       - name: Install packages
         run: |
-          dnf install -y dnf-plugins-core
+          dnf install -y dnf-plugins-core epel-release
           dnf config-manager --set-enabled crb
           dnf install -y git gcc-c++ make cmake ninja-build pkgconf-pkg-config expat-devel perl binutils diffutils \
-            findutils which xz tar gzip zip python3 mesa-libGL-devel glibc-langpack-fr
+            findutils which xz tar gzip zip python3 mesa-libGL-devel glibc-langpack-fr ccache
           gcc --version | sed -n 1p; ldd --version | sed -n 1p; cmake --version | sed -n 1p; ninja --version
+          ccache --version | sed -n 1p
       - uses: actions/checkout@v5
         with:
           submodules: recursive
+      # as in the linux job; in the container, the workspace is $GITHUB_WORKSPACE, not
+      # github.workspace (the runner's path), hence the relative path of the cache
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: .ccache
+          key: ccache-${{ github.job }}-${{ hashFiles('gmic_sources.txt') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ github.job }}-${{ hashFiles('gmic_sources.txt') }}-
+            ccache-${{ github.job }}-
+      - name: Zero the ccache statistics
+        run: |
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          CCACHE_DIR=$GITHUB_WORKSPACE/.ccache ccache -z
       - uses: ./.github/actions/gmic-sources
       # static zlib and libpng built with -fPIC, linked into GMICn.ofx (GMIC_STATIC_DEPS)
       - uses: ./.github/actions/static-deps
@@ -505,6 +565,16 @@ jobs:
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
           .github/workflows/check_linux_deps.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle
+      # (after the build, the job's only one; also after a failed test: the objects are good)
+      - name: ccache statistics
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
+        run: ccache -s
+      - name: Save ccache
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: .ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       # (their output is also the -tests.txt of the weekly package)
       - name: Describe all plug-ins
         run: |
@@ -888,6 +958,14 @@ jobs:
     defaults:
       run:
         shell: msys2 {0}
+    env:
+      # ccache, as in the linux job (no CCACHE_BASEDIR: the workspace's path is the same in every
+      # run, and the build's paths are D:/a/..., the workspace's D:\a\...)
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 250M
+      CCACHE_SLOPPINESS: time_macros
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v5
         with:
@@ -903,6 +981,19 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-expat mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-ccache
+      # (as in the linux job)
+      - name: Restore ccache
+        id: ccache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ github.job }}-${{ hashFiles('gmic_sources.txt') }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-${{ github.job }}-${{ hashFiles('gmic_sources.txt') }}-
+            ccache-${{ github.job }}-
+      - name: Zero the ccache statistics
+        run: ccache -z
       - uses: ./.github/actions/gmic-sources
       - name: Build (release, OpenMP)
         run: |
@@ -913,6 +1004,16 @@ jobs:
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           .github/workflows/check_no_libcurl.sh build/Plugins/$GMIC_OFX.ofx.bundle
+      # (the job's only build; also after a failed build: the objects compiled are good)
+      - name: ccache statistics
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
+        run: ccache -s
+      - name: Save ccache
+        if: ${{ !cancelled() && steps.ccache.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
       # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only these two)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
