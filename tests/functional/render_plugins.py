@@ -185,9 +185,6 @@ KNOWN_UNPREDICTED = {
     'eu.gmic.Iris': 'timed out: a 2048x2048 generator, about 40 s on a Linux runner',
     'eu.gmic.Irisold': 'timed out: an 800x800 generator (2x internal upscale), slower than the 10 s budget on a '
                        'runner (G\'MIC 4.0.8\'s Iris, renamed by 4.1.0)',
-    'eu.gmic.MontageCercleSpirale': ('timed out: a montage of about 4700x4700 (Dimensions 2400), 35 to 75 s '
-                                     'on the macOS arm64 runner, predicted on the Linux and Windows runners',
-                                     ('darwin',)),
     'eu.gmic.NonscapeWoods': 'timed out: a 1920x1080 generator, about 3 minutes',
 }
 ERROR_LINE = re.compile(r'\*\*\* Error|\bOfxMessageError\b|\bError\b|\berror:')
