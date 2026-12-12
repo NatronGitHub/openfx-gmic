@@ -742,9 +742,11 @@ if(GMIC_PLUGIN_LIST)
   # (DEPENDS GMIC: after its POST_BUILD commands too, e.g. the copy of vcomp140.dll that it needs.
   # A target in COMMAND runs under its CROSSCOMPILING_EMULATOR, if any.)
   # macOS: the list (and an edited resource) would break the seal of the build-tree bundle, which
-  # GMIC's POST_BUILD signs, so the bundle is signed again (ad hoc) once the list is written; the
-  # signature rewrites the binary, so the list is then touched, to stay newer than its input. The
-  # installed bundle is signed after its files by openfx.
+  # GMIC's POST_BUILD signs after each link when it bundles libomp (ofx_target_openmp), so the
+  # bundle is signed (ad hoc) once the list is written, also after a resource-only build, with or
+  # without OpenMP; the signature rewrites the binary, so the list is then touched, to stay newer
+  # than its input (else every build would write it again). The installed bundle is signed after
+  # its files by openfx.
   set(_sign "")
   if(APPLE)
     set(_sign COMMAND codesign -f -s - "${_bundle}" COMMAND "${CMAKE_COMMAND}" -E touch_nocreate "${_list}")
@@ -905,6 +907,13 @@ if(OFX_USE_OPENMP AND MSVC)
 elseif(OFX_USE_OPENMP)
   ofx_target_openmp(GMIC REQUIRED)
   target_compile_definitions(GMIC PRIVATE cimg_use_openmp)
+endif()
+# macOS: GMIC_resign (ofx_target_openmp) signs the build-tree bundle again when its seal no longer
+# verifies (e.g. after a build that only copies Info.plist). The plug-in list step writes into the
+# bundle and signs it too: it comes first, so that the two don't run at the same time and the
+# list doesn't break the seal that GMIC_resign checks.
+if(TARGET GMIC_resign AND TARGET gmic_plugin_list)
+  add_dependencies(GMIC_resign gmic_plugin_list)
 endif()
 
 # MSVC with OpenMP: vcomp140.dll, from the redistributable files of this compiler
