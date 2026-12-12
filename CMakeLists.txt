@@ -741,9 +741,18 @@ if(GMIC_PLUGIN_LIST)
   endif()
   # (DEPENDS GMIC: after its POST_BUILD commands too, e.g. the copy of vcomp140.dll that it needs.
   # A target in COMMAND runs under its CROSSCOMPILING_EMULATOR, if any.)
+  # macOS: the list (and an edited resource) would break the seal of the build-tree bundle, which
+  # GMIC's POST_BUILD signs, so the bundle is signed again (ad hoc) once the list is written; the
+  # signature rewrites the binary, so the list is then touched, to stay newer than its input. The
+  # installed bundle is signed after its files by openfx.
+  set(_sign "")
+  if(APPLE)
+    set(_sign COMMAND codesign -f -s - "${_bundle}" COMMAND "${CMAKE_COMMAND}" -E touch_nocreate "${_list}")
+  endif()
   add_custom_command(OUTPUT "${_list}"
     COMMAND gmic_ofx_plugin_list "$<TARGET_FILE:GMIC>" "${_list}"
-    DEPENDS GMIC gmic_ofx_plugin_list
+    ${_sign}
+    DEPENDS GMIC gmic_ofx_plugin_list ${GMIC_RESOURCES}
     VERBATIM)
   add_custom_target(gmic_plugin_list ALL DEPENDS "${_list}")
   install(FILES "${_list}" DESTINATION "${PLUGIN_INSTALLDIR}/${GMIC_BUNDLE_NAME}.ofx.bundle/Contents/Resources" COMPONENT GMIC)
