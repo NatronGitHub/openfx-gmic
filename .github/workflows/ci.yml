@@ -450,11 +450,10 @@ jobs:
           .github/workflows/describe_plugins.sh install-cxx20/OFX/Plugins $GMIC_PLUGIN_COUNT
 
   # Natron 2.6's Linux baseline, weekly or on demand: Rocky Linux 9 (GCC 11, glibc 2.34; VFX
-  # Reference Platform CY2027), with CMake (EL9's cmake; the Unix Makefiles generator, since
-  # ninja-build is only in the CRB repository), as Natron's build-plugins.sh does. The plug-in must
-  # need only system libraries and the symbol versions of EL9 (linuxCheckBundle.sh's defaults:
-  # glibc 2.34, GCC 11's libstdc++), and check_linux_deps.sh; the describe test and the render test
-  # (the pr subset) run there.
+  # Reference Platform CY2027), with EL9's CMake and Ninja (ninja-build, from the CRB repository),
+  # as Natron's build-plugins.sh does. The plug-in must need only system libraries and the symbol
+  # versions of EL9 (linuxCheckBundle.sh's defaults: glibc 2.34, GCC 11's libstdc++), and
+  # check_linux_deps.sh; the describe test and the render test (the pr subset) run there.
   linux-rocky9:
     name: Linux (Rocky Linux 9, GCC 11)
     runs-on: ubuntu-24.04
@@ -468,14 +467,17 @@ jobs:
       run:
         shell: bash -eo pipefail {0}
     steps:
-      # git before the checkout, for the submodule; make for build_static_deps.sh and CMake's Unix
-      # Makefiles generator; zip for weekly_package.sh; glibc-langpack-fr for the parser test's
-      # locale with a decimal comma (fr_FR.UTF-8, tests/functional)
+      # git before the checkout, for the submodule; make for build_static_deps.sh; ninja-build for
+      # CMake (in the CRB repository, enabled with dnf-plugins-core's config-manager); zip for
+      # weekly_package.sh; glibc-langpack-fr for the parser test's locale with a decimal comma
+      # (fr_FR.UTF-8, tests/functional)
       - name: Install packages
         run: |
-          dnf install -y git gcc-c++ make cmake pkgconf-pkg-config expat-devel perl binutils diffutils \
+          dnf install -y dnf-plugins-core
+          dnf config-manager --set-enabled crb
+          dnf install -y git gcc-c++ make cmake ninja-build pkgconf-pkg-config expat-devel perl binutils diffutils \
             findutils which xz tar gzip zip python3 mesa-libGL-devel glibc-langpack-fr
-          gcc --version | sed -n 1p; ldd --version | sed -n 1p; cmake --version | sed -n 1p
+          gcc --version | sed -n 1p; ldd --version | sed -n 1p; cmake --version | sed -n 1p; ninja --version
       - uses: actions/checkout@v5
         with:
           submodules: recursive
@@ -485,7 +487,7 @@ jobs:
       - name: Build (release, OpenMP, C++17)
         run: |
           git config --global --add safe.directory "$PWD"
-          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
