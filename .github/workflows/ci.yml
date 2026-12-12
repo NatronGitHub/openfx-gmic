@@ -103,7 +103,10 @@ on:
   # pushes to master (and tags) only: pull requests are built by the pull_request trigger,
   # so that each PR push is not built twice. Not the rolling natron_testing tag of the weekly
   # packages' pre-release, (re)created or moved by hand or by Natron's sdk_release.sh: its commit
-  # was already built.
+  # was already built. paths-ignore (push and pull_request, keep both lists the same): the files
+  # that no job builds, runs or reads (the licences, the docs, the issue templates; not
+  # .gitattributes, which sets the line endings of the Windows checkouts); a change to only those
+  # starts no run.
   push:
     branches: [ master ]
     tags: [ '*', '!natron_testing' ]
@@ -112,6 +115,9 @@ on:
       - README
       - 'Licence_*.txt'
       - '.github/ISSUE_TEMPLATE/**'
+      - CHANGELOG.md
+      - tests/natron/README.md
+      - .gitignore
   pull_request:
     types: [ opened, synchronize, reopened, ready_for_review ]
     paths-ignore:
@@ -119,6 +125,9 @@ on:
       - README
       - 'Licence_*.txt'
       - '.github/ISSUE_TEMPLATE/**'
+      - CHANGELOG.md
+      - tests/natron/README.md
+      - .gitignore
 
 # One group per event type and PR number (branch names can collide across forks) or ref (master,
 # tags): a new run cancels the superseded one, except for tags. The event type keeps a master push
