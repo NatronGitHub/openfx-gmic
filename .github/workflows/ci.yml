@@ -332,12 +332,12 @@ jobs:
       # filters on a non-power-of-two image (fft_smoke.sh), with gmic_cli, the build's G'MIC
       # interpreter; the plug-in version check (check_versions_test.sh)
       - name: Functional tests (ctest)
-        run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+        run: ctest -j"$(nproc)" --test-dir build/tests/functional --output-on-failure --no-tests=error -V
       # tests/regression (ctest): the plug-in unloads (plugin_unload); the repros of the local fixes of
       # G'MIC, CImg and gmic-community bugs (patches/, gmic_hotfixes.gmic: gmic_fix_tests.sh), with
       # gmic_cli
       - name: Regression tests (ctest)
-        run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V
+        run: ctest -j"$(nproc)" --test-dir build/tests/regression --output-on-failure --no-tests=error -V
       # the tests run on the installed bundle, the one that is shipped (see "Upload bundle");
       # gmic_develop_tests.sh (the gmic-develop job) runs the same tests: keep them in sync
       # (OFX_GMIC_TEST_LOG_HOTFIXES=1: the plug-in also logs the hot fixes that it applies, for the
@@ -351,17 +351,26 @@ jobs:
       # multi-resolution support: the plug-in predicts each result's size (#175), as on Natron. The
       # OFX 1.4 step below runs with OFX_GMIC_MULTIRES=0, and keeps the path of hosts without
       # multi-resolution (results resized to Source's size) covered.
+      # --jobs, here and in the other jobs: the runner's core count, at most 4 (4 on the Linux and
+      # Windows runners, 3 on macOS arm64). Each render is a hostDemo process with 2 G'MIC threads
+      # (OMP_NUM_THREADS=2, render_plugins.py's default), so at most twice as many threads as
+      # cores, the load that the OFX 1.4 step below already had with 2 renders at a time (each
+      # with all the threads). A render's input is 160x120; the largest results (generators of up
+      # to about 4700x4700) need less than 1 GB each, so 4 at a time fit in the runners' memory
+      # (16 GB; 7 GB on macOS); the render timeout, 300 s (900 s for NonscapeWoods, about 3
+      # minutes), is far above the other renders' times (under a minute).
       - name: Render plug-ins
         run: |
           python3 tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset "$([ "$BUILD_VARIANTS" = true ] && echo all || echo pr)" --jobs 2
+            --subset "$([ "$BUILD_VARIANTS" = true ] && echo all || echo pr)" --jobs "$(($(nproc) < 4 ? $(nproc) : 4))"
       # an OFX 1.4-only host (hostDemo --ofx14, openfx#170): only the OFX 1.4 host properties and
       # suites. Without OMP_NUM_THREADS (--host-threads), the plug-in sets G'MIC's thread count
       # (#188): hostDemo's multithread suite reports 1 CPU, and each hostDemo process runs one
       # render, so the fair share gives it all the hardware threads. OFX_GMIC_MULTIRES=0: as on a
       # host without multi-resolution (see "Render plug-ins"). Baseline: this step on master, with
-      # OMP_NUM_THREADS=2, took about 65 s
+      # OMP_NUM_THREADS=2, took about 65 s. --jobs 2: each render has all the threads, so 2 at a
+      # time already have twice as many threads as cores (see "Render plug-ins")
       - name: Render plug-ins (subset, OFX 1.4 host)
         env:
           OFX_GMIC_MULTIRES: '0'
@@ -441,7 +450,7 @@ jobs:
           PLUGIN_LIST=plugins-fftw3.txt .github/workflows/describe_plugins.sh install-fftw3/OFX/Plugins $GMIC_PLUGIN_COUNT
           python3 tests/functional/render_plugins.py --host build \
             --plugins install-fftw3/OFX/Plugins --list plugins-fftw3.txt --stdlib build-fftw3/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2
+            --subset pr --jobs "$(($(nproc) < 4 ? $(nproc) : 4))"
       # GMIC_STATIC_DEPS=OFF, as Natron's release builds (whose SDK has only shared zlib and libpng,
       # which the installer bundles) and distribution packages do: the system's shared zlib and
       # libpng (without the static-deps prefix of PKG_CONFIG_PATH), still no libcurl or FFTW.
@@ -463,8 +472,8 @@ jobs:
         run: |
           .github/workflows/linux_variant.sh debug -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
-          ctest --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
-          ctest --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
+          ctest -j"$(nproc)" --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
+          ctest -j"$(nproc)" --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-debug/OFX/Plugins $GMIC_PLUGIN_COUNT
       # The installed Linux bundle is uploaded as is, the one that linuxCheckBundle.sh and
       # check_linux_deps.sh checked: it needs only system libraries, but the glibc and libstdc++ of
@@ -481,8 +490,8 @@ jobs:
         run: |
           .github/workflows/linux_variant.sh cxx20 -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
-          ctest --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
-          ctest --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j"$(nproc)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
+          ctest -j"$(nproc)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-cxx20/OFX/Plugins $GMIC_PLUGIN_COUNT
       # (also after a failed test: the objects are good)
       - name: ccache statistics
@@ -559,8 +568,8 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
-          ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
-          ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j"$(nproc)" --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j"$(nproc)" --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
@@ -584,7 +593,7 @@ jobs:
         run: |
           python3 tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+            --subset pr --jobs "$(($(nproc) < 4 ? $(nproc) : 4))" 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # the weekly Linux package: this bundle (EL9's glibc and libstdc++, Natron 2.6's Linux
       # baseline); the job's last steps, so it is uploaded only if every step of the job passed
       - name: Weekly package
@@ -689,8 +698,8 @@ jobs:
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DOFX_DEPLOY_BUNDLES=ON \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" -DOFX_DEPLOY_STRICT_MINOS=ON -DGMIC_BUILD_TESTS=ON
           cmake --build build -j4
-          ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
-          ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j"$(sysctl -n hw.ncpu)" --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j"$(sysctl -n hw.ncpu)" --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           codesign --verify --strict install/OFX/Plugins/$GMIC_OFX.ofx.bundle
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -709,7 +718,7 @@ jobs:
         run: |
           python3 tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+            --subset pr --jobs "$(($(sysctl -n hw.ncpu) < 4 ? $(sysctl -n hw.ncpu) : 4))" 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # with /usr/bin/curl (see check_download.sh)
       - name: Download filter data with the curl command (Add Grain)
         if: env.BUILD_VARIANTS == 'true'
@@ -719,8 +728,8 @@ jobs:
         run: |
           cmake -S . -B build-debug $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 -DGMIC_BUILD_TESTS=ON
           cmake --build build-debug -j4
-          ctest --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
-          ctest --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
+          ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
+          ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
       # FFTW (opt-in, GPL builds only; the SDK's fftw-3, not bundled by the default build), rendered
       # with the hostDemo of the default build. (This build isn't shipped: the SDK's libfftw3 of
       # NATRON_MACOS_SDK needs macOS 15.0.)
@@ -736,7 +745,7 @@ jobs:
             .github/workflows/describe_plugins.sh build-fftw3/Plugins $GMIC_PLUGIN_COUNT
           python3 tests/functional/render_plugins.py --host build \
             --plugins build-fftw3/Plugins --list plugins-fftw3.txt --stdlib build-fftw3/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2
+            --subset pr --jobs "$(($(sysctl -n hw.ncpu) < 4 ? $(sysctl -n hw.ncpu) : 4))"
       # self-contained artifact (on a copy, the install directory is left as is): the install
       # step's osxDeploy.sh (OFX_DEPLOY_BUNDLES) already copied the SDK's dylibs into
       # Contents/Libraries; bundle_libs.sh copies any that's missing, removes the rpaths into
@@ -769,8 +778,8 @@ jobs:
         run: |
           cmake -S . -B build-cxx20 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 -DGMIC_BUILD_TESTS=ON
           cmake --build build-cxx20 -j4
-          ctest --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
-          ctest --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
+          ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
@@ -851,7 +860,7 @@ jobs:
       # these two: the other tests are bash scripts). (Their output, and that of the describe and
       # render tests, is also in the -tests.txt of the weekly Windows package, see windows-bundle.)
       - name: Functional tests (ctest)
-        run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+        run: ctest -j"$NUMBER_OF_PROCESSORS" --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Describe all plug-ins
         run: |
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
@@ -862,7 +871,7 @@ jobs:
         run: |
           python tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+            --subset pr --jobs "$((NUMBER_OF_PROCESSORS < 4 ? NUMBER_OF_PROCESSORS : 4))" 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # hostDemo.exe reserves an 8 MiB stack (openfx's ofx_host_stack(),
       # https://github.com/NatronGitHub/openfx/pull/475), which threads created with a 0 stack size
       # inherit: the Windows renders no longer show whether the 8 MiB stacks of the threads of
@@ -1016,7 +1025,7 @@ jobs:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only these two)
       - name: Functional tests (ctest)
-        run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+        run: ctest -j"$NUMBER_OF_PROCESSORS" --test-dir build/tests/functional --output-on-failure --no-tests=error -V
       - name: Describe all plug-ins
         run: |
           set -eo pipefail
@@ -1026,7 +1035,7 @@ jobs:
           set -eo pipefail
           python3 tests/functional/render_plugins.py --host build \
             --plugins build/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
-            --subset pr --jobs 2
+            --subset pr --jobs "$((NUMBER_OF_PROCESSORS < 4 ? NUMBER_OF_PROCESSORS : 4))"
       - name: Self-contained bundle (bundle_libs.sh), described without /ucrt64/bin
         run: |
           set -eo pipefail
@@ -1126,7 +1135,7 @@ jobs:
       - name: Functional tests (ctest)
         run: |
           for b in build-arm64 build-arm64x; do
-            ctest --test-dir $b/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+            ctest -j"$NUMBER_OF_PROCESSORS" --test-dir $b/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           done
       - name: Crash dumps of hostDemo.exe (WER LocalDumps)
         shell: pwsh
@@ -1155,7 +1164,8 @@ jobs:
             PLUGIN_LIST=plugins-$n.txt .github/workflows/describe_plugins.sh "$plugins" $GMIC_PLUGIN_COUNT 2>&1 |
               tee -a "$RUNNER_TEMP/tests.txt"
             python tests/functional/render_plugins.py --host $host --plugins "$plugins" --list plugins-$n.txt \
-              --stdlib $host/gmic/gmic_stdlib_community.h --subset pr --jobs 2 --work render-$n 2>&1 |
+              --stdlib $host/gmic/gmic_stdlib_community.h --subset pr \
+              --jobs "$((NUMBER_OF_PROCESSORS < 4 ? NUMBER_OF_PROCESSORS : 4))" --work render-$n 2>&1 |
               tee -a "$RUNNER_TEMP/tests.txt"
             echo "::endgroup::"
           }
@@ -1339,7 +1349,7 @@ jobs:
             for side in release develop; do
               (cd $side && python3 tests/functional/render_plugins.py --host build \
                 --plugins install/OFX/Plugins --list ../results/$side/plugins.txt --only "$(cat ../results/differing.txt)" \
-                --jobs 2 --work render-again) > results/$side/render-again.log 2>&1 || true
+                --jobs "$(($(nproc) < 4 ? $(nproc) : 4))" --work render-again) > results/$side/render-again.log 2>&1 || true
               tail -n 3 results/$side/render-again.log
             done
           fi

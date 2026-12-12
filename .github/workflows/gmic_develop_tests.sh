@@ -43,8 +43,8 @@ plugins=install/OFX/Plugins
 # tests/functional and tests/regression (ctest), as ci.yml's linux job: the parser, point and FFT
 # tests, plugin_unload, and the repros of the local fixes (gmic_fix_tests.sh), with the build's
 # G'MIC interpreter (gmic_cli)
-run_test functional ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
-run_test regression ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V
+run_test functional ctest -j"$(nproc)" --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+run_test regression ctest -j"$(nproc)" --test-dir build/tests/regression --output-on-failure --no-tests=error -V
 
 # (OFX_GMIC_TEST_LOG_HOTFIXES=1: the plug-in also logs the hot fixes that it applies, and those
 # that G'MIC no longer needs)
@@ -55,7 +55,8 @@ run_test describe env OFX_GMIC_TEST_LOG_HOTFIXES=1 DESCRIBE_LOG="$RESULTS/descri
 # branch, which the pinned release doesn't)
 run_test hotfix_compare .github/workflows/hotfix_compare.sh "$RESULTS/describe-host.log" "$stdlib"
 run_test render python3 tests/functional/render_plugins.py --host build \
-    --plugins "$plugins" --list "$RESULTS/plugins.txt" --stdlib "$stdlib" --subset all --jobs 2 \
+    --plugins "$plugins" --list "$RESULTS/plugins.txt" --stdlib "$stdlib" --subset all \
+    --jobs "$(($(nproc) < 4 ? $(nproc) : 4))" \
     --work "$TREE/render-all"
 # the host's output for each failed render (FAIL <id>: <problem>)
 mkdir -p "$RESULTS/render-logs"
