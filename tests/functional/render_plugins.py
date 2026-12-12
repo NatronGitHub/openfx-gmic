@@ -45,6 +45,7 @@ e.g. --host-arg=--ofx14 (an OFX 1.4-only host).
 hostDemo gets OMP_NUM_THREADS=2 unless it is set; with --host-threads, OMP_NUM_THREADS is unset,
 so that the plug-in sets G'MIC's thread count (hostDemo's multithread suite reports 1 CPU, and the
 plug-in's fair share gives the single render of a hostDemo process all the hardware threads).
+--jobs (renders at a time) defaults to the core count, at most 4 (DEFAULT_JOBS).
 """
 import argparse
 import array
@@ -154,6 +155,14 @@ KNOWN_NAN = {
                                   '3.4e38, then NaN (38400 NaN output values with 4.0.8)',
     'eu.gmic.TargetColorSpot': '12 (4 NaN output values with 4.0.8)',
 }
+# The default of --jobs: the core count, at most 4. Each render is a hostDemo process with 2 G'MIC
+# threads (OMP_NUM_THREADS=2), so at most twice as many threads as cores, which keeps the cores
+# busy while a process starts, loads the plug-in and parses the standard library. A render's input
+# is 160x120, and the largest results (generators of up to about 4700x4700) need less than 1 GB, so
+# 4 at a time fit in a CI runner's memory (16 GB; 7 GB on macOS arm64), and the timeouts (300 s,
+# TIMEOUT below) stay far above the render times. With --host-threads, each render has all the
+# threads: pass --jobs 2.
+DEFAULT_JOBS = min(os.cpu_count() or 2, 4)
 # Slow plug-ins (minutes on a CI runner): their own timeout (seconds); not in the pr subset
 TIMEOUT = {
     'eu.gmic.NonscapeWoods': 900,
@@ -654,7 +663,7 @@ def main():
     parser.add_argument('--list', required=True)
     parser.add_argument('--subset', choices=('pr', 'all'), default='pr')
     parser.add_argument('--stdlib')
-    parser.add_argument('--jobs', type=int, default=2)
+    parser.add_argument('--jobs', type=int, default=DEFAULT_JOBS)
     parser.add_argument('--timeout', type=int, default=300)
     parser.add_argument('--min-rendered', type=int)
     parser.add_argument('--work')

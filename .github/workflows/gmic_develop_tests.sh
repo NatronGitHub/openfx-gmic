@@ -55,7 +55,7 @@ run_test describe env OFX_GMIC_TEST_LOG_HOTFIXES=1 DESCRIBE_LOG="$RESULTS/descri
 # branch, which the pinned release doesn't)
 run_test hotfix_compare .github/workflows/hotfix_compare.sh "$RESULTS/describe-host.log" "$stdlib"
 run_test render python3 tests/functional/render_plugins.py --host build \
-    --plugins "$plugins" --list "$RESULTS/plugins.txt" --stdlib "$stdlib" --subset all --jobs 2 \
+    --plugins "$plugins" --list "$RESULTS/plugins.txt" --stdlib "$stdlib" --subset all \
     --work "$TREE/render-all"
 # the host's output for each failed render (FAIL <id>: <problem>)
 mkdir -p "$RESULTS/render-logs"
