@@ -1,6 +1,0 @@
-#@gui <b>Sequences</b>
-#@gui Point Frame Test : fx_point_frame_test, fx_point_frame_test
-#@gui : Spot = point(25,75)
-#@gui : Far = point(50,50)
-fx_point_frame_test :
-  +.
