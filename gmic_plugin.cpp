@@ -1221,7 +1221,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		const std::string& paramType = param.paramType;
 		if (paramType == "color") {
 			t = ParamType::Color;
-			// (the parser rejects an empty field, and keeps at most four)
+			// the parser's integer channels: one (gray), two (color(R,G): the blue is 0), three or four
 			vector<string> r = strSplit(defaultValue, '|');
 			if (r.size() == 1) { r.push_back(r[0]); r.push_back(r[0]); } // gray: color(V)
 			while (r.size() < 3) r.push_back("0");

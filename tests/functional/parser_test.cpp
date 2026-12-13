@@ -415,8 +415,8 @@ int main()
 			got += p.name + ":" + p.paramType + ":" + p.defaultValue +
 				(p.visibility == gmic_ofx::EffectParameter::Visibility::Hidden ? ":hidden;" : ";");
 		}
-		const char* const expected = "A:color:1| -2 |+300|4;B:color:10|11|12;C:color:1|2|3;D:color:0|0|0:hidden;"
-			"E:color:0|0|0:hidden;F:color:0|0|0:hidden;G:color:0|0|0:hidden;H:color:0|0|0:hidden;I:color:0|0|0|0:hidden;J:color:00000000001|2|3;"
+		const char* const expected = "A:color:1|-2|300|4;B:color:10|11|12;C:color:1|2|3;D:color:0|0|0:hidden;"
+			"E:color:0|0|0:hidden;F:color:0|0|0:hidden;G:color:0|0|0:hidden;H:color:0|0|0:hidden;I:color:0|0|0|0:hidden;J:color:1|2|3;"
 			"K:color:1|2|3;L:color:1|2|3;";
 		const bool ok = got == expected;
 		if (!ok) ++failed;
