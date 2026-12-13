@@ -39,10 +39,15 @@ add_test(NAME check_versions COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/check_versions
 
 # gmic_cli: G'MIC's command-line interpreter, built from the build's sources (the patched CImg.h
 # and gmic.cpp, and the build's standard library), for fft_smoke.sh and tests/regression's
-# gmic_fix_tests.sh. Only with FFT=pocketfft, the default (fft_smoke.sh checks it). -O1 -w: a
-# test tool, built quickly, as G'MIC's own warnings are not ours.
+# gmic_fix_tests.sh. Only with FFT=pocketfft, the default (fft_smoke.sh checks it), and
+# GMIC_BUILD_CLI (CMakeLists.txt). -O1 -w: a test tool, built quickly, as G'MIC's own warnings are
+# not ours.
 if(NOT GMIC_FFT STREQUAL "pocketfft")
   message(STATUS "FFT=${GMIC_FFT}: no gmic_cli, fft_smoke and gmic_fix_tests (they need FFT=pocketfft)")
+  return()
+endif()
+if(NOT GMIC_BUILD_CLI)
+  message(STATUS "GMIC_BUILD_CLI=OFF: no gmic_cli, fft_smoke and gmic_fix_tests")
   return()
 endif()
 # (extracted at every configure, as the other sources: the tarball may change, not GMICVER)

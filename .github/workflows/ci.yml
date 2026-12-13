@@ -39,9 +39,12 @@ name: Continuous Integration
 #
 # FFT: all builds use the default, pocketfft (header-only, downloaded), as Natron's builds do; each
 # checks that its bundle doesn't link FFTW (check_fft.sh), and Linux and macOS render FFT filters
-# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional). The weekly and
-# on-demand runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux and macOS, check that
-# it links FFTW, and describe and render it (the pr subset, with the FFT filters).
+# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional). The debug variants
+# don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the build type, so their
+# copy was the main build's interpreter again (G'MIC and CImg have no assertions); the C++20
+# variants keep it, and run fft_smoke.sh and gmic_fix_tests.sh on G'MIC compiled as C++20. The
+# weekly and on-demand runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux and macOS,
+# check that it links FFTW, and describe and render it (the pr subset, with the FFT filters).
 #
 # Render test (render_plugins.py, with openfx's hostDemo: GMIC_BUILD_TESTS=ON): per PR, a
 # representative subset of the plug-ins (the FFT and multi-layer filters, every 30th plug-in) on
@@ -510,7 +513,7 @@ jobs:
         if: env.BUILD_VARIANTS == 'true'
         run: |
           .github/workflows/linux_variant.sh debug -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 \
-            -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
+            -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DGMIC_BUILD_CLI=OFF
           ctest -j"$(nproc)" --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(nproc)" --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-debug/OFX/Plugins $GMIC_PLUGIN_COUNT
@@ -780,7 +783,8 @@ jobs:
       - name: Build (debug)
         if: env.BUILD_VARIANTS == 'true'
         run: |
-          cmake -S . -B build-debug $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 -DGMIC_BUILD_TESTS=ON
+          cmake -S . -B build-debug $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 -DGMIC_BUILD_TESTS=ON \
+            -DGMIC_BUILD_CLI=OFF
           cmake --build build-debug -j4
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
