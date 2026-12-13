@@ -39,9 +39,12 @@ name: Continuous Integration
 #
 # FFT: all builds use the default, pocketfft (header-only, downloaded), as Natron's builds do; each
 # checks that its bundle doesn't link FFTW (check_fft.sh), and Linux and macOS render FFT filters
-# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional). The weekly and
-# on-demand runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux and macOS, check that
-# it links FFTW, and describe and render it (the pr subset, with the FFT filters).
+# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional). The debug variants
+# don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the build type, so their
+# copy was the main build's interpreter again (G'MIC and CImg have no assertions); the C++20
+# variants keep it, and run fft_smoke.sh and gmic_fix_tests.sh on G'MIC compiled as C++20. The
+# weekly and on-demand runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux and macOS,
+# check that it links FFTW, and describe and render it (the pr subset, with the FFT filters).
 #
 # Render test (render_plugins.py, with openfx's hostDemo: GMIC_BUILD_TESTS=ON): per PR, a
 # representative subset of the plug-ins (the FFT and multi-layer filters, every 30th plug-in) on
@@ -510,7 +513,7 @@ jobs:
         if: env.BUILD_VARIANTS == 'true'
         run: |
           .github/workflows/linux_variant.sh debug -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 \
-            -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
+            -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DGMIC_BUILD_CLI=OFF
           ctest -j"$(nproc)" --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(nproc)" --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-debug/OFX/Plugins $GMIC_PLUGIN_COUNT
@@ -520,7 +523,7 @@ jobs:
       # baseline (see the linux-rocky9 job).
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-linux-release
           path: install/OFX/Plugins/${{ env.GMIC_OFX }}.ofx.bundle
@@ -654,7 +657,7 @@ jobs:
         run: .github/workflows/weekly_package.sh Linux-x86_64 install/OFX/Plugins
       - name: Upload the weekly package
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pkg-linux
           path: weekly
@@ -780,7 +783,8 @@ jobs:
       - name: Build (debug)
         if: env.BUILD_VARIANTS == 'true'
         run: |
-          cmake -S . -B build-debug $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 -DGMIC_BUILD_TESTS=ON
+          cmake -S . -B build-debug $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Debug -DOFX_CXX_STANDARD=17 -DGMIC_BUILD_TESTS=ON \
+            -DGMIC_BUILD_CLI=OFF
           cmake --build build-debug -j4
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-debug/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-debug/tests/regression --output-on-failure --no-tests=error
@@ -821,7 +825,7 @@ jobs:
             .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-macos-release
           path: Bundle/${{ env.GMIC_OFX }}.ofx.bundle
@@ -843,7 +847,7 @@ jobs:
         run: .github/workflows/weekly_package.sh macOS-arm64 Bundle
       - name: Upload the weekly package
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pkg-macos
           path: weekly
@@ -874,7 +878,7 @@ jobs:
         with:
           submodules: recursive
       - name: Set up MSVC (x64)
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ./.github/actions/msvc-dev
         with:
           arch: x64
       - uses: ./.github/actions/gmic-sources
@@ -988,7 +992,7 @@ jobs:
       # on demand, through the merged openfx-gmic-windows-msvc bundle, kept for two weeks)
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true' || github.event_name == 'schedule'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-windows-x64-msvc
           path: install/OFX/Plugins
@@ -999,7 +1003,7 @@ jobs:
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tests-windows-x64-msvc
           path: ${{ runner.temp }}/tests.txt
@@ -1133,7 +1137,7 @@ jobs:
         with:
           submodules: recursive
       - name: Set up MSVC (ARM64)
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ./.github/actions/msvc-dev
         with:
           arch: arm64
       - uses: ./.github/actions/gmic-sources
@@ -1238,7 +1242,7 @@ jobs:
           test_one arm64x-in-arm64 build-arm64 bundle-arm64x arm64-windows-static "" ""
       - name: Upload the failed render's work directories and crash dumps
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-arm-render-failure
           path: |
@@ -1248,7 +1252,7 @@ jobs:
           retention-days: 14
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true' || github.event_name == 'schedule'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-windows-arm64-msvc
           path: bundle-arm
@@ -1256,7 +1260,7 @@ jobs:
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tests-windows-arm-msvc
           path: ${{ runner.temp }}/tests.txt
@@ -1285,11 +1289,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/workflows/weekly_package.sh
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: openfx-gmic-windows-x64-msvc
           path: x64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: openfx-gmic-windows-arm64-msvc
           path: arm
@@ -1304,25 +1308,25 @@ jobs:
             { echo "FAIL: unexpected Contents:"; ls merged/$GMIC_OFX.ofx.bundle/Contents; exit 1; }
           find merged -type f -printf '%s %P\n' | sort -k2
       - name: Upload the Windows bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-windows-msvc
           path: merged
           retention-days: 14
           compression-level: 9
       # the weekly Windows package: this bundle, with the test logs of the two Windows jobs
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tests-windows-x64-msvc
           path: tests-x64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tests-windows-arm-msvc
           path: tests-arm
       - name: Weekly package
         run: .github/workflows/weekly_package.sh Windows-x86_64_arm64 merged tests-x64/tests.txt tests-arm/tests.txt
       - name: Upload the weekly package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pkg-windows
           path: weekly
@@ -1426,7 +1430,7 @@ jobs:
           cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gmic-develop-results
           path: results

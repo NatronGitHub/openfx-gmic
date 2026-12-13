@@ -128,7 +128,13 @@ endif()
 # ctest --test-dir <build>/tests/functional, or tests/regression, runs one of them). With openfx's
 # -DOFX_PYTHON_BINDINGS=ON (needs nanobind; NumPy to run it), also its HostSupport Python
 # bindings, the ofxh module (<build>/openfx/HostSupport/python), for user_filters_test.py --ofxh.
+# GMIC_BUILD_CLI (default ON, with GMIC_BUILD_TESTS and FFT=pocketfft): also build gmic_cli,
+# G'MIC's command-line interpreter (a second compile of gmic.cpp), for the tests that run it
+# (fft_smoke, gmic_fix_tests). It is built at -O1 whatever the build type, with the build's C++
+# standard and compiler: a second build directory that differs only in its build type (e.g. a
+# debug build next to a release one) can leave it OFF, without these two tests.
 option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and the tests of tests/functional and tests/regression (ctest)" OFF)
+option(GMIC_BUILD_CLI "With GMIC_BUILD_TESTS and FFT=pocketfft: build gmic_cli, G'MIC's interpreter, for the fft_smoke and gmic_fix_tests tests" ON)
 if(GMIC_BUILD_TESTS)
   set(OFX_BUILD_HOSTSUPPORT ON)
   set(BUILD_EXAMPLE_HOSTS ON)
