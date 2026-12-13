@@ -1165,6 +1165,14 @@ static void makeFftwThreadSafe()
 }
 #endif
 
+// a color channel clamped to G'MIC's 0..255, as G'MIC-Qt's clampedChannel() (ColorParameter.cpp),
+// and a NaN (which G'MIC-Qt's integers never are) as 0: for a color() default, a status value and
+// a host's value
+static double clampedChannel(double v)
+{
+	return v > 0. ? std::min(v, 255.) : 0.;
+}
+
 static vector<Fave> filterFaves(const vector<Fave>& faves, const vector<int>& faveFilters, const GlobalData* globalDataP,
 	FaveMessages messages);
 
@@ -1221,15 +1229,13 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		const std::string& paramType = param.paramType;
 		if (paramType == "color") {
 			t = ParamType::Color;
-			// (the parser rejects an empty field, and keeps at most four)
+			// the parser's integer channels: one (gray), two (color(R,G): the blue is 0), three or four
 			vector<string> r = strSplit(defaultValue, '|');
 			if (r.size() == 1) { r.push_back(r[0]); r.push_back(r[0]); } // gray: color(V)
 			while (r.size() < 3) r.push_back("0");
-			// each channel clamped to 0..255, as G'MIC-Qt's ColorParameter::initFromText()
-			// (clampedChannel): e.g. Hat Monotile's color(240,220,270,255) is a blue of 255
-			const auto channel = [](const string& v) {
-				return (float)std::min(std::max(stringToDouble(v), 0.), 255.) / kGmicValueScale;
-			};
+			// each channel clamped to 0..255, as G'MIC-Qt's ColorParameter::initFromText(): e.g.
+			// Hat Monotile's color(240,220,270,255) is a blue of 255
+			const auto channel = [](const string& v) { return (float)clampedChannel(stringToDouble(v)) / kGmicValueScale; };
 			d1 = channel(r[0]);
 			d2 = channel(r[1]);
 			d3 = channel(r[2]);
@@ -1580,18 +1586,6 @@ static bool statusNumber(const string& text, bool integer, double& v)
 	return std::fabs(v) <= (double)std::numeric_limits<float>::max();
 }
 
-// the fields of a status value between its commas, as QString::split(",") gives them (empty ones
-// included, not trimmed)
-static vector<string> statusFields(const string& value)
-{
-	vector<string> fields(1);
-	for (const char c : value) {
-		if (c == ',') fields.emplace_back();
-		else fields.back() += c;
-	}
-	return fields;
-}
-
 // The G'MIC argument of text, file, folder and value() parameter i (its kParamFlagsText* flags), quoted
 static string quotedArgument(const GlobalData* globalDataP, int i, string s)
 {
@@ -1724,7 +1718,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			sequenceDataP->textValue[i] = (fromStatus && isTextParam(globalDataP, i)) ? textUnescaped(value) : value;
 			break;
 		case ParamType::Color: {
-			const vector<string> c = statusFields(value);
+			const vector<string> c = strSplitKeepEmpty(value, ',');
 			if (c.size() != 3 && c.size() != 4) break;
 			// as ColorParameter::setValue(): nothing changes unless each channel it reads is an
 			// integer, then each is clamped to 0..255. The alpha is read for a color with alpha
@@ -1735,7 +1729,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			bool valid = true;
 			for (size_t k = 0; k < channels && valid; ++k) {
 				valid = statusNumber(c[k], true, v);
-				rgba[k] = (int)std::min(std::max(v, 0.), 255.);
+				rgba[k] = (int)clampedChannel(v);
 			}
 			if (!valid) break;
 			for (int k = 0; k < 4; ++k) {
@@ -1743,7 +1737,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			}
 		} break;
 		case ParamType::Point: {
-			const vector<string> c = statusFields(value);
+			const vector<string> c = strSplitKeepEmpty(value, ',');
 			if (c.size() == 2) {
 				// each coordinate that is a number (not "nan") moves the point; "nan,nan" removes a
 				// removable point (its checkbox goes off), anything else puts it back
@@ -1981,7 +1975,7 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 	case ParamType::Color: {
 		// each channel clamped to 0..255, as G'MIC-Qt's colors (a host's color widget may accept a
 		// value typed outside 0..1), a NaN as 0
-		const auto channel = [](float v) { return floatToString(kGmicValueScale * (v > 0.f ? std::min(v, 1.f) : 0.f)); };
+		const auto channel = [](float v) { return floatToString((float)clampedChannel((double)kGmicValueScale * v)); };
 		string arg = channel(fv[0]) + "," + channel(fv[1]) + "," + channel(fv[2]);
 		if (par.flags == kParamFlagsColorRGBA) arg += "," + channel(fv[3]);
 		return arg;
@@ -5534,12 +5528,12 @@ PluginInfo getPluginInfo(int pluginIndex)
 	pluginInfo.category = effectData.category;
 	// (the description is made by pluginSetup)
 	// The version of every plug-in is G'MIC's major.minor (4.1 for G'MIC 4.1.1, gmic_version 411):
-	// the version that a host saves with a node names the G'MIC that made it (the maintainer's
-	// decision, 2026-12-10; before, 1.x until Natron 2.5.0, then 2.0). Only a new G'MIC major is a
-	// new OFX major, which a host reports (Natron loads a node saved with another major using the
-	// installed one, and lists it in its error log); a new G'MIC minor, even one that changes a
-	// filter's parameters, is an OFX minor, which hosts load silently. A break of the plug-in's own
-	// therefore waits for a new G'MIC version, or keeps the old behaviour by default.
+	// the version that a host saves with a node names the G'MIC that made it. Only a new G'MIC major
+	// is a new OFX major, which a host reports (Natron loads a node saved with another major using
+	// the installed one, and lists it in its error log); a new G'MIC minor, even one that changes a
+	// filter's parameters, is an OFX minor, which hosts load silently. So a change of the plug-in's
+	// own that breaks saved projects either waits for a new G'MIC major or keeps the old behaviour
+	// by default.
 	pluginInfo.major_version = gmicVersion() / 100;
 	pluginInfo.minor_version = gmicVersion() / 10 % 10;
 	return pluginInfo;

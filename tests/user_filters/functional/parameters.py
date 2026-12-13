@@ -14,9 +14,11 @@ User File Button (status.gmic), without any, must not have. A press of it (hostD
 keep Kept, which has no "~", and, pressed at frame 5, give an animated parameter a key there.
 User File Color Clamp's color default has channels below 0 and above 255: each must be clamped
 to 0..255, as G'MIC-Qt does (EXPECTED), and so must a value typed outside 0..1 in the host
-(COLOR_TYPED). User File Color Fields' default has five channels: as G'MIC-Qt, the filter must get
-RGB, without alpha. User File Color Malformed's default has a channel that is not an integer: a
-hidden black, which keeps the later arguments in their positions (EXPECTED).
+(COLOR_TYPED); a value whose channels are fractional in 0..255 must reach G'MIC unrounded, unlike
+G'MIC-Qt's integer channels, for float hosts (COLOR_FRACTIONAL). User File Color Fields' default
+has five channels: as G'MIC-Qt, the filter must get RGB, without alpha. User File Color
+Malformed's default has a channel that is not an integer: a hidden black, which keeps the later
+arguments in their positions (EXPECTED).
 User File Randomized's status gives Randomized G'MIC-Qt's $_randomized: it must be 1 after a press
 of Randomize, and 0 after an edit, also after a press then an edit, and in renders.
 """
@@ -46,6 +48,10 @@ EXPECTED = {
 # colors (unclamped, the render would be -255 + 382.5 - 255, 127.5 and 510): the host's arguments,
 # then the RGB color of the output
 COLOR_TYPED = (['-s', 'Tint=-1,0.5,2,1.5'], (0.0, 0.5, 1.0))
+# User File Color Clamp with a Tint inside 0..1 whose channels are fractional in 0..255 (51, 76.5,
+# 102, alpha 255): passed unrounded, the green is 0.3 (G'MIC-Qt's rounded 77 would give 0.30196,
+# beyond the harness's TOLERANCE)
+COLOR_FRACTIONAL = (['-s', 'Tint=0.2,0.3,0.4,1'], (0.2, 0.3, 0.4))
 RANDOMIZED_CASES = (
     # G'MIC-Qt's _randomized: 1 for the run after a press of Randomize, 0 for the run after an
     # edit, also one that follows a press, and for the render (red)
@@ -222,7 +228,10 @@ def check_many_params(host, plugins, work):
 
 
 def check_color_typed(host, plugins, work):
-    """Checks that a color typed outside 0..1 reaches G'MIC clamped to 0..255 (COLOR_TYPED).
+    """Checks that a color typed in the host reaches G'MIC clamped, not rounded.
+
+    A color typed outside 0..1 must reach G'MIC clamped to 0..255 (COLOR_TYPED), and one whose
+    channels are fractional in 0..255 unrounded (COLOR_FRACTIONAL).
 
     Args:
         host: the path of hostDemo.
@@ -230,13 +239,17 @@ def check_color_typed(host, plugins, work):
         work: the work directory, with the user file installed.
 
     Returns:
-        A list of problems, empty if the render got the clamped color.
+        A list of problems, empty if the renders got the clamped and the unrounded colors.
     """
     pid = 'eu.gmic.UserFileColorClamp'
-    problems, _, _ = harness.render_report(host, plugins, work, pid, COLOR_TYPED[0], COLOR_TYPED[1])
-    if not problems:
-        print('a color typed outside 0..1: clamped')
-    return ['%s, typed %s: %s' % (pid, COLOR_TYPED[0][1], p) for p in problems]
+    problems = []
+    for (args, color), what in ((COLOR_TYPED, 'a color typed outside 0..1: clamped'),
+                                (COLOR_FRACTIONAL, 'a fractional color: unrounded')):
+        found, _, _ = harness.render_report(host, plugins, work, pid, args, color)
+        if not found:
+            print(what)
+        problems += ['%s, typed %s: %s' % (pid, args[1], p) for p in found]
+    return problems
 
 
 def run(ctx):

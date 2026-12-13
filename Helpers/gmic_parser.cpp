@@ -462,14 +462,11 @@ void processParam(const string& s, EffectParameter& cp)
 			// alpha only with exactly four (with five or more: RGB, the others ignored), and
 			// rejects the definition if one it reads is not an integer ("1.5", "nan", an empty
 			// field): a malformed one is a hidden black, which keeps the later arguments in their
-			// positions
-			vector<string> fields; // (with the empty ones, unlike strSplit)
-			for (size_t b = 0; b <= v.size();) {
-				const size_t e = std::min(v.find(',', b), v.size());
-				fields.push_back(v.substr(b, e - b));
-				b = e + 1;
-			}
+			// positions. The default keeps each channel as that integer (e.g. "+300" as "300"):
+			// pluginSetup clamps it to 0..255
+			vector<string> fields = strSplitKeepEmpty(v, ',');
 			if (fields.size() > 4) fields.resize(3);
+			cp.defaultValue = "";
 			for (size_t k = 0; k < fields.size(); ++k) {
 				const string t = strTrim(fields[k], " \t\r\n");
 				const size_t sign = (!t.empty() && (t[0] == '+' || t[0] == '-')) ? 1 : 0;
@@ -484,10 +481,7 @@ void processParam(const string& s, EffectParameter& cp)
 					cp.random = false;
 					return;
 				}
-			}
-			cp.defaultValue = "";
-			for (size_t k = 0; k < fields.size(); ++k) {
-				cp.defaultValue += (k ? "|" : "") + fields[k];
+				cp.defaultValue += (k ? "|" : "") + std::to_string(n);
 			}
 		}
 	} else if (cp.paramType == "point") {

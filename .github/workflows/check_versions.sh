@@ -3,9 +3,9 @@
 # Checks that every plug-in's version is the major.minor of the G'MIC that it is built with (4.1
 # for G'MIC 4.1.1): the plug-ins share G'MIC's version (gmic_plugin.cpp, getPluginInfo), so that a
 # host saves with a node the G'MIC that made it, and a new G'MIC major is a new plug-in major.
-# This replaces, for openfx-gmic, the other openfx-* repositories' check against the previous
-# release (https://github.com/NatronGitHub/openfx-misc/pull/582; the maintainer's decision,
-# 2026-12-10).
+# openfx-gmic has this check instead of the other openfx-* repositories' check against the
+# previous release (the Maintainer Guide's Releases section,
+# https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#releases).
 # <G'MIC version> is gmic_sources.txt's GMICVER (e.g. 4.1.1, gmic_version.sh): the bundle must be
 # built with it (a build with -DGMICVER=<another version> fails this check). <versions> has an
 # "identifier major.minor" line per built plug-in (CRLF line ends are accepted).

@@ -46,6 +46,7 @@ double screenRadius(float radius, const std::optional<OfxRectD>& image, const Of
 PointHandleStyle pointHandleStyle(const PointHandle& h, const std::optional<OfxRectD>& image, const OfxPointD& pixelScale)
 {
 	PointHandleStyle s;
+	// (the parser stores 0..255 already: this guards a PointHandle made by hand)
 	s.opacity = std::clamp(h.alpha, 0, 255) / 255.;
 	s.keepOpacityWhileDragged = h.keepOpacityWhileDragged;
 	s.radius = screenRadius(h.radius, image, pixelScale);
