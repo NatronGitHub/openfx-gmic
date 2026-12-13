@@ -717,9 +717,10 @@ Tests
 The tests are in tests/: tests/functional checks the contracts (OpenFX, G'MIC-Qt's behaviour, the
 command line), and its render tests also reproduce past bugs; tests/regression reproduces past
 bugs, each named by its issue; tests/user_filters, the user-filter suite, has its own functional/
-and regression/. They can be run locally. In CI (ci.yml), the Linux job runs all of them; the
-other jobs run ctest, describe_plugins.sh and render_plugins.py. The tests that need Natron (the
-point handles in the viewer, the faves, the parameters a status shows or hides) are in
+and regression/. They can be run locally. In CI (ci.yml), every job runs the ctest tests (on
+Windows, those that need no bash), describe_plugins.sh and render_plugins.py; the Linux job also
+renders on an OFX 1.4-only host, and every plug-in in the weekly runs. The tests that need
+Natron (the point handles in the viewer, the faves, the parameters a status shows or hides) are in
 Natron-Tests (https://github.com/NatronGitHub/Natron-Tests), in plugins/openfx-gmic, for Natron's
 CI to run on the plug-in bundled in Natron's packages and weekly builds; until it does, run them by
 hand as that directory's README explains.
@@ -732,10 +733,12 @@ hand as that directory's README explains.
   command-line interpreter built from the build's sources.
 - tests/functional/render_plugins.py renders the plug-ins with openfx's hostDemo (CMake with
   -DGMIC_BUILD_TESTS=ON); see the script's help.
-- tests/user_filters/user_filters_test.py renders, with hostDemo, the filters of a user file made of
-  the .gmic case files of tests/user_filters/functional and tests/user_filters/regression (also as
-  G'MIC's update file, --update-file, or ~/.gmic, --user-source), and runs the checks of their .py
-  files; see the script's help.
+- ctest --test-dir <build dir>/tests/user_filters runs the user-filter suite,
+  tests/user_filters/user_filters_test.py, with Python 3: it renders, with hostDemo and the
+  build-tree bundle, the filters of a user file made of the .gmic case files of
+  tests/user_filters/functional and tests/user_filters/regression (user_filters; also as G'MIC's
+  update file, user_filters_update_file, and as the user source, user_filters_user_source), and
+  runs the checks of their .py files; see the script's help to run it alone.
 - ctest --test-dir <build dir>/tests/regression runs tests/regression/CMakeLists.txt's tests:
   GMICn.ofx's unloading (plugin_unload; not on Windows), and, with FFT=pocketfft, GMIC_BUILD_CLI,
   Python 3 and timeout (or gtimeout), the repros of the local fixes of upstream bugs (patches/,

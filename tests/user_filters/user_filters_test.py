@@ -11,9 +11,9 @@ so that its filters land in the same folder whatever comes before it.
 The file is installed as ~/.config/gmic/gmic_ofx.gmic in a temporary HOME, or with --update-file
 as G'MIC's filter update file (update411.gmic for GMICVER 4.1.1 in gmic_sources.txt, read with
 OFX_GMIC_UPDATE_FILE=1, #180), which replaces the built-in filters, or with --user-source as the
-user source ~/.gmic, whose filters and commands come after the built-in ones (#206). The driver
-renders each filter of the case files' EXPECTED (each output must be the uniform color given
-there), then runs each case file's run(ctx), which returns its problems.
+user source ~/.gmic (Windows: %USERPROFILE%/user.gmic), whose filters and commands come after the
+built-in ones (#206). The driver renders each filter of the case files' EXPECTED (each output must
+be the uniform color given there), then runs each case file's run(ctx), which returns its problems.
 
 With --stdlib, the same filters are then rendered with a copy of the whole built-in standard
 library before them in the file, as in a user's copied gmic_stdlib.gmic: the outputs must be the
@@ -31,7 +31,6 @@ import importlib.util
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
@@ -43,7 +42,9 @@ import render_plugins  # pylint: disable=wrong-import-position  (tests/functiona
 
 TOP = os.path.join(HERE, '..', '..')  # the top-level directory of the repository
 CASE_DIRS = ('functional', 'regression')
-USER_SOURCE = '.gmic'  # (install_user_file): the user source, ~/.gmic
+# (install_user_file) the user source, read after the built-in filters: ~/.gmic (Windows:
+# %USERPROFILE%/user.gmic)
+USER_SOURCE = 'user.gmic' if os.name == 'nt' else '.gmic'
 
 
 def load_cases():
@@ -89,39 +90,35 @@ def expected_outputs(cases):
 
 
 def update_file_name():
-    """Returns the name of G'MIC's update file for gmic_sources.txt's GMICVER (gmic_version.sh).
+    """Returns the name of G'MIC's update file for gmic_sources.txt's GMICVER.
 
     Returns:
         update<major><minor><patch>.gmic, e.g. update411.gmic for G'MIC 4.1.1.
 
     Raises:
-        subprocess.CalledProcessError: gmic_version.sh found no GMICVER in gmic_sources.txt.
-        ValueError: GMICVER is not <major>.<minor>.<patch>.
+        ValueError: gmic_sources.txt has no GMICVER = <major>.<minor>.<patch> line.
     """
-    sources = os.path.join(TOP, 'gmic_sources.txt')
-    version = subprocess.run(['sh', os.path.join(TOP, '.github', 'workflows', 'gmic_version.sh'), sources],
-                             stdout=subprocess.PIPE, check=True, universal_newlines=True).stdout.strip()
-    match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)', version)
+    with open(os.path.join(TOP, 'gmic_sources.txt'), encoding='utf-8') as f:
+        match = re.search(r'^GMICVER *= *(\d+)\.(\d+)\.(\d+) *$', f.read(), re.MULTILINE)
     if not match:
-        raise ValueError('GMICVER is "%s", not <major>.<minor>.<patch>' % version)
+        raise ValueError('gmic_sources.txt has no GMICVER = <major>.<minor>.<patch> line')
     return 'update%s.gmic' % ''.join(match.groups())
 
 
 def install_user_file(work, text, name):
-    """Makes work/home/.config/gmic hold only a filter file with the given name and text.
+    """Makes G'MIC's folder (harness.gmic_folder()) hold only a filter file with the given name and text.
 
     Args:
-        work: the work directory (render_plugins.render() sets HOME to work/home).
+        work: the work directory (render_plugins.render() sets HOME and USERPROFILE to work/home).
         text: the contents of the filter file.
         name: its name: gmic_ofx.gmic, G'MIC's update file (update_file_name()), or USER_SOURCE
-            for the user source, work/home/.gmic, which the plug-in reads after the built-in
-            filters (then work/home/.config/gmic is left empty).
+            for the user source, in work/home, which the plug-in reads after the built-in filters
+            (then G'MIC's folder is left empty).
     """
-    home = os.path.join(work, 'home')
-    rc_dir = os.path.join(home, '.config', 'gmic')
+    rc_dir = harness.gmic_folder(work)
     shutil.rmtree(rc_dir, ignore_errors=True)
     os.makedirs(rc_dir)
-    path = os.path.join(home, '.gmic') if name == USER_SOURCE else os.path.join(rc_dir, name)
+    path = os.path.join(work, 'home', USER_SOURCE) if name == USER_SOURCE else os.path.join(rc_dir, name)
     with open(path, 'w', encoding='latin-1', newline='') as f:
         f.write(text)
 
@@ -267,8 +264,6 @@ def main():
         name = update_file_name()
         os.environ['OFX_GMIC_UPDATE_FILE'] = '1'
     elif args.user_source:
-        if os.name == 'nt':
-            parser.error('--user-source: not on Windows (%USERPROFILE%\\user.gmic)')
         name = USER_SOURCE
     host = render_plugins.host_demo_path(args.host, args.config)
     if host is None:
@@ -279,6 +274,10 @@ def main():
         os.makedirs(work, exist_ok=True)
     else:
         work = tempfile.mkdtemp(prefix='user_filters.')
+    if os.name == 'nt':
+        # G'MIC's folder on Windows is %APPDATA%/gmic (render_plugins.render_env() leaves APPDATA
+        # as it is): the test's, harness.gmic_folder(), not the user's
+        os.environ['APPDATA'] = os.path.dirname(harness.gmic_folder(work))
     try:
         passed, rendered = run_test(host, os.path.abspath(args.plugins), args.stdlib, args.runs, work, name,
                                     args.ofxh and os.path.abspath(args.ofxh))

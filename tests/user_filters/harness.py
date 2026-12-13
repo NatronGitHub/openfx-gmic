@@ -170,6 +170,15 @@ USER_FILE = 'gmic_ofx.gmic'  # (install_user_file): the user filter file
 FAVES_FILE = 'gmic_qt_faves.json'
 
 
+def gmic_folder(work):
+    """G'MIC's folder in the renders (gmic::path_rc()), where the plug-in reads its filter files.
+
+    work/home/.config/gmic: HOME's .config/gmic, and on Windows %APPDATA%/gmic, as
+    user_filters_test.main() sets APPDATA to work/home/.config.
+    """
+    return os.path.join(work, 'home', '.config', 'gmic')
+
+
 def fave(name, original, command, values, visibilities=(), preview=None):
     """A fave of the faves file, as G'MIC-Qt writes it (FavesModelWriter::faveToJsonObject)."""
     if preview is None:
