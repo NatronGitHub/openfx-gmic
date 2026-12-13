@@ -1165,6 +1165,14 @@ static void makeFftwThreadSafe()
 }
 #endif
 
+// a color channel clamped to G'MIC's 0..255, as G'MIC-Qt's clampedChannel() (ColorParameter.cpp),
+// and a NaN (which G'MIC-Qt's integers never are) as 0: for a color() default, a status value and
+// a host's value
+static double clampedChannel(double v)
+{
+	return v > 0. ? std::min(v, 255.) : 0.;
+}
+
 static vector<Fave> filterFaves(const vector<Fave>& faves, const vector<int>& faveFilters, const GlobalData* globalDataP,
 	FaveMessages messages);
 
@@ -1225,11 +1233,9 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 			vector<string> r = strSplit(defaultValue, '|');
 			if (r.size() == 1) { r.push_back(r[0]); r.push_back(r[0]); } // gray: color(V)
 			while (r.size() < 3) r.push_back("0");
-			// each channel clamped to 0..255, as G'MIC-Qt's ColorParameter::initFromText()
-			// (clampedChannel): e.g. Hat Monotile's color(240,220,270,255) is a blue of 255
-			const auto channel = [](const string& v) {
-				return (float)std::min(std::max(stringToDouble(v), 0.), 255.) / kGmicValueScale;
-			};
+			// each channel clamped to 0..255, as G'MIC-Qt's ColorParameter::initFromText(): e.g.
+			// Hat Monotile's color(240,220,270,255) is a blue of 255
+			const auto channel = [](const string& v) { return (float)clampedChannel(stringToDouble(v)) / kGmicValueScale; };
 			d1 = channel(r[0]);
 			d2 = channel(r[1]);
 			d3 = channel(r[2]);
@@ -1723,7 +1729,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			bool valid = true;
 			for (size_t k = 0; k < channels && valid; ++k) {
 				valid = statusNumber(c[k], true, v);
-				rgba[k] = (int)std::min(std::max(v, 0.), 255.);
+				rgba[k] = (int)clampedChannel(v);
 			}
 			if (!valid) break;
 			for (int k = 0; k < 4; ++k) {
@@ -1969,7 +1975,7 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 	case ParamType::Color: {
 		// each channel clamped to 0..255, as G'MIC-Qt's colors (a host's color widget may accept a
 		// value typed outside 0..1), a NaN as 0
-		const auto channel = [](float v) { return floatToString(kGmicValueScale * (v > 0.f ? std::min(v, 1.f) : 0.f)); };
+		const auto channel = [](float v) { return floatToString((float)clampedChannel((double)kGmicValueScale * v)); };
 		string arg = channel(fv[0]) + "," + channel(fv[1]) + "," + channel(fv[2]);
 		if (par.flags == kParamFlagsColorRGBA) arg += "," + channel(fv[3]);
 		return arg;
