@@ -8,12 +8,14 @@ issue). A case file is a <name>.py, whose docstring says what it checks, with it
 regression/, joined in the order of their names; each starts with its folder line (#@gui _<folder>),
 so that its filters land in the same folder whatever comes before it.
 
-The file is installed as ~/.config/gmic/gmic_ofx.gmic in a temporary HOME, or with --update-file
-as G'MIC's filter update file (update411.gmic for GMICVER 4.1.1 in gmic_sources.txt, read with
-OFX_GMIC_UPDATE_FILE=1, #180), which replaces the built-in filters, or with --user-source as the
-user source ~/.gmic (Windows: %USERPROFILE%/user.gmic), whose filters and commands come after the
-built-in ones (#206). The driver renders each filter of the case files' EXPECTED (each output must
-be the uniform color given there), then runs each case file's run(ctx), which returns its problems.
+The file is installed as ~/.config/gmic/gmic_ofx.gmic in a temporary HOME (on Windows, the test
+sets APPDATA so that G'MIC's folder, %APPDATA%/gmic, is that one), or with --update-file as G'MIC's
+filter update file (update<major><minor><patch>.gmic for gmic_sources.txt's GMICVER, see
+update_file_name(), read with OFX_GMIC_UPDATE_FILE=1, #180), which replaces the built-in filters,
+or with --user-source as the user source ~/.gmic (Windows: %USERPROFILE%/user.gmic), whose filters
+and commands come after the built-in ones (#206). The driver renders each filter of the case files'
+EXPECTED (each output must be the uniform color given there), then runs each case file's run(ctx),
+which returns its problems.
 
 With --stdlib, the same filters are then rendered with a copy of the whole built-in standard
 library before them in the file, as in a user's copied gmic_stdlib.gmic: the outputs must be the
