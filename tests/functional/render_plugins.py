@@ -160,10 +160,12 @@ KNOWN_NAN = {
 # threads (OMP_NUM_THREADS=2), so at most twice as many threads as cores, which keeps the cores
 # busy while a process starts, loads the plug-in and parses the standard library. A render's input
 # is 160x120, and the largest results (generators of up to about 4700x4700) need less than 1 GB, so
-# 4 at a time fit in a CI runner's memory (16 GB; 7 GB on macOS arm64), and the timeouts (300 s,
-# TIMEOUT below) stay far above the render times. With --host-threads, each render has all the
-# threads: pass --jobs 2.
+# 4 at a time fit in a CI runner's memory (16 GB; 7 GB on macOS arm64), and the timeouts
+# (DEFAULT_TIMEOUT, and TIMEOUT's longer ones) stay far above the render times. With
+# --host-threads, each render has all the threads: pass --jobs 2.
 DEFAULT_JOBS = min(os.cpu_count() or 2, 4)
+# The default of --timeout: the time a render may take (seconds), but for TIMEOUT's plug-ins
+DEFAULT_TIMEOUT = 300
 # Slow plug-ins (minutes on a CI runner): their own timeout (seconds); not in the pr subset
 TIMEOUT = {
     'eu.gmic.NonscapeWoods': 900,
@@ -648,7 +650,7 @@ def main():
     parser.add_argument('--subset', choices=('pr', 'all'), default='pr')
     parser.add_argument('--stdlib')
     parser.add_argument('--jobs', type=int, default=DEFAULT_JOBS)
-    parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT)
     parser.add_argument('--min-rendered', type=int)
     parser.add_argument('--work')
     parser.add_argument('--only')
