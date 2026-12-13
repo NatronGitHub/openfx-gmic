@@ -20,7 +20,14 @@ add_executable(point_args_test point_args_test.cpp
 target_include_directories(point_args_test PRIVATE ../../Helpers ../../openfx/include)
 add_test(NAME point_args COMMAND point_args_test)
 
-foreach(_t parser_test point_args_test)
+# filter_ids: the lister of a filter file's identifiers, commands and parameters that
+# .github/workflows/renamed_ids.py compiles and runs on each G'MIC bump (gmic_renamed_ids.txt);
+# built here so that a change of the parser that breaks it shows. Not a test of its own.
+add_executable(filter_ids ../../.github/workflows/filter_ids.cpp
+  ../../Helpers/gmic_parser.cpp ../../Helpers/gmic_string.cpp ../../Helpers/gmic_log.cpp)
+target_include_directories(filter_ids PRIVATE ../../Helpers)
+
+foreach(_t parser_test point_args_test filter_ids)
   set_target_properties(${_t} PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
   if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${_t} PRIVATE -Wall -Wextra)

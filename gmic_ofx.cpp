@@ -42,6 +42,7 @@
 #include <cstring>
 #include <exception>
 #include <locale>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -62,6 +63,8 @@
 #include "gmic_parameter.h"
 #include "gmic_point_style.h"
 #include "gmic_string.h"
+
+#include <gmic_renamed_ids.h> // gmic_renamed_ids (generated from gmic_renamed_ids.txt by CMake)
 
 using gmic_ofx::DisplayStatus;
 using gmic_ofx::Fave;
@@ -98,8 +101,8 @@ constexpr float kInvMaxChan8 = 1.f / 255.f;
 // (see pointsMoveToSource), so that this survives saving and loading the project
 constexpr const char* kPointsFromSourceParam = "PointsFromSource";
 
-// G'MIC 4 has more than 1000 filters: entry points for up to that many plug-ins (see
-// pluginMainEntry)
+// G'MIC 4 has more than 1000 filters: entry points for up to that many plug-ins, the hidden ones of
+// the renamed filters included (see pluginMainEntry)
 constexpr std::size_t kMaxNofPlugins = 2000;
 
 // The value of f(), or nothing if the host call it makes fails, as the raw C API's callers
@@ -2514,7 +2517,9 @@ bool pluginDrawsPoints()
 class GMICPluginFactory final : public OFX::PluginFactory
 {
 public:
-	GMICPluginFactory(int pluginIndex, OfxPluginEntryPoint* mainEntry);
+	// oldId: the plug-in is the filter's under the identifier that an earlier G'MIC release gave it
+	// (gmic_renamed_ids.txt), hidden from the host's menus
+	GMICPluginFactory(int pluginIndex, OfxPluginEntryPoint* mainEntry, const std::string& oldId = std::string());
 
 	void load() override;
 	void unload() override { _globalData.reset(); }
@@ -2533,14 +2538,23 @@ private:
 
 	const int _pluginIndex;
 	PluginInfo _info;
+	std::string _newId; // an old identifier's plug-in: the filter's identifier (else empty)
 	std::string _uid; // the key of the Support library's plug-in map
 	OfxPluginEntryPoint* const _mainEntry;
 	std::unique_ptr<GlobalData> _globalData;
 };
 
-GMICPluginFactory::GMICPluginFactory(int pluginIndex, OfxPluginEntryPoint* mainEntry)
+// info, with the identifier id if not empty (an old identifier, see GMICPluginFactory)
+static PluginInfo withIdentifier(PluginInfo info, const std::string& id)
+{
+	if (!id.empty()) info.identifier = id;
+	return info;
+}
+
+GMICPluginFactory::GMICPluginFactory(int pluginIndex, OfxPluginEntryPoint* mainEntry, const std::string& oldId)
 	: _pluginIndex(pluginIndex)
-	, _info(getPluginInfo(pluginIndex))
+	, _info(withIdentifier(getPluginInfo(pluginIndex), oldId))
+	, _newId(oldId.empty() ? std::string() : getPluginInfo(pluginIndex).identifier)
 	// the key of the Support library's plug-in map: any string unique to the plug-in
 	, _uid(_info.identifier + "@" + std::to_string(_info.major_version) + "." + std::to_string(_info.minor_version))
 	, _mainEntry(mainEntry)
@@ -2577,15 +2591,22 @@ void GMICPluginFactory::describe(OFX::ImageEffectDescriptor& desc)
 
 	// set some labels and the group it belongs to
 	const PluginInfo& info = gd.pluginInfo;
+	std::string description = info.description;
+	if (!_newId.empty()) {
+		// the identifier of an earlier G'MIC release: in old projects only (Natron and hosts that
+		// follow kOfxImageEffectPluginPropObsolete hide it from their menus; others ignore it)
+		desc.setIsObsolete(true);
+		description = "The identifier " + _info.identifier + " that an earlier G'MIC version gave this filter, kept for the projects that use it: new nodes are " + _newId + ".\n\n" + description;
+	}
 	if (hostIsNatron()) {
 		desc.setLabel(info.name);
 		desc.setPluginGrouping(info.category);
-		desc.setPluginDescription(info.description);
+		desc.setPluginDescription(description);
 	} else {
 		// workaround for bugs in the OpenFX plugin cache, e.g. in Nuke
 		desc.setLabel(validateXMLString(info.name));
 		desc.setPluginGrouping(validateXMLString(info.category));
-		desc.setPluginDescription(validateXMLString(info.description));
+		desc.setPluginDescription(validateXMLString(description));
 	}
 
 	// define the contexts we can be used in
@@ -2913,7 +2934,8 @@ OFX::ImageEffect* GMICPluginFactory::createInstance(OfxImageEffectHandle handle,
 	return new GMICEffect(handle, globalData());
 }
 
-// The factories, one per G'MIC filter, made on the first OfxGetNumberOfPlugins (see
+// The factories, one per G'MIC filter and one per old identifier of a renamed filter, made on the
+// first OfxGetNumberOfPlugins (see
 // registerGmicPlugins) and kept until the binary is unloaded: the host may keep the
 // identifiers, and the Support library the factories.
 std::vector<std::unique_ptr<GMICPluginFactory>>& factories()
@@ -2955,8 +2977,25 @@ void registerGmicPlugins(OFX::PluginFactoryArray& ids)
 		}
 		factories().reserve(n);
 		ids.reserve(ids.size() + n);
+		std::map<std::string, int> filterIndex; // the filters' identifiers
 		for (size_t i = 0; i < n; i++) {
 			factories().push_back(std::make_unique<GMICPluginFactory>(static_cast<int>(i), kMainEntries[i]));
+			ids.push_back(factories().back().get());
+			filterIndex.emplace(factories().back()->getID(), static_cast<int>(i));
+		}
+		// The identifiers that earlier G'MIC releases gave the renamed filters (gmic_renamed_ids.txt):
+		// each is the filter's plug-in too, hidden (see describe), so that the projects saved with it
+		// still load. Not for a filter that is no plug-in (disabled by the user's list, or not in a
+		// user's filter file), nor for an identifier that a filter has now.
+		for (size_t k = 0; gmic_renamed_ids[k][0]; ++k) {
+			const auto found = filterIndex.find(gmic_renamed_ids[k][1]);
+			if (found == filterIndex.end() || filterIndex.count(gmic_renamed_ids[k][0])) continue;
+			if (factories().size() >= kMaxNofPlugins) {
+				gmicLog("openfx-gmic: Warning: no entry point left for the old identifier %s (kMaxNofPlugins in gmic_ofx.cpp)\n",
+					gmic_renamed_ids[k][0]);
+				break;
+			}
+			factories().push_back(std::make_unique<GMICPluginFactory>(found->second, kMainEntries[factories().size()], gmic_renamed_ids[k][0]));
 			ids.push_back(factories().back().get());
 		}
 	} catch (const std::exception& e) {

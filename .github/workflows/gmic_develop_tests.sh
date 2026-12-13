@@ -32,10 +32,12 @@ run_test() {
     return "$status"
 }
 
-# shared zlib and libpng (GMIC_STATIC_DEPS=OFF): the bundle is tested, not shipped
+# shared zlib and libpng (GMIC_STATIC_DEPS=OFF): the bundle is tested, not shipped; the list of
+# the renamed filters (gmic_renamed_ids.txt) is the pinned release's, not checked against develop's
+# filters (GMIC_RENAMED_IDS_CHECK=OFF here, RENAMED_IDS_CHECK=0 for the describe test)
 # shellcheck disable=SC2016
 run_test build sh -c 'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
-    -DGMIC_DOWNLOAD_DIR="$PWD" -DGMIC_STATIC_DEPS=OFF -DGMIC_BUILD_TESTS=ON &&
+    -DGMIC_DOWNLOAD_DIR="$PWD" -DGMIC_STATIC_DEPS=OFF -DGMIC_BUILD_TESTS=ON -DGMIC_RENAMED_IDS_CHECK=OFF &&
     cmake --build build -j4 && cmake --install build --prefix install' || exit 1
 cp "$TREE/build/gmic/gmic_stdlib_community.h" "$RESULTS/"
 stdlib=build/gmic/gmic_stdlib_community.h
@@ -48,7 +50,7 @@ run_test regression ctest --test-dir build/tests/regression --output-on-failure 
 
 # (OFX_GMIC_TEST_LOG_HOTFIXES=1: the plug-in also logs the hot fixes that it applies, and those
 # that G'MIC no longer needs)
-run_test describe env OFX_GMIC_TEST_LOG_HOTFIXES=1 DESCRIBE_LOG="$RESULTS/describe-host.log" PLUGIN_LIST="$RESULTS/plugins.txt" \
+run_test describe env OFX_GMIC_TEST_LOG_HOTFIXES=1 RENAMED_IDS_CHECK=0 DESCRIBE_LOG="$RESULTS/describe-host.log" PLUGIN_LIST="$RESULTS/plugins.txt" \
     .github/workflows/describe_plugins.sh "$plugins" "$COUNT"
 [ -s "$RESULTS/plugins.txt" ] || { echo "No plug-in list: the other tests are skipped"; exit 0; }
 # the plug-in and hotfix_blocks.py apply the same hot fixes (develop may take the "already fixed"
