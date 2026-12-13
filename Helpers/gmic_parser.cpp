@@ -464,12 +464,7 @@ void processParam(const string& s, EffectParameter& cp)
 			// field): a malformed one is a hidden black, which keeps the later arguments in their
 			// positions. The default keeps each channel as that integer (e.g. "+300" as "300"):
 			// pluginSetup clamps it to 0..255
-			vector<string> fields; // (with the empty ones, unlike strSplit)
-			for (size_t b = 0; b <= v.size();) {
-				const size_t e = std::min(v.find(',', b), v.size());
-				fields.push_back(v.substr(b, e - b));
-				b = e + 1;
-			}
+			vector<string> fields = strSplitKeepEmpty(v, ',');
 			if (fields.size() > 4) fields.resize(3);
 			cp.defaultValue = "";
 			for (size_t k = 0; k < fields.size(); ++k) {

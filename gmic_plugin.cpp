@@ -1580,18 +1580,6 @@ static bool statusNumber(const string& text, bool integer, double& v)
 	return std::fabs(v) <= (double)std::numeric_limits<float>::max();
 }
 
-// the fields of a status value between its commas, as QString::split(",") gives them (empty ones
-// included, not trimmed)
-static vector<string> statusFields(const string& value)
-{
-	vector<string> fields(1);
-	for (const char c : value) {
-		if (c == ',') fields.emplace_back();
-		else fields.back() += c;
-	}
-	return fields;
-}
-
 // The G'MIC argument of text, file, folder and value() parameter i (its kParamFlagsText* flags), quoted
 static string quotedArgument(const GlobalData* globalDataP, int i, string s)
 {
@@ -1724,7 +1712,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			sequenceDataP->textValue[i] = (fromStatus && isTextParam(globalDataP, i)) ? textUnescaped(value) : value;
 			break;
 		case ParamType::Color: {
-			const vector<string> c = statusFields(value);
+			const vector<string> c = strSplitKeepEmpty(value, ',');
 			if (c.size() != 3 && c.size() != 4) break;
 			// as ColorParameter::setValue(): nothing changes unless each channel it reads is an
 			// integer, then each is clamped to 0..255. The alpha is read for a color with alpha
@@ -1743,7 +1731,7 @@ static bool setStatusValues(const std::vector<std::string>& status, const Global
 			}
 		} break;
 		case ParamType::Point: {
-			const vector<string> c = statusFields(value);
+			const vector<string> c = strSplitKeepEmpty(value, ',');
 			if (c.size() == 2) {
 				// each coordinate that is a number (not "nan") moves the point; "nan,nan" removes a
 				// removable point (its checkbox goes off), anything else puts it back

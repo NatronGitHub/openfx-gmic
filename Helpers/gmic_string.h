@@ -75,6 +75,10 @@ void strReplace(std::string& str, std::string_view search, std::string_view repl
 // the fields of s between the separators, trimmed (strTrim), without the empty ones
 [[nodiscard]] std::vector<std::string> strSplit(std::string_view s, char separator);
 
+// the fields of s between the separators as they are: not trimmed, the empty ones included (one
+// empty field for an empty s), as G'MIC-Qt's QString::split(",")
+[[nodiscard]] std::vector<std::string> strSplitKeepEmpty(std::string_view s, char separator);
+
 // f as a number of the G'MIC command line: 8 significant digits, '.' as the decimal separator
 // (printf's "%.8g" in the "C" locale, e.g. "0.1" and "0.33333334"), whatever the locale
 [[nodiscard]] std::string floatToString(float f);

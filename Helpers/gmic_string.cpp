@@ -111,6 +111,18 @@ vector<string> strSplit(string_view s, char separator)
 	}
 }
 
+vector<string> strSplitKeepEmpty(string_view s, char separator)
+{
+	vector<string> results;
+	size_t begin = 0;
+	for (;;) {
+		const size_t end = s.find(separator, begin);
+		results.emplace_back(s.substr(begin, end == string_view::npos ? string_view::npos : end - begin));
+		if (end == string_view::npos) return results;
+		begin = end + 1;
+	}
+}
+
 // Number conversions ignore the global C and C++ locales of the host: G'MIC and the G'MIC stdlib
 // always use '.' as the decimal separator and no digit grouping (atof and a default stream follow
 // LC_NUMERIC or std::locale::global, e.g. "0,5" or "1 000"). Integers: std::to_string ("%d", which

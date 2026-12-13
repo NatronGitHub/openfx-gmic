@@ -4,9 +4,10 @@
 // with a decimal comma (fr_FR or de_DE, "skipped" if the system has none); the name, command and
 // preview command of a filter as G'MIC-Qt reads them, the reader of G'MIC-Qt's faves file
 // (gmic_faves.cpp, #185), the unescaping of texts (textUnescaped, #254), the labels and choice
-// options that the host shows, and the parameters that G'MIC-Qt randomizes ("~"). Exits 1 if a case
-// fails. Built with gmic_parser.cpp, gmic_faves.cpp, gmic_string.cpp and gmic_log.cpp, and run by
-// ctest (tests/functional/CMakeLists.txt).
+// options that the host shows, the parameters that G'MIC-Qt randomizes ("~"), the color()
+// defaults and strSplitKeepEmpty. Exits 1 if a case fails. Built with gmic_parser.cpp,
+// gmic_faves.cpp, gmic_string.cpp and gmic_log.cpp, and run by ctest
+// (tests/functional/CMakeLists.txt).
 #include <clocale>
 #include <cstdio>
 #include <string>
@@ -421,6 +422,21 @@ int main()
 		const bool ok = got == expected;
 		if (!ok) ++failed;
 		std::printf("%s eu.gmic.TestColors: %s (expected %s)\n", ok ? "ok" : "FAIL", got.c_str(), expected);
+	}
+	// strSplitKeepEmpty, which splits the color() fields and the status values: untrimmed fields,
+	// the empty ones included
+	{
+		std::string got;
+		for (const char* s : { " 1,,3 ", "", "," }) {
+			for (const std::string& f : gmic_ofx::strSplitKeepEmpty(s, ',')) {
+				got += "[" + f + "]";
+			}
+			got += ";";
+		}
+		const char* const expected = "[ 1][][3 ];[];[][];";
+		const bool ok = got == expected;
+		if (!ok) ++failed;
+		std::printf("%s strSplitKeepEmpty: %s (expected %s)\n", ok ? "ok" : "FAIL", got.c_str(), expected);
 	}
 	// the declared input modes: the id, then multiLayer, activeAndBelow and declaredAll
 	const std::vector<gmic_ofx::Filter> modeFilters = gmic_ofx::gmic_parse_multi(kInputModes);
