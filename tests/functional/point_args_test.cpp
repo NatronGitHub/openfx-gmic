@@ -5,8 +5,7 @@
 // arguments, which are ignored. Then the style that the plug-in gives these handles
 // (pointHandleStyle, gmic_point_style.h), as G'MIC-Qt draws its keypoints: the opacity, the radius
 // in screen pixels (also in percent of the image's diagonal, and 0); and the value a drag gives
-// (pointHandleDragValue). hostDemo
-// has no overlays: no other test sees them.
+// (pointHandleDragValue). hostDemo has no overlays: no other test sees them.
 // Built with Helpers/gmic_parser.cpp, gmic_point_style.cpp, gmic_string.cpp and gmic_log.cpp only
 // (and openfx/include for ofxCore.h), and run by ctest (tests/functional/CMakeLists.txt); exits
 // with 1 if a check fails.
