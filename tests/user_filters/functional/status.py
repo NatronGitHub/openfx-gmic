@@ -23,7 +23,8 @@ the runs for the status must have read the user's file (only the probes get temp
 the render's main command, after its preview command, must get the user's folder and file (with
 the user filter file only). With a copy of the standard library before the filters (the driver's
 --stdlib), the press of Premade Palette's Export Palette, whose status also gives its Output
-Location back, must export into that folder.
+Location back, must export into that folder. Outside Windows, these folders have a backslash in
+their names, as Windows paths have: the status must give them back as they are.
 """
 import os
 import shutil
@@ -80,6 +81,11 @@ STATUS_FOLDERS_PLUGIN = 'eu.gmic.UserFileStatusFolders'
 # a built-in filter whose status gives its folder() back, and whose press exports into it (see
 # check_premade_palette)
 PREMADE_PALETTE_PLUGIN = 'eu.gmic.PremadePalette'
+# the start of the names of the folders that a status gives back: none on Windows, whose paths
+# have backslashes already; elsewhere one with a backslash, as in a Windows path: G'MIC must get
+# it as it is (not "\f", a form feed, as an escape sequence), and the status must give it back as
+# it is (not doubled, which each run would double again)
+BACKSLASH_FOLDER = '' if os.sep == '\\' else 'win\\'
 STATUS_EDIT = 'eu.gmic.UserFileStatusEdit'
 STATUS_DOWN = 'eu.gmic.UserFileStatusDown'
 # User File Status Color: its render (Tint) and its colors' values, after a status whose colors
@@ -169,7 +175,7 @@ def check_status_folders(host, plugins, work, ofxh_dir):
         A list of problems, empty if every case was right.
     """
     problems = []
-    folder = tempfile.mkdtemp(prefix='folders.', dir=work)
+    folder = tempfile.mkdtemp(prefix=BACKSLASH_FOLDER + 'folders.', dir=work)
     try:
         path = os.path.join(folder, 'openfx_test_file.txt')
         with open(path, 'w', encoding='utf-8'):
@@ -227,7 +233,7 @@ def check_premade_palette(host, plugins, work):
         A list of problems, empty if the palette was exported into the folder.
     """
     problems = []
-    folder = tempfile.mkdtemp(prefix='palette.', dir=work)
+    folder = tempfile.mkdtemp(prefix=BACKSLASH_FOLDER + 'palette.', dir=work)
     try:
         args = ['-s', 'Output Location=' + folder, '-s', 'Palette=0', '-s', 'Export Palette']
         result = render_plugins.render(host, args, plugins, work, harness.TIMEOUT,
