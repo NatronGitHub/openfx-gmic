@@ -241,7 +241,7 @@ The filters come from the first of these that the plug-in can use:
 A user file (or the update file) replaces the whole filter list. Plug-in identifiers come from
 the filter names. When G'MIC renames a filter, the plug-in keeps its earlier identifiers
 (gmic_renamed_ids.txt, e.g. eu.gmic.FlipRotateBlocs for Flip & Rotate Blocks; those of the
-G'MIC releases of official Natron releases, i.e. of the projects of Natron 2.3.15 and later) as
+G'MIC releases of official Natron releases, i.e. of the projects of Natron 2.3.8 and later) as
 hidden plug-ins, the same filter with the same parameters, so that projects saved with them
 still load. It does so only on the hosts that hide such a plug-in from their menus
 (kOfxImageEffectPluginPropObsolete for a plug-in that another identifier replaces), which it must
@@ -250,7 +250,8 @@ menus show each filter once, and projects that use an old identifier load and ke
 hosts, Natron 2.5 and earlier included, don't get the old identifiers at all: their menus show
 each filter once, and a project saved with an old identifier doesn't find its plug-in. A
 parameter that G'MIC renamed too (e.g. Blur [Depth-Of-Field]'s Depth-of-Field Type, now
-Depth-Of-Field Type) gets its default value.
+Depth-Of-Field Type; most parameters of the G'MIC 2.2 and 2.3 filters, whose names were in lower
+case) gets its default value.
 The commands that the file defines are passed to G'MIC on every render, as in G'MIC-Qt, so its
 filters can call them; they replace the built-in commands of the same name. A copy of an older
 gmic_stdlib.gmic thus runs its own, older commands, not those of the plug-in's G'MIC. The

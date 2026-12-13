@@ -149,21 +149,26 @@ if ! cut -d ' ' -f 1 renamed.txt | LC_ALL=C cmp -s - obsolete.txt; then
     echo "FAIL: the hidden plug-ins are not the old identifiers of the renamed filters (gmic_renamed_ids.txt)"
     status=1
 fi
-# plugin_lines <id>: the lines of the plug-in <id> (its identifier replaced by "ID")
-plugin_lines() {
-    tr -d '\r' < describe.log | awk -v id="$1" '
-        $1 ~ /^(PLUGIN|VERSION|GROUPING|RENDERINFO|PUSHBUTTON|PARAM)$/ && $2 == id { sub(/^[^ ]+ [^ \t]+/, $1 " ID"); print }'
-}
-while read -r old new; do
-    plugin_lines "$old" > old.lines
-    plugin_lines "$new" > new.lines
-    if [ ! -s new.lines ] || ! cmp -s old.lines new.lines; then
-        diff old.lines new.lines | head -n 5 || true
-        echo "FAIL: the old identifier $old is not the same plug-in as $new (see above)"
-        status=1
-    fi
-done < renamed.txt
-echo "$renamed old identifiers of renamed filters, hidden plug-ins:" $(cut -d ' ' -f 1 renamed.txt)
+# (one pass over the log: the lines of each plug-in of renamed.txt, its identifier replaced by
+# "ID", joined; then, for each old identifier that differs from its new one, its first different
+# line and the new one's. FILENAME, not NR == FNR, which an empty renamed.txt would fool)
+tr -d '\r' < describe.log | awk '
+    FILENAME == ARGV[1] { new[$1] = $2; want[$1] = 1; want[$2] = 1; next }
+    $1 ~ /^(PLUGIN|VERSION|GROUPING|RENDERINFO|PUSHBUTTON|PARAM)$/ && ($2 in want) {
+        id = $2; sub(/^[^ ]+ [^ \t]+/, $1 " ID"); lines[id] = lines[id] $0 "\n"; n[id]++; line[id, n[id]] = $0 }
+    END {
+        for (old in new) {
+            nw = new[old]
+            if (n[nw] && lines[old] == lines[nw]) continue
+            for (i = 1; i <= n[old] || i <= n[nw]; i++) if (line[old, i] != line[nw, i]) break
+            printf "< %s\n> %s\nFAIL: the old identifier %s is not the same plug-in as %s (see above)\n", line[old, i], line[nw, i], old, nw
+        }
+    }' renamed.txt - > renamed_diff.txt
+if [ -s renamed_diff.txt ]; then
+    cat renamed_diff.txt
+    status=1
+fi
+echo "$renamed old identifiers of renamed filters, hidden plug-ins (gmic_renamed_ids.txt)"
 # The old identifiers only on the hosts that hide them: a filter file with one renamed filter (Flip
 # & Rotate Blocks, renamed in G'MIC 4, whose old identifiers gmic_renamed_ids.txt has), described as
 # Natron, by its name or by kNatronOfxHostIsNatron under another name (the filter and its old
