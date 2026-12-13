@@ -8,8 +8,7 @@
 // plug-in writes the list when it builds it (gmic_plugin.cpp). HOME, APPDATA and USERPROFILE are
 // set to a directory that does not exist, so that no G'MIC configuration of the user (a
 // gmic_ofx.gmic, a gmic_ofx_plugins.txt, or the user source ~/.gmic or user.gmic) changes the
-// list. It fails unless the list has one entry per plug-in, but for the hidden plug-ins of the old
-// identifiers of renamed filters (gmic_renamed_ids.h), which follow their filter's entry.
+// list. It fails unless the list has one entry per plug-in.
 // Built and run by CMakeLists.txt (GMIC_PLUGIN_LIST).
 //
 // The plug-in reads OFX_GMIC_WRITE_PLUGIN_LIST with the narrow getenv and writes the list with a
@@ -27,10 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
-#include <set>
 #include <string>
-
-#include <gmic_renamed_ids.h> // gmic_renamed_ids (generated from gmic_renamed_ids.txt by CMake)
 
 namespace {
 
@@ -83,8 +79,8 @@ Path absolute(const Path& path)
 }
 
 // The number of entries of the list "name" (its lines that are neither empty nor comments), -1 if
-// it can't be read; "ids": their identifiers (the first word)
-int countEntries(const char* name, std::set<std::string>& ids)
+// it can't be read
+int countEntries(const char* name)
 {
     std::ifstream in(name);
     if (!in) {
@@ -96,19 +92,7 @@ int countEntries(const char* name, std::set<std::string>& ids)
         const std::string::size_type b = line.find_first_not_of(" \t\r");
         if (b != std::string::npos && line[b] != '#') {
             ++n;
-            ids.insert(line.substr(b, line.find_first_of(" \t\r#", b) - b));
         }
-    }
-    return n;
-}
-
-// The number of hidden plug-ins of old identifiers that the plug-in registers for the filters
-// "ids" (gmic_ofx.cpp, registerGmicPlugins)
-int countOldIds(const std::set<std::string>& ids)
-{
-    int n = 0;
-    for (size_t k = 0; gmic_renamed_ids[k][0]; ++k) {
-        n += ids.count(gmic_renamed_ids[k][1]) && !ids.count(gmic_renamed_ids[k][0]);
     }
     return n;
 }
@@ -183,12 +167,9 @@ int run(const Path& pluginArg, const Path& output)
     if (n < 0) {
         return 1;
     }
-    std::set<std::string> ids;
-    const int entries = countEntries(kListName, ids);
-    const int oldIds = entries < 0 ? 0 : countOldIds(ids);
-    if (n == 0 || entries + oldIds != n) {
-        fprintf(stderr, "gmic_ofx_plugin_list: %s has %d plug-ins, but its list has %d entries (and %d old identifiers)\n",
-                display(plugin).c_str(), n, entries, oldIds);
+    const int entries = countEntries(kListName);
+    if (n == 0 || entries != n) {
+        fprintf(stderr, "gmic_ofx_plugin_list: %s has %d plug-ins, but its list has %d entries\n", display(plugin).c_str(), n, entries);
         return 1;
     }
 #ifdef _WIN32
@@ -200,7 +181,7 @@ int run(const Path& pluginArg, const Path& output)
         fprintf(stderr, "gmic_ofx_plugin_list: could not write %s\n", display(output).c_str());
         return 1;
     }
-    printf("%s: %d plug-ins (and %d old identifiers)\n", display(output).c_str(), entries, oldIds);
+    printf("%s: %d plug-ins\n", display(output).c_str(), n);
     return 0;
 }
 

@@ -7,8 +7,8 @@
 #   libOpenGL and libGLX, which not every system has (COMMERCIAL=1: none, CMakeLists.txt
 #   links no OpenGL; not run in CI, which doesn't build COMMERCIAL); nor, unless SHARED_DEPS=1, the shared zlib or libpng (GMIC_STATIC_DEPS
 #   links them statically; linuxCheckBundle.sh allows a system libz.so.1);
-# - it exports only OfxGetNumberOfPlugins and OfxGetPlugin (the version script keeps the symbols
-#   of the static libraries local);
+# - it exports only OfxGetNumberOfPlugins, OfxGetPlugin and OfxSetHost (OpenFX 1.5's optional entry
+#   point; the version script keeps the symbols of the static libraries local);
 # - its RUNPATH and RPATH, if present, are not empty and have no empty entry, which the loader
 #   takes as the current directory (CMake pads a build-tree RUNPATH with ':' unless
 #   BUILD_WITH_INSTALL_RPATH, which openfx's add_ofx_plugin sets by default:
@@ -61,8 +61,8 @@ done
 # (without the version node, type A, and the @@OFX_1.0 version suffixes of the version script)
 exports=$(nm -D --defined-only "$bin" | awk '$(NF-1) != "A" { sub(/@.*/, "", $NF); print $NF }' | LC_ALL=C sort | tr '\n' ' ')
 echo "Exported symbols: $exports"
-if [ "$exports" != "OfxGetNumberOfPlugins OfxGetPlugin " ]; then
-    echo "FAIL: $bin exports other symbols than OfxGetNumberOfPlugins and OfxGetPlugin"
+if [ "$exports" != "OfxGetNumberOfPlugins OfxGetPlugin OfxSetHost " ]; then
+    echo "FAIL: $bin exports other symbols than OfxGetNumberOfPlugins, OfxGetPlugin and OfxSetHost"
     status=1
 fi
 

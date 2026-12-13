@@ -3,6 +3,7 @@
 // kOfxImageEffectActionDescribeInContext (Filter if the plug-in supports it, else General) on each,
 // and fails if any plug-in cannot be described or if fewer than argv[1] plug-ins were found.
 //
+// Environment: DESCRIBE_HOST_NAME, DESCRIBE_HOST_IS_NATRON, DESCRIBE_NO_OFXSETHOST (see DescribeHost).
 // stderr: a PLUGIN, a VERSION, a GROUPING and a RENDERINFO line per plug-in, an OBSOLETE line per
 // plug-in hidden from the host's menus (kOfxImageEffectPluginPropObsolete), and a PUSHBUTTON line
 // per push button (describe_plugins.sh reads them),
@@ -55,7 +56,25 @@ static std::string propertyValues(const Param::Descriptor& param, const char* na
 class DescribeHost : public ImageEffect::Host
 {
 public:
-    DescribeHost() { _properties.setStringProperty(kOfxPropName, "net.sf.openfx.gmic.describe_plugins"); }
+    // DESCRIBE_HOST_NAME: the host's kOfxPropName (default net.sf.openfx.gmic.describe_plugins), e.g.
+    // Natron's, fr.inria.Natron, on which the G'MIC plug-in also registers the old identifiers of
+    // renamed filters. DESCRIBE_HOST_IS_NATRON=1: kNatronOfxHostIsNatron is 1, as Natron sets it
+    // whatever host name its preferences give it
+    DescribeHost()
+    {
+        const char* const name = std::getenv("DESCRIBE_HOST_NAME");
+        _properties.setStringProperty(kOfxPropName, name && *name ? name : "net.sf.openfx.gmic.describe_plugins");
+        const char* const isNatron = std::getenv("DESCRIBE_HOST_IS_NATRON");
+        if (isNatron && std::string(isNatron) == "1") {
+            _properties.setIntProperty(kNatronOfxHostIsNatron, 1);
+        }
+    }
+    // DESCRIBE_NO_OFXSETHOST=1: as an OpenFX 1.4 host, the plug-ins' OfxSetHost (OpenFX 1.5) is not called
+    bool supportsOfxSetHost() const override
+    {
+        const char* const v = std::getenv("DESCRIBE_NO_OFXSETHOST");
+        return !(v && std::string(v) == "1");
+    }
     // (no instances: the test only describes)
     ImageEffect::Instance* newInstance(void*, ImageEffect::ImageEffectPlugin*, ImageEffect::Descriptor&, const std::string&) override { return nullptr; }
     ImageEffect::Descriptor* makeDescriptor(ImageEffect::ImageEffectPlugin* p) override { return new ImageEffect::Descriptor(p); }

@@ -2593,8 +2593,8 @@ void GMICPluginFactory::describe(OFX::ImageEffectDescriptor& desc)
 	const PluginInfo& info = gd.pluginInfo;
 	std::string description = info.description;
 	if (!_newId.empty()) {
-		// the identifier of an earlier G'MIC release: in old projects only (Natron and hosts that
-		// follow kOfxImageEffectPluginPropObsolete hide it from their menus; others ignore it)
+		// the identifier of an earlier G'MIC release: in old projects only (registered on the hosts
+		// that hide it from their menus, kHostsHidingOldIds)
 		desc.setIsObsolete(true);
 		description = "The identifier " + _info.identifier + " that an earlier G'MIC version gave this filter, kept for the projects that use it: new nodes are " + _newId + ".\n\n" + description;
 	}
@@ -2934,10 +2934,43 @@ OFX::ImageEffect* GMICPluginFactory::createInstance(OfxImageEffectHandle handle,
 	return new GMICEffect(handle, globalData());
 }
 
-// The factories, one per G'MIC filter and one per old identifier of a renamed filter, made on the
-// first OfxGetNumberOfPlugins (see
-// registerGmicPlugins) and kept until the binary is unloaded: the host may keep the
-// identifiers, and the Support library the factories.
+// The hosts that hide from their menus a plug-in that sets kOfxImageEffectPluginPropObsolete when
+// another identifier supersedes it, by their kOfxPropName: the plug-in registers the old
+// identifiers of the renamed filters (gmic_renamed_ids.txt) on these hosts only. Upstream OpenFX
+// defines the property only for the other versions of the same identifier (the NatronGitHub/openfx
+// fork extends it, https://github.com/AcademySoftwareFoundation/openfx/issues/221): another host may
+// list each old identifier next to its filter, under the same name. Natron is also recognized by
+// kNatronOfxHostIsNatron, since its preferences can give it another host's name.
+constexpr const char* kHostsHidingOldIds[] = { "fr.inria.Natron" };
+
+// Does the host hide the old identifiers (see kHostsHidingOldIds)? Set by OfxSetHost, which an
+// OpenFX 1.5 host calls before OfxGetNumberOfPlugins; false on a host that doesn't call it (OpenFX
+// 1.4), which is only known per plug-in, after the list of the plug-ins (OfxPlugin::setHost).
+bool gHostHidesOldIds = false;
+
+// Does the host "host" (OfxSetHost's) hide the old identifiers (see kHostsHidingOldIds)?
+bool hidesOldIds(const OfxHost& host)
+{
+	if (!host.fetchSuite) return false;
+	const auto* const props = static_cast<const OfxPropertySuiteV1*>(host.fetchSuite(host.host, kOfxPropertySuite, 1));
+	if (!props) return false;
+	const char* name = nullptr;
+	if (props->propGetString(host.host, kOfxPropName, 0, &name) == kOfxStatOK && name) {
+		for (const char* known : kHostsHidingOldIds) {
+			if (std::strcmp(name, known) == 0) return true;
+		}
+	}
+#ifdef OFX_EXTENSIONS_NATRON
+	int isNatron = 0;
+	if (props->propGetInt(host.host, kNatronOfxHostIsNatron, 0, &isNatron) == kOfxStatOK && isNatron) return true;
+#endif
+	return false;
+}
+
+// The factories, one per G'MIC filter and one per old identifier of a renamed filter (on the hosts
+// of kHostsHidingOldIds), made on the first OfxGetNumberOfPlugins (see registerGmicPlugins) and
+// kept until the binary is unloaded: the host may keep the identifiers, and the Support library
+// the factories.
 std::vector<std::unique_ptr<GMICPluginFactory>>& factories()
 {
 	static std::vector<std::unique_ptr<GMICPluginFactory>> f;
@@ -2985,18 +3018,21 @@ void registerGmicPlugins(OFX::PluginFactoryArray& ids)
 		}
 		// The identifiers that earlier G'MIC releases gave the renamed filters (gmic_renamed_ids.txt):
 		// each is the filter's plug-in too, hidden (see describe), so that the projects saved with it
-		// still load. Not for a filter that is no plug-in (disabled by the user's list, or not in a
-		// user's filter file), nor for an identifier that a filter has now.
-		for (size_t k = 0; gmic_renamed_ids[k][0]; ++k) {
-			const auto found = filterIndex.find(gmic_renamed_ids[k][1]);
-			if (found == filterIndex.end() || filterIndex.count(gmic_renamed_ids[k][0])) continue;
-			if (factories().size() >= kMaxNofPlugins) {
-				gmicLog("openfx-gmic: Warning: no entry point left for the old identifier %s (kMaxNofPlugins in gmic_ofx.cpp)\n",
-					gmic_renamed_ids[k][0]);
-				break;
+		// still load. Only on the hosts that hide them (gHostHidesOldIds), not for a filter that is no
+		// plug-in (disabled by the user's list, or not in a user's filter file), nor for an identifier
+		// that a filter has now.
+		if (gHostHidesOldIds) {
+			for (size_t k = 0; gmic_renamed_ids[k][0]; ++k) {
+				const auto found = filterIndex.find(gmic_renamed_ids[k][1]);
+				if (found == filterIndex.end() || filterIndex.count(gmic_renamed_ids[k][0])) continue;
+				if (factories().size() >= kMaxNofPlugins) {
+					gmicLog("openfx-gmic: Warning: no entry point left for the old identifier %s (kMaxNofPlugins in gmic_ofx.cpp)\n",
+						gmic_renamed_ids[k][0]);
+					break;
+				}
+				factories().push_back(std::make_unique<GMICPluginFactory>(found->second, kMainEntries[factories().size()], gmic_renamed_ids[k][0]));
+				ids.push_back(factories().back().get());
 			}
-			factories().push_back(std::make_unique<GMICPluginFactory>(found->second, kMainEntries[factories().size()], gmic_renamed_ids[k][0]));
-			ids.push_back(factories().back().get());
 		}
 	} catch (const std::exception& e) {
 		gmicLog("openfx-gmic: plug-in registration failed: %s\n", e.what());
@@ -3012,6 +3048,17 @@ void registerGmicPlugins(OFX::PluginFactoryArray& ids)
 const OFX::PluginFactories lazyRegistration(&registerGmicPlugins);
 
 } // namespace
+
+// The optional entry point of OpenFX 1.5 (ofxCore.h: "The order of calls is then: 1) OfxSetHost,
+// 2) OfxGetNumberOfPlugins, 3) OfxGetPlugin"): the plug-in learns the host before its list of
+// plug-ins, to register the old identifiers on the hosts that hide them (gHostHidesOldIds). It
+// never refuses a host. The host pointer is only used here ("only assumed valid until
+// OfxGetPlugin"). (No exception can reach the host: hidesOldIds only calls the host's C suites.)
+OfxExport OfxStatus OfxSetHost(const OfxHost* host)
+{
+	gHostHidesOldIds = host && hidesOldIds(*host);
+	return kOfxStatOK;
+}
 
 void showRenderError(OFX::ImageEffect& effect, const std::string& msg, const std::string& modalId)
 {
