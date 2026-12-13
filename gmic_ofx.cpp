@@ -1653,12 +1653,12 @@ std::optional<OfxRectD> GMICEffect::sourceRoD(double time) const
 	return std::nullopt;
 }
 
-// The image that the points are relative to at the time the filter runs at for time (runTime: a
-// sequence generator's Input Frame), as in a render (fetchInputs): Source's region of definition,
-// else the project's frame; none if the host gives neither (no project size, or an empty one)
+// The image that the points are relative to at time, a time the filter runs at (its callers
+// convert the host's time with runTime: a sequence generator's Input Frame), as in a render
+// (fetchInputs): Source's region of definition, else the project's frame; none if the host gives
+// neither (no project size, or an empty one)
 std::optional<GMICEffect::PointsImage> GMICEffect::pointsImage(double time) const
 {
-	time = runTime(time);
 	if (const std::optional<OfxRectD> rod = sourceRoD(time)) {
 		return PointsImage{ *rod, hostQuery([this] { return _inputs[0]->getPixelAspectRatio(); }).value_or(1.) };
 	}
@@ -2040,9 +2040,9 @@ void GMICEffect::applyFave(double time)
 	}
 }
 
-// The rectangle that points are relative to at time, as in a render (fetchInputs): pointsImage
-// (Source's, else the project's frame; an empty one if the host gives neither) at render scale 1
-// (firstRect and firstPAR; no images)
+// The rectangle that points are relative to at time (a run time, see pointsImage), as in a render
+// (fetchInputs): pointsImage (Source's, else the project's frame; an empty one if the host gives
+// neither) at render scale 1 (firstRect and firstPAR; no images)
 GmicInputs GMICEffect::pointsFrame(double time) const
 {
 	const PointsImage image = pointsImage(time).value_or(PointsImage{ OfxRectD{}, 1. });
@@ -2400,7 +2400,8 @@ private:
 	OFX::PointsInteractStyle pointStyle(int i, double time, const OfxPointD& pixelScale) const override;
 	void setPointValue(int i, double time, const OfxPointD& p, bool firstChange, bool dragEnd) override;
 
-	// the canonical rectangle of the image the points are relative to, none if unknown
+	// the canonical rectangle of the image the points are relative to at time (a run time, see
+	// pointTime), none if unknown
 	std::optional<OfxRectD> pointsRect(double time) const
 	{
 		const std::optional<GMICEffect::PointsImage> image = _effect.pointsImage(time);
@@ -2455,7 +2456,8 @@ static_assert(gmic_ofx::kPointHandleMaxRadius == OFX::kPointsInteractMaxRadius, 
 OFX::PointsInteractStyle GMICPointsInteract::pointStyle(int i, double time, const OfxPointD& pixelScale) const
 {
 	const PointHandle& handle = _effect.globalData().param[_param[i]].pointHandle;
-	const std::optional<OfxRectD> image = pointsRect(time);
+	// (time is the viewer's time, as for isPointShown)
+	const std::optional<OfxRectD> image = pointsRect(_effect.runTime(time));
 	const gmic_ofx::PointHandleStyle h = gmic_ofx::pointHandleStyle(handle, image, pixelScale);
 	OFX::PointsInteractStyle s;
 	s.styled = true;
