@@ -75,6 +75,18 @@ name: Continuous Integration
 # Windows x64, when it changes what MSVC builds (see the changes job). The weekly run is never
 # skipped: the toolchains (package managers, runner images) move even when master doesn't. Jobs
 # time out.
+#
+# Merge queue (merge_group): a pull request added to master's merge queue is tested on top of master
+# and of the pull requests ahead of it in the queue, on a temporary branch gh-readonly-queue/master/...,
+# and merged when its required checks (Linux (Ubuntu 24.04) and Windows x64 (MSVC)) pass. Every merge
+# group runs those two jobs, unless it changes only the files that the push trigger ignores
+# (paths-ignore below): merge_group has no path filter, so the changes job decides from the group's
+# files (merge_group.base_sha to head_sha), never from the labels (a group can hold several pull
+# requests): the ci:skip label applies only to the pull request's own run. macOS never runs on merge
+# groups (informative, and the scarcest runners), no merge group saves a ccache cache, and none
+# uploads artifacts (UPLOAD_ARTIFACTS and WEEKLY_PACKAGES are false). A job skipped by its if: reports
+# success, also as a required check, so a group (or pull request) that changes only ignored files
+# passes without building.
 
 on:
   workflow_dispatch:
@@ -104,10 +116,13 @@ on:
   # pushes to master (and tags) only: pull requests are built by the pull_request trigger,
   # so that each PR push is not built twice. Not the rolling natron_testing tag of the weekly
   # packages' pre-release, (re)created or moved by hand or by Natron's sdk_release.sh: its commit
-  # was already built. paths-ignore (push and pull_request, keep both lists the same): the files
-  # that no job builds, runs or reads (the licences, the docs, the issue templates; not
-  # .gitattributes, which sets the line endings of the Windows checkouts); a change to only those
-  # starts no run.
+  # was already built. paths-ignore: the files that no job builds, runs or reads (the licences, the
+  # docs, the issue templates; not .gitattributes, which sets the line endings of the Windows
+  # checkouts); a push of only those starts no run. Pull requests and merge groups have no
+  # paths-ignore: a workflow that a path filter skips reports no check at all, and a required check
+  # that is never reported blocks the merge (and the merge queue) for good; their changes job finds
+  # the same files (IGNORED there, which must stay in sync with this list) and skips the build jobs,
+  # which then report success.
   push:
     branches: [ master ]
     tags: [ '*', '!natron_testing' ]
@@ -120,21 +135,19 @@ on:
       - .gitignore
   pull_request:
     types: [ opened, synchronize, reopened, ready_for_review ]
-    paths-ignore:
-      - COPYING
-      - README
-      - 'Licence_*.txt'
-      - '.github/ISSUE_TEMPLATE/**'
-      - CHANGELOG.md
-      - .gitignore
+  # the merge queue (see the header)
+  merge_group:
+    types: [ checks_requested ]
 
 # One group per event type and PR number (branch names can collide across forks) or ref (master,
 # tags): a new run cancels the superseded one, except for tags. The event type keeps a master push
 # from cancelling the weekly or on-demand run, which also builds the variants, and a G'MIC develop
-# run is in a group of its own.
+# run is in a group of its own. A merge group is grouped by its own ref
+# (gh-readonly-queue/master/pr-N-<sha>, one per queue entry), so that the runs of different groups
+# never cancel each other, and is never cancelled by another run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.gmic == 'develop' && '-gmic-develop' || '' }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && github.event_name != 'merge_group' }}
 
 permissions:
   contents: read
@@ -177,21 +190,29 @@ env:
 
 jobs:
   # Which jobs run: every pull request once it is ready, not drafts (this job is skipped, and with
-  # it every job, which all need it); "only: windows-arm" (workflow_dispatch) runs just the Windows
-  # on Arm job. The weekly scheduled run is never skipped: the toolchains (package managers, runner
-  # images) move even when master doesn't.
+  # it every job, which all need it), and every merge group; "only: windows-arm" (workflow_dispatch)
+  # runs just the Windows on Arm job. The weekly scheduled run is never skipped: the toolchains
+  # (package managers, runner images) move even when master doesn't.
+  # A pull request's diff is that of the merge commit the jobs build (refs/pull/N/merge) against its
+  # first parent, the base branch's head; a merge group's is merge_group.base_sha to head_sha (master,
+  # to master with this group's pull requests on top). A pull request or merge group that changes only
+  # the files that the push trigger ignores (IGNORED below: its paths-ignore) runs no job. Otherwise a
+  # merge group runs Linux and Windows x64 (the required checks), whatever its pull requests' labels.
   # A pull request labelled ci:skip (the local tier of the Maintainer Guide's "CI and packages":
   # tested locally and on Linux on the EC2 hosts) runs only the Windows x64 job, and only if it
   # changes what MSVC builds (its headers define macros such as near): a C, C++ or Objective-C++
   # source or header, a CMakeLists.txt or .cmake file, a submodule pointer, or what selects,
   # patches or embeds the compiled sources or only Windows builds (gmic_sources.txt, patches/,
   # GMIC_OFX/, gmic_hotfixes.gmic, vcpkg*.json); also a file under .github (CI tier anyway: a
-  # mislabelled workflow PR still runs a CI job). The diff is that of the merge commit the jobs
-  # build (refs/pull/N/merge) against the base branch's head; if HEAD is not a merge commit,
-  # Windows runs. A label change starts no run, and a re-run keeps the labels of its first run:
-  # label the PR before "gh pr ready" (or gh pr ready --undo, then gh pr ready).
+  # mislabelled workflow PR still runs a CI job). When the diff can't be made (no merge commit, the
+  # merge group's base can't be fetched, a failed checkout or git diff), the jobs run as if
+  # every file had changed. So do Linux and Windows x64 when this job fails (continue-on-error): a
+  # skipped job reports success, also as a required check, so their if: builds when this job's
+  # outputs are empty, except on drafts. A label change starts no run, and a re-run keeps the labels
+  # of its first run: label the PR before "gh pr ready" (or gh pr ready --undo, then gh pr ready).
   changes:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -205,32 +226,56 @@ jobs:
       # the G'MIC develop job (gmic: develop), alone
       develop: ${{ steps.check.outputs.develop }}
     steps:
-      - name: Checkout the merge commit and its parent (ci:skip pull requests)
-        if: env.CI_SKIP == 'true'
+      # (a failed checkout makes no diff: the jobs run)
+      - name: Checkout the merge commit and its parent (pull requests and merge groups)
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        continue-on-error: true
         uses: actions/checkout@v5
         with:
           fetch-depth: 2
           persist-credentials: false
       - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+          # the push trigger's paths-ignore, as one extended regular expression on the whole path
+          IGNORED: '^(COPYING|README|Licence_[^/]*\.txt|\.github/ISSUE_TEMPLATE/.*|CHANGELOG\.md|\.gitignore)$'
         run: |
           set -euo pipefail
           run=true
           arm=false
-          case "${{ github.event_name }}" in schedule|workflow_dispatch) arm=$run;; esac
+          case "$EVENT" in schedule|workflow_dispatch) arm=$run;; esac
           develop=false
           if [ "${{ inputs.only }}" = windows-arm ]; then run=false; arm=true; fi
           if [ "${{ inputs.gmic }}" = develop ]; then run=false; arm=false; develop=true; fi
           windows=$run
-          if [ "$CI_SKIP" = true ]; then
-            run=false
-            windows=true
-            if git rev-parse -q --verify 'HEAD^2^{commit}' >/dev/null; then
-              # files first: grep -q on a pipe can make git fail with SIGPIPE under pipefail
-              files="$RUNNER_TEMP/changed-files"
-              raw="$RUNNER_TEMP/changed-raw"
-              git diff --name-only --no-renames 'HEAD^1' HEAD > "$files"
-              git diff --raw --no-renames 'HEAD^1' HEAD > "$raw"
-              { echo '### Files changed by this pull request'; echo '```'; cat "$files"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # the diff (see above), for pull requests and merge groups only; none, and the jobs run
+          base='' head=''
+          if [ "$EVENT" = merge_group ]; then
+            # the group's base (the checkout has the group's head and its parent, not always the base)
+            if [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ] && git fetch -q --no-tags --depth=1 origin "$BASE_SHA"; then
+              base=$BASE_SHA head=$HEAD_SHA
+            fi
+          elif [ "$EVENT" = pull_request ] && git rev-parse -q --verify 'HEAD^2^{commit}' >/dev/null 2>&1; then
+            base='HEAD^1' head=HEAD
+          fi
+          # files first: grep -q on a pipe can make git fail with SIGPIPE under pipefail
+          files="$RUNNER_TEMP/changed-files"
+          raw="$RUNNER_TEMP/changed-raw"
+          if [ -n "$base" ] && git diff --name-only --no-renames "$base" "$head" > "$files" &&
+             git diff --raw --no-renames "$base" "$head" > "$raw"; then
+            { echo "### Files changed by this $EVENT"; echo '```'; cat "$files"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            # grep's status: 0 a file that a job reads, 1 none, 2 an error (the jobs run)
+            rc=0
+            grep -qvE "$IGNORED" "$files" || rc=$?
+            if [ "$rc" -eq 1 ]; then
+              echo "only files that no job reads changed: no job runs"
+              run=false
+              windows=false
+            elif [ "$CI_SKIP" = true ]; then
+              run=false
+              windows=true
               if grep -qiE '(\.(c|cc|cpp|cxx|h|hh|hpp|hxx|inl|inc|mm)|(^|/)CMakeLists\.txt|\.cmake)$' "$files"; then
                 echo "ci:skip, C or C++ change: Windows x64 runs"
               elif grep -qE '^(gmic_sources\.txt|patches/|GMIC_OFX/|gmic_hotfixes\.gmic$|vcpkg[^/]*\.json$)' "$files"; then
@@ -243,9 +288,10 @@ jobs:
                 echo "ci:skip, no C or C++ change: no job runs"
                 windows=false
               fi
-            else
-              echo "::warning::HEAD is not a merge commit, so the PR's changes are unknown: Windows x64 runs"
             fi
+          elif [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
+            echo "::warning::the changes are unknown (no merge commit, the merge group's base could not be fetched, or git diff failed): the jobs run as if every file had changed"
+            if [ "$CI_SKIP" = true ]; then run=false; fi
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
@@ -256,7 +302,8 @@ jobs:
     name: Linux (Ubuntu 24.04)
     runs-on: ubuntu-24.04
     needs: changes
-    if: needs.changes.outputs.run == 'true'
+    # (a failed changes job leaves the outputs empty: the job builds; see changes)
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.run != 'false' }}
     # the weekly and on-demand runs render all the plug-ins
     timeout-minutes: 90
     defaults:
@@ -488,7 +535,8 @@ jobs:
       # The cache budget (10 GB per repository, shared with the other caches): each saved entry
       # keeps only what its run used (--evict-older-than: longer than the job's timeout), and a
       # pull request saves an entry only when it restored none (its base branch's entry serves its
-      # later pushes too). Also after a failed test: the objects are good.
+      # later pushes too), and a merge group never saves one. Also after a failed test: the objects
+      # are good.
       - name: ccache statistics
         if: ${{ !cancelled() && steps.ccache.outcome == 'success' }}
         run: |
@@ -497,6 +545,7 @@ jobs:
       - name: Save ccache
         if: >-
           ${{ !cancelled() && steps.ccache.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' &&
+          github.event_name != 'merge_group' &&
           (github.event_name != 'pull_request' || steps.ccache.outputs.cache-matched-key == '') }}
         uses: actions/cache/save@v5
         with:
@@ -623,14 +672,15 @@ jobs:
     name: macOS 15 arm64 (Apple clang, Natron's macOS SDK, for macOS 14.0)
     runs-on: macos-15
     # macOS arm64 runners are scarce (Natron CI policy): start only once Linux and Windows have
-    # passed. Merging only requires Linux and Windows; macOS also builds weekly.
+    # passed. Merging only requires Linux and Windows; macOS also builds weekly. Never on a merge
+    # group (see the header).
     needs: [changes, linux, windows]
     # on the weekly and on-demand runs (which also build the variants), macOS builds even if a
     # Linux/Windows variant (e.g. debug, C++20) failed. !cancelled(), not always(): a cancelled run
     # (superseded by a newer push) must also stop a running macOS job. On drafts, changes is
     # skipped: its run output is empty.
     if: >-
-      !cancelled() && needs.changes.outputs.run == 'true' &&
+      !cancelled() && needs.changes.outputs.run == 'true' && github.event_name != 'merge_group' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
        (needs.linux.result == 'success' && needs.windows.result == 'success'))
     timeout-minutes: 90
@@ -811,7 +861,8 @@ jobs:
     name: Windows x64 (MSVC)
     runs-on: windows-2025
     needs: changes
-    if: needs.changes.outputs.windows == 'true'
+    # (a failed changes job leaves the outputs empty: the job builds; see changes)
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.changes.outputs.windows != 'false' }}
     timeout-minutes: 60
     defaults:
       run:
