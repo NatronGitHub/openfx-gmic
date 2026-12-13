@@ -523,7 +523,7 @@ jobs:
       # baseline (see the linux-rocky9 job).
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-linux-release
           path: install/OFX/Plugins/${{ env.GMIC_OFX }}.ofx.bundle
@@ -657,7 +657,7 @@ jobs:
         run: .github/workflows/weekly_package.sh Linux-x86_64 install/OFX/Plugins
       - name: Upload the weekly package
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pkg-linux
           path: weekly
@@ -825,7 +825,7 @@ jobs:
             .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-macos-release
           path: Bundle/${{ env.GMIC_OFX }}.ofx.bundle
@@ -847,7 +847,7 @@ jobs:
         run: .github/workflows/weekly_package.sh macOS-arm64 Bundle
       - name: Upload the weekly package
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pkg-macos
           path: weekly
@@ -878,7 +878,7 @@ jobs:
         with:
           submodules: recursive
       - name: Set up MSVC (x64)
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ./.github/actions/msvc-dev
         with:
           arch: x64
       - uses: ./.github/actions/gmic-sources
@@ -992,7 +992,7 @@ jobs:
       # on demand, through the merged openfx-gmic-windows-msvc bundle, kept for two weeks)
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true' || github.event_name == 'schedule'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-windows-x64-msvc
           path: install/OFX/Plugins
@@ -1003,7 +1003,7 @@ jobs:
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tests-windows-x64-msvc
           path: ${{ runner.temp }}/tests.txt
@@ -1137,7 +1137,7 @@ jobs:
         with:
           submodules: recursive
       - name: Set up MSVC (ARM64)
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ./.github/actions/msvc-dev
         with:
           arch: arm64
       - uses: ./.github/actions/gmic-sources
@@ -1242,7 +1242,7 @@ jobs:
           test_one arm64x-in-arm64 build-arm64 bundle-arm64x arm64-windows-static "" ""
       - name: Upload the failed render's work directories and crash dumps
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-arm-render-failure
           path: |
@@ -1252,7 +1252,7 @@ jobs:
           retention-days: 14
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true' || github.event_name == 'schedule'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-windows-arm64-msvc
           path: bundle-arm
@@ -1260,7 +1260,7 @@ jobs:
           compression-level: 9
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tests-windows-arm-msvc
           path: ${{ runner.temp }}/tests.txt
@@ -1289,11 +1289,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/workflows/weekly_package.sh
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: openfx-gmic-windows-x64-msvc
           path: x64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: openfx-gmic-windows-arm64-msvc
           path: arm
@@ -1308,25 +1308,25 @@ jobs:
             { echo "FAIL: unexpected Contents:"; ls merged/$GMIC_OFX.ofx.bundle/Contents; exit 1; }
           find merged -type f -printf '%s %P\n' | sort -k2
       - name: Upload the Windows bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-windows-msvc
           path: merged
           retention-days: 14
           compression-level: 9
       # the weekly Windows package: this bundle, with the test logs of the two Windows jobs
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tests-windows-x64-msvc
           path: tests-x64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: tests-windows-arm-msvc
           path: tests-arm
       - name: Weekly package
         run: .github/workflows/weekly_package.sh Windows-x86_64_arm64 merged tests-x64/tests.txt tests-arm/tests.txt
       - name: Upload the weekly package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pkg-windows
           path: weekly
@@ -1430,7 +1430,7 @@ jobs:
           cat results/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gmic-develop-results
           path: results

@@ -1,11 +1,11 @@
 name: vcpkg (MSVC)
 description: >-
-  After ilammy/msvc-dev-cmd: restore (or save at the end of the job) vcpkg's binary cache, fetch
-  vcpkg.json's builtin-baseline into the runner's vcpkg (VCPKG_INSTALLATION_ROOT) if it lacks it,
-  and set VCPKG_BINARY_SOURCES and CMAKE_ARGS, the CMake arguments common to the MSVC builds (Ninja,
-  cl, the vcpkg toolchain, the G'MIC sources from the gmic-sources cache). The runner image and MSVC
-  version are part of the cache key (vcpkg's ABI hashes include the compiler, so an older cache from
-  the prefix is still safe to restore).
+  After msvc-dev (the MSVC environment): restore (or save at the end of the job) vcpkg's binary
+  cache, fetch vcpkg.json's builtin-baseline into the runner's vcpkg (VCPKG_INSTALLATION_ROOT) if it
+  lacks it, and set VCPKG_BINARY_SOURCES and CMAKE_ARGS, the CMake arguments common to the MSVC
+  builds (Ninja, cl, the vcpkg toolchain, the G'MIC sources from the gmic-sources cache). The runner
+  image and MSVC version are part of the cache key (vcpkg's ABI hashes include the compiler, so an
+  older cache from the prefix is still safe to restore).
 inputs:
   key-prefix:
     description: the cache key's prefix, before the toolchain id
