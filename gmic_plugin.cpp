@@ -5528,12 +5528,12 @@ PluginInfo getPluginInfo(int pluginIndex)
 	pluginInfo.category = effectData.category;
 	// (the description is made by pluginSetup)
 	// The version of every plug-in is G'MIC's major.minor (4.1 for G'MIC 4.1.1, gmic_version 411):
-	// the version that a host saves with a node names the G'MIC that made it (the maintainer's
-	// decision, 2026-12-10; before, 1.x until Natron 2.5.0, then 2.0). Only a new G'MIC major is a
-	// new OFX major, which a host reports (Natron loads a node saved with another major using the
-	// installed one, and lists it in its error log); a new G'MIC minor, even one that changes a
-	// filter's parameters, is an OFX minor, which hosts load silently. A break of the plug-in's own
-	// therefore waits for a new G'MIC version, or keeps the old behaviour by default.
+	// the version that a host saves with a node names the G'MIC that made it. Only a new G'MIC major
+	// is a new OFX major, which a host reports (Natron loads a node saved with another major using
+	// the installed one, and lists it in its error log); a new G'MIC minor, even one that changes a
+	// filter's parameters, is an OFX minor, which hosts load silently. So a change of the plug-in's
+	// own that breaks saved projects either waits for a new G'MIC major or keeps the old behaviour
+	// by default.
 	pluginInfo.major_version = gmicVersion() / 100;
 	pluginInfo.minor_version = gmicVersion() / 10 % 10;
 	return pluginInfo;

@@ -1,8 +1,8 @@
 #!/bin/sh
 # check_versions_test: .github/workflows/check_versions.sh, which describe_plugins.sh runs on the
 # described plug-ins: every plug-in's version must be G'MIC's major.minor (gmic_plugin.cpp,
-# getPluginInfo; the maintainer's decision, replacing the other openfx-* repositories' check
-# against the previous release, https://github.com/NatronGitHub/openfx-misc/pull/582). A plug-in
+# getPluginInfo; the Maintainer Guide's Releases section,
+# https://natron.readthedocs.io/en/rb-2.6/maintainers/guidelines.html#releases). A plug-in
 # at another version fails with its message; a malformed version or line, or no plug-in, fails
 # with exit status 2; CRLF line ends (Windows) are accepted.
 # Usage: check_versions_test.sh <source directory>
