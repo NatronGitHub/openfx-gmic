@@ -1,7 +1,9 @@
 # The G'MIC sources of the build: the pinned G'MIC release (its tarball's checksum), the pocketfft
 # pin, and the local patches applied to the extracted sources, in order. The place to change the
 # G'MIC version and its checksum (add GMICSRC_SHA256_<version>). A bump also updates
-# GMIC_PLUGIN_COUNT in ci.yml and the '#@openfx_gmic_hotfixes' line of gmic_hotfixes.gmic. A new
+# GMIC_PLUGIN_COUNT in ci.yml and the '#@openfx_gmic_hotfixes' line of gmic_hotfixes.gmic, and
+# regenerates gmic_renamed_ids.txt with .github/workflows/renamed_ids.py, from the new tarball and
+# those of the releases listed in that file, then the replaced one. A new
 # G'MIC major also renames the bundle (GMICn.ofx.bundle, CMakeLists.txt): update GMIC_OFX in
 # ci.yml and README's GMIC4.
 #

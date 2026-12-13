@@ -3,8 +3,9 @@
 // kOfxImageEffectActionDescribeInContext (Filter if the plug-in supports it, else General) on each,
 // and fails if any plug-in cannot be described or if fewer than argv[1] plug-ins were found.
 //
-// stderr: a PLUGIN, a VERSION, a GROUPING and a RENDERINFO line per plug-in, and a PUSHBUTTON
-// line per push button (describe_plugins.sh reads them),
+// stderr: a PLUGIN, a VERSION, a GROUPING and a RENDERINFO line per plug-in, an OBSOLETE line per
+// plug-in hidden from the host's menus (kOfxImageEffectPluginPropObsolete), and a PUSHBUTTON line
+// per push button (describe_plugins.sh reads them),
 // and the plug-ins' messages; stdout: the DESCRIBE_FAILED lines and the summary line.
 // Duplicate param/clip definitions are rejected by HostSupport with kOfxStatErrExists:
 // describe_plugins.sh builds HostSupport with small patches that log them as DUPLICATE_PARAM /
@@ -87,6 +88,9 @@ int main(int argc, char** argv)
         // the menu group ('/' between nested groups) and the label
         const ImageEffect::Descriptor& desc = plugins[i]->getDescriptor();
         std::fprintf(stderr, "GROUPING %s\t%s\t%s\n", id.c_str(), desc.getPluginGrouping().c_str(), desc.getLabel().c_str());
+        if (desc.isObsolete()) {
+            std::fprintf(stderr, "OBSOLETE %s\n", id.c_str());
+        }
         // Pick the context from what the plug-in advertises (Filter if available, else General),
         // and fail if describing that context fails: getContext() also returns nullptr when the
         // describe actions fail, so falling back to another context would hide a regression.

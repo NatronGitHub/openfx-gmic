@@ -6,6 +6,13 @@
 # The number of plug-ins from the built-in standard library must be exactly that one (ci.yml's
 # GMIC_PLUGIN_COUNT): a filter that a G'MIC update shows or hides (e.g. one that the parser's
 # generic rules no longer hide) then fails the test, and is checked before the count is updated.
+# The hidden plug-ins of the old identifiers of renamed filters (gmic_renamed_ids.txt) are not in
+# that number: they must be exactly the old identifiers of the file, each hidden from the host's
+# menus (kOfxImageEffectPluginPropObsolete) and the same plug-in as its new identifier (version,
+# grouping, label, contexts, clips and parameters). The file must also be up to date: each new
+# identifier is a filter of the built-in standard library, and no old one is (else regenerate it
+# with renamed_ids.py). RENAMED_IDS_CHECK=0 leaves this last check out, for builds whose filters are
+# not the pinned release's (G'MIC's develop branch, gmic_develop_tests.sh; COMMERCIAL builds).
 # Uses $CXX (default c++) and $HOST_LDFLAGS (extra link flags, e.g. -L/opt/local/lib).
 # PLUGIN_LIST=<file>: also write the plug-ins' ids, contexts and input clips there (for render_plugins.py),
 # and the plug-ins that run their preview command first. PREVIEW_FIRST_COUNT=<n>: fail unless n
@@ -106,11 +113,50 @@ run_host "$WORK/home" "$MIN_PLUGINS" describe || status=$?
 cat describe.out
 # $DESCRIBE_LOG (an absolute path): keep a copy of the log (PLUGIN <id> lines, ...)
 if [ -n "${DESCRIBE_LOG:-}" ]; then cp describe.log "$DESCRIBE_LOG"; fi
+# all the plug-ins, the hidden ones of the old identifiers of renamed filters included
 described=$(tr -d '\r' < describe.log | grep -c '^PLUGIN ' || true)
-if [ "$status" = 0 ] && [ "$described" != "$MIN_PLUGINS" ]; then
-    echo "FAIL: $described plug-ins, expected exactly $MIN_PLUGINS: check the filters that appeared or disappeared, then update GMIC_PLUGIN_COUNT in ci.yml"
+# the old identifiers of renamed filters: the hidden plug-ins, and the lines of
+# gmic_renamed_ids.txt ("<old> <new>", '#' comments), all of them (renamed_all.txt) and those whose
+# new identifier is a filter's and the old one not (renamed.txt: the plug-in registers those)
+tr -d '\r' < describe.log | sed -n -e 's/^OBSOLETE //p' | LC_ALL=C sort -u > obsolete.txt
+tr -d '\r' < describe.log | sed -n -e 's/^PLUGIN //p' | LC_ALL=C sort -u > all_ids.txt
+LC_ALL=C comm -23 all_ids.txt obsolete.txt > filter_ids.txt
+sed -e 's/#.*//' "$SRC/gmic_renamed_ids.txt" | tr -d '\r' | awk 'NF == 2' | LC_ALL=C sort > renamed_all.txt
+awk 'NR == FNR { id[$1] = 1; next } ($2 in id) && !($1 in id)' filter_ids.txt renamed_all.txt > renamed.txt
+if [ "${RENAMED_IDS_CHECK:-1}" != 0 ] && ! cmp -s renamed_all.txt renamed.txt; then
+    LC_ALL=C comm -23 renamed_all.txt renamed.txt
+    echo "FAIL: gmic_renamed_ids.txt is stale: the lines above have a new identifier that is no filter, or an old one that is (regenerate it with .github/workflows/renamed_ids.py)"
     status=1
 fi
+renamed=$(($(wc -l < renamed.txt)))
+filters=$(($(wc -l < filter_ids.txt)))
+if [ "$status" = 0 ] && [ "$filters" != "$MIN_PLUGINS" ]; then
+    echo "FAIL: $filters plug-ins, expected exactly $MIN_PLUGINS: check the filters that appeared or disappeared, then update GMIC_PLUGIN_COUNT in ci.yml"
+    status=1
+fi
+# Each old identifier is a hidden plug-in, the same as its new identifier's: the lines that
+# describe_plugins writes for a plug-in, but OBSOLETE, are the same for both, with the old
+# identifier
+if ! cut -d ' ' -f 1 renamed.txt | LC_ALL=C cmp -s - obsolete.txt; then
+    echo "the hidden plug-ins, then the old identifiers of gmic_renamed_ids.txt:" $(cat obsolete.txt) / $(cut -d ' ' -f 1 renamed.txt)
+    echo "FAIL: the hidden plug-ins are not the old identifiers of the renamed filters (gmic_renamed_ids.txt)"
+    status=1
+fi
+# plugin_lines <id>: the lines of the plug-in <id> (its identifier replaced by "ID")
+plugin_lines() {
+    tr -d '\r' < describe.log | awk -v id="$1" '
+        $1 ~ /^(PLUGIN|VERSION|GROUPING|RENDERINFO|PUSHBUTTON|PARAM)$/ && $2 == id { sub(/^[^ ]+ [^ \t]+/, $1 " ID"); print }'
+}
+while read -r old new; do
+    plugin_lines "$old" > old.lines
+    plugin_lines "$new" > new.lines
+    if [ ! -s new.lines ] || ! cmp -s old.lines new.lines; then
+        diff old.lines new.lines | head -n 5 || true
+        echo "FAIL: the old identifier $old is not the same plug-in as $new (see above)"
+        status=1
+    fi
+done < renamed.txt
+echo "$renamed old identifiers of renamed filters, hidden plug-ins:" $(cut -d ' ' -f 1 renamed.txt)
 if grep -E "DUPLICATE_PARAM|DUPLICATE_CLIP" describe.log; then
     echo "FAIL: duplicate param/clip definitions (see above)"
     status=1
@@ -140,7 +186,8 @@ elif [ ! -f "$SHIPPED_LIST" ]; then
 else
     # (comm and sort, from coreutils: diff may not be installed, e.g. in MSYS2; LC_ALL=C: the same
     # order for both)
-    sed -n -e 's/^PLUGIN //p' describe.log | tr -d '\r' | LC_ALL=C sort > described.txt
+    # (without the hidden plug-ins of the old identifiers, which follow their filter's line)
+    cp filter_ids.txt described.txt
     grep -v '^[[:space:]]*#' "$SHIPPED_LIST" | sed -e 's/#.*//' | tr -d ' \t\r' | grep . | LC_ALL=C sort > listed.txt || true
     LC_ALL=C comm -3 listed.txt described.txt > list.diff
     if [ -s list.diff ] || [ ! -s listed.txt ]; then
@@ -160,7 +207,8 @@ if [ -f "$SHIPPED_LIST" ] && [ "${DESCRIBE_USER_LIST:-}" = 1 ]; then
     printf '# eu.gmic.NoSuchPlugin  # a filter that G'"'"'MIC removed\neu.gmic.NoSuchPlugin2\n' >> "$WORK/home2/.config/gmic/gmic_ofx_plugins.txt"
     mkdir -p "$WORK/home2/gmic" # (Windows: %APPDATA%/gmic)
     cp "$WORK/home2/.config/gmic/gmic_ofx_plugins.txt" "$WORK/home2/gmic/"
-    expected=$(($(wc -l < listed.txt) - 2))
+    # (and the old identifiers of the other filters)
+    expected=$(($(wc -l < listed.txt) - 2 + $(awk -v a="$first" -v b="$last" '$2 != a && $2 != b' renamed.txt | wc -l)))
     # (no "tr ... | grep -q" below: with pipefail, tr fails with SIGPIPE when grep -q stops at a
     # match, which would hide that match)
     run_host "$WORK/home2" "$expected" describe2 || true
@@ -318,7 +366,8 @@ fi
 # the push buttons (#174: G'MIC's button() parameters, which were checkboxes): listed by
 # describe_plugins (one "PUSHBUTTON <id><tab><parameter>" line each), counted, and checked against
 # $PUSH_BUTTON_COUNT if set (ci.yml: a G'MIC bump changes it)
-tr -d '\r' < describe.log | sed -n -e 's/^PUSHBUTTON //p' > push_buttons.txt
+# (not those of the hidden plug-ins of old identifiers, the same as their filter's)
+tr -d '\r' < describe.log | sed -n -e 's/^PUSHBUTTON //p' | awk -F '\t' 'NR == FNR { old[$1] = 1; next } !($1 in old)' obsolete.txt - > push_buttons.txt
 push_buttons=$(($(wc -l < push_buttons.txt)))
 echo "$push_buttons push buttons, in $(($(cut -f 1 push_buttons.txt | LC_ALL=C sort -u | wc -l))) plug-ins"
 if [ -n "${PUSH_BUTTON_COUNT:-}" ] && [ "$push_buttons" != "$PUSH_BUTTON_COUNT" ]; then
@@ -326,18 +375,21 @@ if [ -n "${PUSH_BUTTON_COUNT:-}" ] && [ "$push_buttons" != "$PUSH_BUTTON_COUNT" 
     echo "FAIL: $push_buttons push buttons, expected PUSH_BUTTON_COUNT=$PUSH_BUTTON_COUNT (update it in ci.yml if the change is right)"
     status=1
 fi
-# PLUGIN_LIST=<file>: the plug-ins, their context and input clips, for render_plugins.py, then a
+# PLUGIN_LIST=<file>: the plug-ins, their context and input clips, for render_plugins.py (not the
+# hidden plug-ins of old identifiers, which are their filters: the test above proves it), then a
 # "#previewFirst<tab><id>" line for each plug-in that runs its preview command first, and a
 # "#sequence<tab><id><tab><frame>" line for each sequence generator (#255: its integer parameter
 # "Input Frame", gmic_plugin.h's kInputFrameParam, which the plug-in gives them; a user filter's own
 # integer parameter of that name would be listed too, the standard library has none), with that
 # parameter's default: the first frame of its sequence, since Output Offset defaults to 0
 if [ -n "${PLUGIN_LIST:-}" ]; then
-    sed -n -e 's/^RENDERINFO //p' describe.log > "$PLUGIN_LIST"
+    tr -d '\r' < describe.log | sed -n -e 's/^RENDERINFO //p' |
+        awk -F '\t' 'NR == FNR { old[$1] = 1; next } !($1 in old)' obsolete.txt - > "$PLUGIN_LIST"
     awk '{ printf "#previewFirst\t%s\n", $0 }' preview_first.txt >> "$PLUGIN_LIST"
-    tr -d '\r' < describe.log | awk -F '\t' '$1 ~ /^PARAM / && $2 == "Input Frame" && $3 == "OfxParamTypeInteger" {
+    tr -d '\r' < describe.log | awk -F '\t' 'NR == FNR { old[$1] = 1; next }
+        $1 ~ /^PARAM / && !(substr($1, 7) in old) && $2 == "Input Frame" && $3 == "OfxParamTypeInteger" {
         frame = ""; for (i = 4; i <= NF; i++) if (index($i, "OfxParamPropDefault=") == 1) frame = substr($i, 21)
-        printf "#sequence\t%s\t%s\n", substr($1, 7), frame }' | LC_ALL=C sort -u >> "$PLUGIN_LIST"
+        printf "#sequence\t%s\t%s\n", substr($1, 7), frame }' obsolete.txt - | LC_ALL=C sort -u >> "$PLUGIN_LIST"
 fi
 if [ $status != 0 ]; then
     echo "--- last lines of the host log:"
