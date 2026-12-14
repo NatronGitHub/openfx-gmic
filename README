@@ -111,6 +111,13 @@ OFX_DEPLOY_BUNDLES: bundled libraries).
 Options:
 - CMAKE_BUILD_TYPE: Release (default), Debug or RelWithDebInfo.
 - OFX_CXX_STANDARD: 17 (default, the minimum) or 20.
+- OFX_X86_64_V2: OFF (default) or ON: on x86-64, compile the plug-in (and what the build compiles
+  of openfx's: openfx::Support, the test hosts) for an x86-64 processor with SSE4.2 (x86-64-v2),
+  the minimum processor of Natron 2.6: -march=x86-64-v2 with GCC and clang, /arch:SSE4.2 with
+  MSVC. The Windows x64 packages are built with it; the Linux ones need no option (Rocky Linux
+  9's GCC defaults to x86-64-v2, Ubuntu 24.04's to x86-64). Builds for other processors (Arm64,
+  Arm64EC, universal macOS) are unchanged, and an -march or /arch already in the C or C++ flags
+  is kept: the option then adds nothing.
 - OFX_USE_OPENMP: ON (default); OFX_LIBOMP_ROOT: libomp for Apple clang (default:
   MacPorts'; Homebrew: -DOFX_LIBOMP_ROOT=$(brew --prefix libomp)).
 - OFX_LICENSE: GPL (default) or COMMERCIAL (see "Licence"; gmic_stdlib_commercial.txt lists the
@@ -153,11 +160,11 @@ G'MIC sources need its sh and awk in PATH (or -DGMIC_PATCH_SH=<path to sh.exe>).
 (and expat, for the test hosts of GMIC_BUILD_TESTS) come from vcpkg, at the versions pinned by
 vcpkg.json (its builtin-baseline), as static libraries with the static C runtime. The bundle and
 those libraries are compiled for an x86-64 processor with SSE4.2 (x86-64-v2, the minimum
-processor of Natron 2.6): -arch:SSE4.2 in CFLAGS and CXXFLAGS, and the x64-windows-static-sse42
-triplet (vcpkg-triplets/, found through vcpkg-configuration.json, as x64-windows-static with
-/arch:SSE4.2):
+processor of Natron 2.6): the bundle with OFX_X86_64_V2 (see "Options" above), the libraries with
+the x64-windows-static-sse42 triplet (vcpkg-triplets/, found through vcpkg-configuration.json, as
+x64-windows-static with /arch:SSE4.2):
 
-    CFLAGS=-arch:SSE4.2 CXXFLAGS=-arch:SSE4.2 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_X86_64_V2=ON \
       -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
       -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-sse42
     cmake --build build
@@ -177,10 +184,10 @@ under the plug-in's licence. /openmp:llvm is not supported.
 
 Windows on Arm (CI builds them weekly, natively on windows-11-arm, from an "ARM64 Native Tools"
 environment, vcvarsall.bat arm64):
-- ARM64: as above, without CFLAGS and CXXFLAGS, with -DVCPKG_TARGET_TRIPLET=arm64-windows-static.
-  The plug-in is installed into Contents/Win-arm64, a reserved folder of the OFX packaging spec,
-  for native ARM64 hosts.
-- Arm64EC: with CFLAGS=-arm64EC CXXFLAGS=-arm64EC in the environment instead, and
+- ARM64: as above, with -DVCPKG_TARGET_TRIPLET=arm64-windows-static (OFX_X86_64_V2 does nothing
+  there). The plug-in is installed into Contents/Win-arm64, a reserved folder of the OFX packaging
+  spec, for native ARM64 hosts.
+- Arm64EC: also with CFLAGS=-arm64EC CXXFLAGS=-arm64EC in the environment, and
   -DVCPKG_TARGET_TRIPLET=arm64ec-windows-static (vcpkg-triplets/, found through
   vcpkg-configuration.json): Contents/Win-arm64ec, for Arm64EC hosts (and x64 hosts running under
   emulation, which also look there).

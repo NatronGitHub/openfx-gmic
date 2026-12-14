@@ -370,7 +370,14 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DOFX_PYTHON_BINDINGS=ON \
-            -DPython_EXECUTABLE=/usr/bin/python3
+            -DPython_EXECUTABLE=/usr/bin/python3 -DOFX_X86_64_V2=ON
+          # OFX_X86_64_V2: the plug-in and what it builds of openfx's (openfx::Support, hostDemo, the
+          # ofxh module) for an x86-64 processor with SSE4.2 (x86-64-v2), the packages' baseline
+          # (Ubuntu 24.04's GCC defaults to x86-64, v1; Rocky Linux 9's, in linux-rocky9, to v2).
+          # Every compile command of the plug-in (its sources, SupportExt's and openfx::Support's) has
+          # the flag
+          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
+            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -850,13 +857,12 @@ jobs:
   # apply the patches): static zlib, libpng (and expat, for the test hosts) from the
   # x64-windows-static-sse42 triplet (vcpkg-triplets/), pinned by vcpkg.json's builtin-baseline, and
   # the static C runtime (/MT). The plug-in and those libraries are compiled for an x86-64 processor
-  # with SSE4.2 (x86-64-v2, Natron 2.6's baseline): -arch:SSE4.2 in CFLAGS and CXXFLAGS (which CMake
-  # adds to its default flags; -arch, as -arm64EC in windows-arm: the MSYS runtime of Git for
-  # Windows' bash may convert a /arch value as a path) and /arch:SSE4.2 in the triplet. This job
-  # only: the Arm64EC code of the Arm64X build (windows-arm) is not x64 code. OpenMP is MSVC's
-  # /openmp: the bundle ships the redistributable vcomp140.dll next to GMICn.ofx. GMICn.ofx may only
-  # import KERNEL32, OPENGL32 (the point handles, openfx-supportext's overlay, GPL builds), SHELL32
-  # and VCOMP140.
+  # with SSE4.2 (x86-64-v2, Natron 2.6's baseline): openfx's OFX_X86_64_V2 (/arch:SSE4.2 on the
+  # plug-in and on what it builds of openfx's) and /arch:SSE4.2 in the triplet (vcpkg builds its
+  # ports outside CMake). This job only: the Arm64EC code of the Arm64X build (windows-arm) is not
+  # x64 code. OpenMP is MSVC's /openmp: the bundle ships the redistributable vcomp140.dll next to
+  # GMICn.ofx. GMICn.ofx may only import KERNEL32, OPENGL32 (the point handles, openfx-supportext's
+  # overlay, GPL builds), SHELL32 and VCOMP140.
   windows:
     name: Windows x64 (MSVC)
     runs-on: windows-2025
@@ -869,8 +875,6 @@ jobs:
         shell: bash -eo pipefail {0}
     env:
       VCPKG_TRIPLET: x64-windows-static-sse42
-      CFLAGS: -arch:SSE4.2
-      CXXFLAGS: -arch:SSE4.2
     steps:
       - uses: actions/checkout@v5
         with:
@@ -888,10 +892,11 @@ jobs:
       - name: Build (release, OpenMP)
         run: |
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
-          # (the flags reach CMake; an MSVC that didn't know -arch:SSE4.2 would warn D9002)
-          [ "$(grep -cE '^CMAKE_(C|CXX)_FLAGS:STRING=.*-arch:SSE4\.2' build/CMakeCache.txt)" = 2 ] ||
-            { grep -E '^CMAKE_(C|CXX)_FLAGS:' build/CMakeCache.txt; echo "FAIL: no -arch:SSE4.2 in CMAKE_C_FLAGS and CMAKE_CXX_FLAGS"; exit 1; }
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON \
+            -DOFX_X86_64_V2=ON
+          # (every compile command of the plug-in has the flag, as in the linux job)
+          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=/arch:SSE4.2 '{ n++; m += index($0, " " f " ") > 0 }
+            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
@@ -1031,11 +1036,6 @@ jobs:
       run:
         shell: msys2 {0}
     env:
-      # for an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
-      # nocona): the plug-in and the test programs, which CMake builds; MSYS2's zlib, libpng and
-      # libgomp DLLs stay as MSYS2 builds them
-      CFLAGS: -march=x86-64-v2
-      CXXFLAGS: -march=x86-64-v2
       # ccache, as in the linux job (no CCACHE_BASEDIR: the workspace's path is the same in every
       # run, and the build's paths are D:/a/..., the workspace's D:\a\...)
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -1077,10 +1077,13 @@ jobs:
         run: |
           set -eo pipefail
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$(cygpath -m "$PWD")" \
-            -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
-          # (the flags reach CMake, as in the windows job)
-          [ "$(grep -cE '^CMAKE_(C|CXX)_FLAGS:STRING=.*-march=x86-64-v2' build/CMakeCache.txt)" = 2 ] ||
-            { grep -E '^CMAKE_(C|CXX)_FLAGS:' build/CMakeCache.txt; echo "FAIL: no -march=x86-64-v2 in CMAKE_C_FLAGS and CMAKE_CXX_FLAGS"; exit 1; }
+            -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DOFX_X86_64_V2=ON
+          # OFX_X86_64_V2: the plug-in and what it builds of openfx's (openfx::Support, hostDemo) for
+          # an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
+          # nocona); MSYS2's zlib, libpng and libgomp DLLs stay as MSYS2 builds them. Every compile
+          # command of the plug-in has the flag, as in the linux job
+          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
+            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
