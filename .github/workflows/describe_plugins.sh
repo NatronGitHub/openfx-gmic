@@ -7,12 +7,16 @@
 # GMIC_PLUGIN_COUNT): a filter that a G'MIC update shows or hides (e.g. one that the parser's
 # generic rules no longer hide) then fails the test, and is checked before the count is updated.
 # The hidden plug-ins of the old identifiers of renamed filters (gmic_renamed_ids.txt) are not in
-# that number: they must be exactly the old identifiers of the file, each hidden from the host's
-# menus (kOfxImageEffectPluginPropObsolete) and the same plug-in as its new identifier (version,
-# grouping, label, contexts, clips and parameters). The file must also be up to date: each new
-# identifier is a filter of the built-in standard library, and no old one is (else regenerate it
-# with renamed_ids.py). RENAMED_IDS_CHECK=0 leaves this last check out, for builds whose filters are
-# not the pinned release's (G'MIC's develop branch, gmic_develop_tests.sh; COMMERCIAL builds).
+# that number. The plug-in registers them only on the hosts that hide them (Natron, by its host
+# name: the host claims it, see run_host), where they must be exactly the old identifiers of the
+# file, each hidden from the host's menus (kOfxImageEffectPluginPropObsolete) and the same plug-in
+# as its new identifier (version, grouping, label, contexts, clips and parameters); another host
+# name, and a host without OfxSetHost (OpenFX 1.4), get none, but a host that says it is Natron
+# (kNatronOfxHostIsNatron) under another name gets them (runs on a one-filter file). The file must
+# also be up to date: each new identifier is a filter of the built-in standard library, and no old
+# one is (else regenerate it with renamed_ids.py). RENAMED_IDS_CHECK=0 leaves this last check out,
+# for builds whose filters are not the pinned release's (G'MIC's develop branch,
+# gmic_develop_tests.sh; COMMERCIAL builds).
 # Uses $CXX (default c++) and $HOST_LDFLAGS (extra link flags, e.g. -L/opt/local/lib).
 # PLUGIN_LIST=<file>: also write the plug-ins' ids, contexts and input clips there (for render_plugins.py),
 # and the plug-ins that run their preview command first. PREVIEW_FIRST_COUNT=<n>: fail unless n
@@ -88,13 +92,14 @@ native_path() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else ec
 # user source: ~/.gmic, %USERPROFILE%/user.gmic), without XDG_CONFIG_HOME and GMIC_PATH (which
 # would move G'MIC's folder) and OFX_GMIC_UPDATE_FILE, unless given in <VAR>=<value>; stdout goes
 # to <name>.out, stderr (the PLUGIN lines and the plug-in's log) to <name>.log. Returns the host's
-# exit status.
+# exit status. The host has Natron's name (DESCRIBE_HOST_NAME, unless given in <VAR>=<value>), so
+# that the plug-in registers the old identifiers of the renamed filters, which the test checks.
 run_host() {
     local home=$1 expected=$2 name=$3
     shift 3
-    env -u XDG_CONFIG_HOME -u GMIC_PATH -u OFX_GMIC_UPDATE_FILE \
+    env -u XDG_CONFIG_HOME -u GMIC_PATH -u OFX_GMIC_UPDATE_FILE -u DESCRIBE_NO_OFXSETHOST -u DESCRIBE_HOST_IS_NATRON \
         HOME="$home" APPDATA="$(native_path "$home")" USERPROFILE="$(native_path "$home")" \
-        OFX_PLUGIN_PATH="$BUNDLE_DIR" PATH="${HOST_RUN_PATH:-$PATH}" ${1+"$@"} \
+        OFX_PLUGIN_PATH="$BUNDLE_DIR" PATH="${HOST_RUN_PATH:-$PATH}" DESCRIBE_HOST_NAME=fr.inria.Natron ${1+"$@"} \
         ./describe_plugins "$expected" > "$name.out" 2> "$name.log"
 }
 # all_described <name> <n>: did the run <name> describe exactly <n> plug-ins, with no failure?
@@ -124,7 +129,7 @@ tr -d '\r' < describe.log | sed -n -e 's/^OBSOLETE //p' | LC_ALL=C sort -u > obs
 tr -d '\r' < describe.log | sed -n -e 's/^PLUGIN //p' | LC_ALL=C sort -u > all_ids.txt
 LC_ALL=C comm -23 all_ids.txt obsolete.txt > filter_ids.txt
 sed -e 's/#.*//' "$SRC/gmic_renamed_ids.txt" | tr -d '\r' | awk 'NF == 2' | LC_ALL=C sort > renamed_all.txt
-awk 'NR == FNR { id[$1] = 1; next } ($2 in id) && !($1 in id)' filter_ids.txt renamed_all.txt > renamed.txt
+awk 'FILENAME == ARGV[1] { id[$1] = 1; next } ($2 in id) && !($1 in id)' filter_ids.txt renamed_all.txt > renamed.txt
 if [ "${RENAMED_IDS_CHECK:-1}" != 0 ] && ! cmp -s renamed_all.txt renamed.txt; then
     LC_ALL=C comm -23 renamed_all.txt renamed.txt
     echo "FAIL: gmic_renamed_ids.txt is stale: the lines above have a new identifier that is no filter, or an old one that is (regenerate it with .github/workflows/renamed_ids.py)"
@@ -144,21 +149,62 @@ if ! cut -d ' ' -f 1 renamed.txt | LC_ALL=C cmp -s - obsolete.txt; then
     echo "FAIL: the hidden plug-ins are not the old identifiers of the renamed filters (gmic_renamed_ids.txt)"
     status=1
 fi
-# plugin_lines <id>: the lines of the plug-in <id> (its identifier replaced by "ID")
-plugin_lines() {
-    tr -d '\r' < describe.log | awk -v id="$1" '
-        $1 ~ /^(PLUGIN|VERSION|GROUPING|RENDERINFO|PUSHBUTTON|PARAM)$/ && $2 == id { sub(/^[^ ]+ [^ \t]+/, $1 " ID"); print }'
-}
-while read -r old new; do
-    plugin_lines "$old" > old.lines
-    plugin_lines "$new" > new.lines
-    if [ ! -s new.lines ] || ! cmp -s old.lines new.lines; then
-        diff old.lines new.lines | head -n 5 || true
-        echo "FAIL: the old identifier $old is not the same plug-in as $new (see above)"
+# (one pass over the log: the lines of each plug-in of renamed.txt, its identifier replaced by
+# "ID", joined; then, for each old identifier that differs from its new one, its first different
+# line and the new one's. FILENAME, not NR == FNR, which an empty renamed.txt would fool)
+tr -d '\r' < describe.log | awk '
+    FILENAME == ARGV[1] { new[$1] = $2; want[$1] = 1; want[$2] = 1; next }
+    $1 ~ /^(PLUGIN|VERSION|GROUPING|RENDERINFO|PUSHBUTTON|PARAM)$/ && ($2 in want) {
+        id = $2; sub(/^[^ ]+ [^ \t]+/, $1 " ID"); lines[id] = lines[id] $0 "\n"; n[id]++; line[id, n[id]] = $0 }
+    END {
+        for (old in new) {
+            nw = new[old]
+            if (n[nw] && lines[old] == lines[nw]) continue
+            for (i = 1; i <= n[old] || i <= n[nw]; i++) if (line[old, i] != line[nw, i]) break
+            printf "< %s\n> %s\nFAIL: the old identifier %s is not the same plug-in as %s (see above)\n", line[old, i], line[nw, i], old, nw
+        }
+    }' renamed.txt - > renamed_diff.txt
+if [ -s renamed_diff.txt ]; then
+    cat renamed_diff.txt
+    status=1
+fi
+echo "$renamed old identifiers of renamed filters, hidden plug-ins (gmic_renamed_ids.txt)"
+# The old identifiers only on the hosts that hide them: a filter file with one renamed filter (Flip
+# & Rotate Blocks, renamed in G'MIC 4, whose old identifiers gmic_renamed_ids.txt has), described as
+# Natron, by its name or by kNatronOfxHostIsNatron under another name (the filter and its old
+# identifiers), as another host and as an OpenFX 1.4 host, which doesn't call OfxSetHost (the
+# filter only)
+renamed_new=eu.gmic.FlipRotateBlocks
+awk -v id="$renamed_new" '$2 == id { print $1 }' renamed_all.txt > renamed_one.txt
+mkdir -p "$WORK/home-renamed/.config/gmic" "$WORK/home-renamed/gmic"
+printf '#@gui Flip & Rotate Blocks : fx_renamed_test, fx_renamed_test\nfx_renamed_test :\n  f 128\n' > "$WORK/home-renamed/.config/gmic/gmic_ofx.gmic"
+cp "$WORK/home-renamed/.config/gmic/gmic_ofx.gmic" "$WORK/home-renamed/gmic/"
+if [ ! -s renamed_one.txt ]; then
+    echo "FAIL: no old identifier of $renamed_new in gmic_renamed_ids.txt: pick another renamed filter for this test"
+    status=1
+fi
+# renamed_case <name> <expected old identifiers file> [<VAR>=<value>...]
+renamed_case() {
+    local name=$1 olds=$2
+    shift 2
+    local expected=$((1 + $(wc -l < "$olds")))
+    run_host "$WORK/home-renamed" "$expected" "renamed-$name" ${1+"$@"} || true
+    tr -d '\r' < "renamed-$name.log" | sed -n -e 's/^PLUGIN //p' | LC_ALL=C sort > "renamed-$name.ids"
+    tr -d '\r' < "renamed-$name.log" | sed -n -e 's/^OBSOLETE //p' | LC_ALL=C sort > "renamed-$name.obsolete"
+    LC_ALL=C sort "$olds" > "renamed-$name.expected"
+    if ! all_described "renamed-$name" "$expected" || ! grep -qx "$renamed_new" "renamed-$name.ids" ||
+        ! cmp -s "renamed-$name.obsolete" "renamed-$name.expected"; then
+        echo "plug-ins:" $(cat "renamed-$name.ids") "/ hidden:" $(cat "renamed-$name.obsolete")
+        echo "FAIL: old identifiers, $name: expected $renamed_new and the hidden plug-ins" $(cat "renamed-$name.expected")
         status=1
+    else
+        echo "old identifiers, $name: $renamed_new and $(($(wc -l < "$olds"))) hidden plug-ins, as expected"
     fi
-done < renamed.txt
-echo "$renamed old identifiers of renamed filters, hidden plug-ins:" $(cut -d ' ' -f 1 renamed.txt)
+}
+renamed_case natron renamed_one.txt
+renamed_case natron-renamed renamed_one.txt DESCRIBE_HOST_NAME=uk.co.thefoundry.nuke DESCRIBE_HOST_IS_NATRON=1
+renamed_case other-host /dev/null DESCRIBE_HOST_NAME=net.sf.openfx.gmic.describe_plugins
+renamed_case ofx14 /dev/null DESCRIBE_NO_OFXSETHOST=1
 if grep -E "DUPLICATE_PARAM|DUPLICATE_CLIP" describe.log; then
     echo "FAIL: duplicate param/clip definitions (see above)"
     status=1
@@ -368,7 +414,7 @@ fi
 # describe_plugins (one "PUSHBUTTON <id><tab><parameter>" line each), counted, and checked against
 # $PUSH_BUTTON_COUNT if set (ci.yml: a G'MIC bump changes it)
 # (not those of the hidden plug-ins of old identifiers, the same as their filter's)
-tr -d '\r' < describe.log | sed -n -e 's/^PUSHBUTTON //p' | awk -F '\t' 'NR == FNR { old[$1] = 1; next } !($1 in old)' obsolete.txt - > push_buttons.txt
+tr -d '\r' < describe.log | sed -n -e 's/^PUSHBUTTON //p' | awk -F '\t' 'FILENAME == ARGV[1] { old[$1] = 1; next } !($1 in old)' obsolete.txt - > push_buttons.txt
 push_buttons=$(($(wc -l < push_buttons.txt)))
 echo "$push_buttons push buttons, in $(($(cut -f 1 push_buttons.txt | LC_ALL=C sort -u | wc -l))) plug-ins"
 if [ -n "${PUSH_BUTTON_COUNT:-}" ] && [ "$push_buttons" != "$PUSH_BUTTON_COUNT" ]; then
@@ -385,9 +431,9 @@ fi
 # parameter's default: the first frame of its sequence, since Output Offset defaults to 0
 if [ -n "${PLUGIN_LIST:-}" ]; then
     tr -d '\r' < describe.log | sed -n -e 's/^RENDERINFO //p' |
-        awk -F '\t' 'NR == FNR { old[$1] = 1; next } !($1 in old)' obsolete.txt - > "$PLUGIN_LIST"
+        awk -F '\t' 'FILENAME == ARGV[1] { old[$1] = 1; next } !($1 in old)' obsolete.txt - > "$PLUGIN_LIST"
     awk '{ printf "#previewFirst\t%s\n", $0 }' preview_first.txt >> "$PLUGIN_LIST"
-    tr -d '\r' < describe.log | awk -F '\t' 'NR == FNR { old[$1] = 1; next }
+    tr -d '\r' < describe.log | awk -F '\t' 'FILENAME == ARGV[1] { old[$1] = 1; next }
         $1 ~ /^PARAM / && !(substr($1, 7) in old) && $2 == "Input Frame" && $3 == "OfxParamTypeInteger" {
         frame = ""; for (i = 4; i <= NF; i++) if (index($i, "OfxParamPropDefault=") == 1) frame = substr($i, 21)
         printf "#sequence\t%s\t%s\n", substr($1, 7), frame }' obsolete.txt - | LC_ALL=C sort -u >> "$PLUGIN_LIST"
