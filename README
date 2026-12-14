@@ -151,11 +151,15 @@ CI builds the Windows x64 bundle with Visual Studio's compiler (cl.exe), from a 
 environment (vcvars64.bat), with CMake and Ninja, from Git for Windows' bash: the patches of the
 G'MIC sources need its sh and awk in PATH (or -DGMIC_PATCH_SH=<path to sh.exe>). zlib and libpng
 (and expat, for the test hosts of GMIC_BUILD_TESTS) come from vcpkg, at the versions pinned by
-vcpkg.json (its builtin-baseline), as static libraries with the static C runtime:
+vcpkg.json (its builtin-baseline), as static libraries with the static C runtime. The bundle and
+those libraries are compiled for an x86-64 processor with SSE4.2 (x86-64-v2, the minimum
+processor of Natron 2.6): -arch:SSE4.2 in CFLAGS and CXXFLAGS, and the x64-windows-static-sse42
+triplet (vcpkg-triplets/, found through vcpkg-configuration.json, as x64-windows-static with
+/arch:SSE4.2):
 
-    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    CFLAGS=-arch:SSE4.2 CXXFLAGS=-arch:SSE4.2 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
-      -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static
+      -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static-sse42
     cmake --build build
     cmake --install build --prefix <dir>
 
@@ -173,9 +177,10 @@ under the plug-in's licence. /openmp:llvm is not supported.
 
 Windows on Arm (CI builds them weekly, natively on windows-11-arm, from an "ARM64 Native Tools"
 environment, vcvarsall.bat arm64):
-- ARM64: as above, with -DVCPKG_TARGET_TRIPLET=arm64-windows-static. The plug-in is installed
-  into Contents/Win-arm64, a reserved folder of the OFX packaging spec, for native ARM64 hosts.
-- Arm64EC: also with CFLAGS=-arm64EC CXXFLAGS=-arm64EC in the environment, and
+- ARM64: as above, without CFLAGS and CXXFLAGS, with -DVCPKG_TARGET_TRIPLET=arm64-windows-static.
+  The plug-in is installed into Contents/Win-arm64, a reserved folder of the OFX packaging spec,
+  for native ARM64 hosts.
+- Arm64EC: with CFLAGS=-arm64EC CXXFLAGS=-arm64EC in the environment instead, and
   -DVCPKG_TARGET_TRIPLET=arm64ec-windows-static (vcpkg-triplets/, found through
   vcpkg-configuration.json): Contents/Win-arm64ec, for Arm64EC hosts (and x64 hosts running under
   emulation, which also look there).
@@ -195,11 +200,16 @@ Weekly builds: the weekly CI run (or a CI run dispatched on master) publishes th
 their test logs on the natron_testing pre-release
 (https://github.com/NatronGitHub/openfx-gmic/releases/tag/natron_testing), each one when its own
 build and tests have passed:
-- Linux x86_64, built on Rocky Linux 9: needs glibc 2.34 or later (EL9, Ubuntu 22.04, ...), the
-  Natron 2.6 baseline;
+- Linux x86_64, built on Rocky Linux 9: needs an x86-64 processor with SSE4.2 and glibc 2.34 or
+  later (EL9, Ubuntu 22.04, ...), the Natron 2.6 baseline;
 - macOS arm64, built with Natron's macOS SDK: needs macOS 14.0 or later; remove the quarantine
   from the unzipped bundle before use (xattr -dr com.apple.quarantine GMIC4.ofx.bundle);
-- Windows: the bundle for x64, Arm64EC and ARM64 hosts above.
+- Windows: the bundle for x64, Arm64EC and ARM64 hosts above; x64 hosts need an x86-64
+  processor with SSE4.2 (on an older one, the host stops with an illegal-instruction error when
+  it loads or renders with the plug-in).
+To check whether a processor has SSE4.2 (x86-64-v2), see
+https://natron.readthedocs.io/en/rb-2.6/guide/getstarted-installation.html#checking-the-processor
+(and the processors of each level: https://en.wikipedia.org/wiki/X86-64#Microarchitecture_levels).
 openfx-gmic-build-rocky9-testing.zip, openfx-gmic-build-macos-testing.zip and
 openfx-gmic-build-windows_msvc-testing.zip are the latest ones, and
 openfx-gmic-master-<OS>-<arch>-<YYYYMMDD>-<commit>.zip the dated ones, kept 30 days (the two

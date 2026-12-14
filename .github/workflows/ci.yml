@@ -847,11 +847,16 @@ jobs:
           compression-level: 0
 
   # Windows x64 with MSVC (Visual Studio's cl.exe, Ninja, from Git for Windows' bash, whose sh and awk
-  # apply the patches): static zlib, libpng (and expat, for the test hosts) from vcpkg's
-  # x64-windows-static triplet, pinned by vcpkg.json's builtin-baseline, and the static C runtime
-  # (/MT). OpenMP is MSVC's /openmp: the bundle ships the redistributable vcomp140.dll next to
-  # GMICn.ofx. GMICn.ofx may only import KERNEL32, OPENGL32 (the point handles, openfx-supportext's
-  # overlay, GPL builds), SHELL32 and VCOMP140.
+  # apply the patches): static zlib, libpng (and expat, for the test hosts) from the
+  # x64-windows-static-sse42 triplet (vcpkg-triplets/), pinned by vcpkg.json's builtin-baseline, and
+  # the static C runtime (/MT). The plug-in and those libraries are compiled for an x86-64 processor
+  # with SSE4.2 (x86-64-v2, Natron 2.6's baseline): -arch:SSE4.2 in CFLAGS and CXXFLAGS (which CMake
+  # adds to its default flags; -arch, as -arm64EC in windows-arm: the MSYS runtime of Git for
+  # Windows' bash may convert a /arch value as a path) and /arch:SSE4.2 in the triplet. This job
+  # only: the Arm64EC code of the Arm64X build (windows-arm) is not x64 code. OpenMP is MSVC's
+  # /openmp: the bundle ships the redistributable vcomp140.dll next to GMICn.ofx. GMICn.ofx may only
+  # import KERNEL32, OPENGL32 (the point handles, openfx-supportext's overlay, GPL builds), SHELL32
+  # and VCOMP140.
   windows:
     name: Windows x64 (MSVC)
     runs-on: windows-2025
@@ -863,7 +868,9 @@ jobs:
       run:
         shell: bash -eo pipefail {0}
     env:
-      VCPKG_TRIPLET: x64-windows-static
+      VCPKG_TRIPLET: x64-windows-static-sse42
+      CFLAGS: -arch:SSE4.2
+      CXXFLAGS: -arch:SSE4.2
     steps:
       - uses: actions/checkout@v5
         with:
@@ -877,11 +884,14 @@ jobs:
       - uses: ./.github/actions/vcpkg
         with:
           key-prefix: vcpkg-${{ env.VCPKG_TRIPLET }}
-          key-hash: ${{ hashFiles('vcpkg.json') }}
+          key-hash: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-triplets/x64-*') }}
       - name: Build (release, OpenMP)
         run: |
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
+          # (the flags reach CMake; an MSVC that didn't know -arch:SSE4.2 would warn D9002)
+          [ "$(grep -cE '^CMAKE_(C|CXX)_FLAGS:STRING=.*-arch:SSE4\.2' build/CMakeCache.txt)" = 2 ] ||
+            { grep -E '^CMAKE_(C|CXX)_FLAGS:' build/CMakeCache.txt; echo "FAIL: no -arch:SSE4.2 in CMAKE_C_FLAGS and CMAKE_CXX_FLAGS"; exit 1; }
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
@@ -1141,7 +1151,7 @@ jobs:
       - uses: ./.github/actions/vcpkg
         with:
           key-prefix: vcpkg-arm
-          key-hash: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-triplets/*') }}
+          key-hash: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-triplets/arm64*') }}
       - name: Build ARM64 (and the Arm64X linker inputs)
         run: |
           mkdir -p arm64x

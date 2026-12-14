@@ -893,9 +893,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 else()
   set(GMIC_STATIC_DEPS OFF)
 endif()
-# MSVC: zlib and libpng through CMake's FindZLIB and FindPNG, with no pkg-config: e.g. vcpkg's
-# x64-windows-static triplet (static libraries built with /MT), with the vcpkg.json manifest and
-# vcpkg's toolchain file (see README). FFT=fftw3 still uses pkg-config.
+# MSVC: zlib and libpng through CMake's FindZLIB and FindPNG, with no pkg-config: e.g. the
+# x64-windows-static-sse42 vcpkg triplet (vcpkg-triplets/: static libraries built with /MT and
+# /arch:SSE4.2), with the vcpkg.json manifest and vcpkg's toolchain file (see README). FFT=fftw3
+# still uses pkg-config.
 if(MSVC AND NOT GMIC_FFT STREQUAL "fftw3")
   find_package(ZLIB REQUIRED)
   find_package(PNG REQUIRED)
