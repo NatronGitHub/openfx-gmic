@@ -1031,6 +1031,11 @@ jobs:
       run:
         shell: msys2 {0}
     env:
+      # for an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
+      # nocona): the plug-in and the test programs, which CMake builds; MSYS2's zlib, libpng and
+      # libgomp DLLs stay as MSYS2 builds them
+      CFLAGS: -march=x86-64-v2
+      CXXFLAGS: -march=x86-64-v2
       # ccache, as in the linux job (no CCACHE_BASEDIR: the workspace's path is the same in every
       # run, and the build's paths are D:/a/..., the workspace's D:\a\...)
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -1072,6 +1077,9 @@ jobs:
           set -eo pipefail
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$(cygpath -m "$PWD")" \
             -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
+          # (the flags reach CMake, as in the windows job)
+          [ "$(grep -cE '^CMAKE_(C|CXX)_FLAGS:STRING=.*-march=x86-64-v2' build/CMakeCache.txt)" = 2 ] ||
+            { grep -E '^CMAKE_(C|CXX)_FLAGS:' build/CMakeCache.txt; echo "FAIL: no -march=x86-64-v2 in CMAKE_C_FLAGS and CMAKE_CXX_FLAGS"; exit 1; }
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
