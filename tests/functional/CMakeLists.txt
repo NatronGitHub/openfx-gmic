@@ -73,6 +73,12 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 # zlib (and libpng, unused) as the plug-in finds them (pkg-config, see CMakeLists.txt)
 target_link_libraries(gmic_cli PRIVATE PkgConfig::GMIC_DEPS Threads::Threads)
+# OpenMP as in the plug-in, so that gmic_fix_tests' checks of the results with several threads
+# (cimg-patchmatch-grid.sh) can fail (gmic_cli is not built on Windows, see above)
+if(OFX_USE_OPENMP)
+  ofx_target_openmp(gmic_cli REQUIRED)
+  target_compile_definitions(gmic_cli PRIVATE cimg_use_openmp)
+endif()
 
 # fft_smoke: the default FFT (pocketfft) on a 720x576 image, not a power of two (which CImg's own
 # FFT rejects): FFT round trip, Fourier Transform, Bandpass

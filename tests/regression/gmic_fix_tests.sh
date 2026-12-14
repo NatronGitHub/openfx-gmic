@@ -69,6 +69,36 @@ check CImg#516 "equalize leaves the values outside [vmin,vmax] unchanged" "-0.5,
   '(-0.5,0.5,1.5)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
 check CImg#516 "equalize leaves NaN values unchanged" "0.5,nan,1" \
   '(0,nan,1)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
+# threads_check <issue> <description> <gmic arguments>...: <issue> as in check; image [0], as
+# the arguments leave it (after 'srand 1': G'MIC seeds its generator from the time at startup), is
+# the same with 2, 4, 8 and 16 OpenMP threads as with 1. Without OpenMP, these checks cannot fail.
+threads_check() {
+  local issue=$1 what=$2 n
+  shift 2
+  rm -f "$WORK/threads1.cimg"
+  OMP_NUM_THREADS=1 check "$issue" "$what, 1 thread" "ok" srand 1 "$@" o[0] threads1.cimg e ok
+  for n in 2 4 8 16; do
+    OMP_NUM_THREADS=$n check "$issue" "$what, $n threads as 1" "0" srand 1 "$@" i threads1.cimg -[0] [-1] \
+      abs[0] e '{0,iM}'
+  done
+}
+# matchpatch (2D): the map is the same with any number of threads, from a random initialization
+# with a patch penalty, and from a guide (as syntexturize_matchpatch) (with the bug, the map
+# depended on the number of threads, and varied at each run with more than one thread).
+# https://github.com/NatronGitHub/openfx-gmic/issues/396: patches/cimg-patchmatch-grid.sh and
+# patches/gmic-matchpatch-grid.sh
+threads_check '#396' "matchpatch, random initialization and penalty" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' +rotate 30,1,2 matchpatch[0] [1],5,5,1,6,4,1
+threads_check '#396' "matchpatch from a guide" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' +rotate 30,1,2 128,128,1,2,'c?y:x' \
+  matchpatch[0] [1],5,5,1,6,4,0,0,[2]
+# matchpatch reads G'MIC's variable _matchpatch_grid (the plug-in's Reproducible Results), at one
+# thread, where CImg's code is deterministic too: 4 gives the map of the default (unset), 0 another
+# one, CImg's (patches/gmic-matchpatch-grid.sh: the hook cimg_matchpatch_grid())
+OMP_NUM_THREADS=1 check '#396' "matchpatch follows _matchpatch_grid (4 as unset, 0 CImg's code)" "0,1" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' +rotate 30,1,2 \
+  srand 1 +matchpatch[0] [1],5,5,1,6,4,1 _matchpatch_grid=4 srand 1 +matchpatch[0] [1],5,5,1,6,4,1 \
+  _matchpatch_grid=0 srand 1 +matchpatch[0] [1],5,5,1,6,4,1 -[3] [2] -[4] [2] abs[3,4] e '{3,iM},{4,iM>0}'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):

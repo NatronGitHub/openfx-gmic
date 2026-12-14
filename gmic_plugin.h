@@ -37,6 +37,13 @@ constexpr float kGmicValueScale = 255.f;
 // the parameters that the clip preferences depend on (see pluginSetup and getClipPreferences)
 constexpr const char* kAnimateSeedParam = "Animate Random Seed";
 constexpr const char* kOutputLayerParam = "Output Layer";
+// patch matching (G'MIC's matchpatch) in a fixed grid of tiles, whose result doesn't depend on
+// the threads (issue #396, see pluginSetup)
+constexpr const char* kReproducibleParam = "Reproducible Results";
+constexpr bool kReproducibleDefault = true; // on: compositing must be reproducible (issue #396)
+// the tiles per side of the grid with Reproducible Results on (also the default of gmic_cli, in
+// patches/gmic-matchpatch-grid.sh): the results depend on it, so changing it changes the images
+constexpr int kReproducibleGrid = 4;
 // renders with the filter's preview command (see pluginProcess); the OFX glue enables the
 // parameters that only the preview command uses (Parameter::draftModeOnly) when it is on
 constexpr const char* kDraftModeParam = "Preview/Draft Mode";

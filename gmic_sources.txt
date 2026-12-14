@@ -39,11 +39,21 @@ POCKETFFT_PATCHES =
 #   (one bin lower before: results too dark by up to one level), and leaves the values outside
 #   its range, and NaN values, unchanged (on ARM, the bug mapped NaN to a finite value)
 #   (https://github.com/GreycLab/CImg/issues/516)
+# - cimg-patchmatch-grid.sh: matchpatch (2D) can run in a fixed grid of tiles, so that its result
+#   is the same at each run, whatever the number of threads (its propagation read the matches and
+#   the penalties that other threads update); gmic-matchpatch-grid.sh below sets the grid through
+#   the hook cimg_matchpatch_grid() (0 by default: CImg's code)
+#   (https://github.com/NatronGitHub/openfx-gmic/issues/396)
 # G'MIC 4.1.1 has the fix of cimg-run-realloc.sh (#243), and 4.1.0 those of the other patches that
 # 4.0.8 needed (#329).
-CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh
+CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh
 
 # The same for G'MIC's own sources, applied after CIMG_PATCHES: on gmic.cpp, or on gmic.h for an
-# item "patches/<script>:gmic.h". None: G'MIC 4.1.1 has the fix of gmic-msvc-omp-atomic-read.sh
-# (gmic.h), and 4.1.0 those of the gmic.cpp patches that 4.0.8 needed.
-GMIC_PATCHES =
+# item "patches/<script>:gmic.h":
+# - gmic-matchpatch-grid.sh (gmic.h): the hook of cimg-patchmatch-grid.sh reads G'MIC's variable
+#   _matchpatch_grid (the plug-in's Reproducible Results): 'matchpatch' runs in its grid with as
+#   many tiles per side (4 if unset; 0: CImg's code)
+#   (https://github.com/NatronGitHub/openfx-gmic/issues/396)
+# G'MIC 4.1.1 has the fix of gmic-msvc-omp-atomic-read.sh (gmic.h), and 4.1.0 those of the gmic.cpp
+# patches that 4.0.8 needed.
+GMIC_PATCHES = patches/gmic-matchpatch-grid.sh:gmic.h
