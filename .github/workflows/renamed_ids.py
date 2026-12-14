@@ -26,14 +26,19 @@ src/gmic_stdlib.gmic (G'MIC 2). They are read with today's parser, which hides s
 an older plug-in showed (2.8.4's Add Grain, Light Leaks and Stylize, which write into G'MIC's
 cache): a renamed filter among those is missed. And openfx-gmic's G'MIC 2 builds (Natron 2.3.15
 to 2.5) embedded their own copy of the filters (gmic-community's libcgmic/gmic_stdlib_gmic.h),
-which may differ from the tarball's. Releases before G'MIC 2.8.4 (Natron 2.3.14 and earlier) are not compared.
+which may differ from the tarball's.
+
+The earlier releases are only the G'MIC releases of official Natron releases, NATRON_RELEASES
+(openfx-gmic's Natron-* tags): those that only openfx-gmic's weekly and testing builds had, such
+as G'MIC 4.0.7 to 4.1.0, are not compared, and the script refuses them.
 
 Each tarball must have the SHA-256 that gmic_sources.txt (GMICSRC_SHA256_<version>) or the
 current output file gives its version; get them where CMakeLists.txt does (the GitHub release of
 GreycLab/gmic, gmic.eu, or the MacPorts distfiles mirror).
 
-Run on each G'MIC bump (gmic_sources.txt), with the new release first, then every earlier release
-that the file lists (the replaced release is its current one), and commit the regenerated file.
+Run on each G'MIC bump (gmic_sources.txt), with the new release first, then the releases of
+NATRON_RELEASES (add the replaced release there first if an official Natron release shipped it),
+and commit the regenerated file.
 
 usage: renamed_ids.py <output file> <current tarball> <earlier tarball>...
 """
@@ -52,6 +57,12 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _HELPERS = os.path.join(_HERE, '..', '..', 'Helpers')
 
 Filter = collections.namedtuple('Filter', 'id group command preview params')
+
+# The G'MIC releases of official Natron releases, the only earlier releases compared: version: the
+# Natron releases that shipped it (openfx-gmic's Natron-* tags)
+NATRON_RELEASES = {
+    '2.8.4': 'Natron 2.3.15 to 2.5.0',
+}
 
 
 def header_text(header):
@@ -189,13 +200,20 @@ def known_checksums(sources, output):
     return known
 
 
+def _version_key(version):
+    """Returns the key that sorts G'MIC versions ('2.8.4') numerically."""
+    return tuple(int(n) for n in version.split('.'))
+
+
 def main():
     """Checks the tarballs, compares their filters and writes the output file.
 
     The first tarball is the current release, the others the earlier ones, in order of
     preference: an old identifier that several earlier releases have is paired by the first.
-    Fails (argparse's error) on a tarball whose name has no version, or whose SHA-256 the
-    repository doesn't give or gives another (known_checksums).
+    Fails (argparse's error) on a tarball whose name has no version, on an earlier one that no
+    official Natron release shipped (NATRON_RELEASES), when a release of NATRON_RELEASES has no
+    tarball, or on a tarball whose SHA-256 the repository doesn't give or gives another
+    (known_checksums).
     """
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -210,6 +228,16 @@ def main():
             parser.error('%s: expected gmic_<version>.tar.gz' % path)
         return m.group(1)
 
+    natron_releases = ', '.join(sorted(NATRON_RELEASES, key=_version_key))
+    for path in args.earlier:
+        if version(path) not in NATRON_RELEASES:
+            parser.error('%s: no official Natron release shipped G\'MIC %s (NATRON_RELEASES: %s)' % (
+                path, version(path), natron_releases))
+    missing = set(NATRON_RELEASES) - {version(path) for path in args.earlier}
+    if missing:
+        parser.error('no tarball of G\'MIC %s, which official Natron releases shipped '
+                     '(NATRON_RELEASES: %s)' % (', '.join(sorted(missing, key=_version_key)),
+                                                natron_releases))
     known = known_checksums(os.path.join(_HERE, '..', '..', 'gmic_sources.txt'), args.output)
     checksums = {}
     for path in [args.current] + args.earlier:

@@ -241,13 +241,13 @@ The filters come from the first of these that the plug-in can use:
 A user file (or the update file) replaces the whole filter list. Plug-in identifiers come from
 the filter names. When G'MIC renames a filter, the plug-in keeps its earlier identifiers
 (gmic_renamed_ids.txt, e.g. eu.gmic.FlipRotateBlocs for Flip & Rotate Blocks; those of the
-releases since G'MIC 2.8.4, i.e. Natron 2.3.15 and later) as hidden plug-ins, the same filter with
-the same parameters, so that projects saved with them still load. Natron, and the hosts that
-follow OpenFX's kOfxImageEffectPluginPropObsolete, don't show them in their menus; other hosts
-list each one next to its filter, with the same name in the same group (its description gives
-the current identifier). Projects keep the identifier they were saved with. A parameter that
-G'MIC renamed too (e.g. Blur [Depth-Of-Field]'s Depth-of-Field Type, now Depth-Of-Field Type)
-gets its default value.
+G'MIC releases of official Natron releases, i.e. of the projects of Natron 2.3.15 and later) as
+hidden plug-ins, the same filter with the same parameters, so that projects saved with them
+still load. Natron, and the hosts that follow OpenFX's kOfxImageEffectPluginPropObsolete, don't
+show them in their menus; other hosts list each one next to its filter, with the same name in the
+same group (its description gives the current identifier). Projects keep the identifier they were
+saved with. A parameter that G'MIC renamed too (e.g. Blur [Depth-Of-Field]'s Depth-of-Field Type,
+now Depth-Of-Field Type) gets its default value.
 The commands that the file defines are passed to G'MIC on every render, as in G'MIC-Qt, so its
 filters can call them; they replace the built-in commands of the same name. A copy of an older
 gmic_stdlib.gmic thus runs its own, older commands, not those of the plug-in's G'MIC. The
@@ -773,9 +773,9 @@ CI also checks the build with these tools of .github/workflows:
   renamed filter (gmic_renamed_ids.txt), which must be the same plug-in as the filter's. It also
   checks that every plug-in's version is G'MIC's major.minor (check_versions.sh).
 - renamed_ids.py writes gmic_renamed_ids.txt from the tarballs of the current G'MIC release and of
-  the earlier ones that openfx-gmic was built with (G'MIC 2.8.4, then 4.0.7 and later), checked
-  against their SHA-256: run it on each G'MIC bump (see gmic_sources.txt) and commit the file. The
-  configure step fails when the file was made for another G'MIC release
+  the G'MIC releases of official Natron releases (listed in the script), checked against their
+  SHA-256: run it on each G'MIC bump (see gmic_sources.txt) and commit the file. The configure
+  step fails when the file was made for another G'MIC release
   (-DGMIC_RENAMED_IDS_CHECK=OFF for other filters, e.g. G'MIC's develop branch), and the describe
   test when one of its new identifiers is no filter, or an old one is (RENAMED_IDS_CHECK=0 there).
 - hotfix_compare.sh <describe log> <gmic_stdlib_community.h> checks that the plug-in and
