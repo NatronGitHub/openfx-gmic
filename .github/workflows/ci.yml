@@ -370,7 +370,14 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DOFX_PYTHON_BINDINGS=ON \
-            -DPython_EXECUTABLE=/usr/bin/python3
+            -DPython_EXECUTABLE=/usr/bin/python3 -DOFX_X86_64_V2=ON
+          # OFX_X86_64_V2: the plug-in and what it builds of openfx's (openfx::Support, hostDemo, the
+          # ofxh module) for an x86-64 processor with SSE4.2 (x86-64-v2), the packages' baseline
+          # (Ubuntu 24.04's GCC defaults to x86-64, v1; Rocky Linux 9's, in linux-rocky9, to v2).
+          # Every compile command of the plug-in (its sources, SupportExt's and openfx::Support's) has
+          # the flag
+          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
+            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -847,9 +854,13 @@ jobs:
           compression-level: 0
 
   # Windows x64 with MSVC (Visual Studio's cl.exe, Ninja, from Git for Windows' bash, whose sh and awk
-  # apply the patches): static zlib, libpng (and expat, for the test hosts) from vcpkg's
-  # x64-windows-static triplet, pinned by vcpkg.json's builtin-baseline, and the static C runtime
-  # (/MT). OpenMP is MSVC's /openmp: the bundle ships the redistributable vcomp140.dll next to
+  # apply the patches): static zlib, libpng (and expat, for the test hosts) from the
+  # x64-windows-static-sse42 triplet (vcpkg-triplets/), pinned by vcpkg.json's builtin-baseline, and
+  # the static C runtime (/MT). The plug-in and those libraries are compiled for an x86-64 processor
+  # with SSE4.2 (x86-64-v2, Natron 2.6's baseline): openfx's OFX_X86_64_V2 (/arch:SSE4.2 on the
+  # plug-in and on what it builds of openfx's) and /arch:SSE4.2 in the triplet (vcpkg builds its
+  # ports outside CMake). This job only: the Arm64EC code of the Arm64X build (windows-arm) is not
+  # x64 code. OpenMP is MSVC's /openmp: the bundle ships the redistributable vcomp140.dll next to
   # GMICn.ofx. GMICn.ofx may only import KERNEL32, OPENGL32 (the point handles, openfx-supportext's
   # overlay, GPL builds), SHELL32 and VCOMP140.
   windows:
@@ -863,7 +874,7 @@ jobs:
       run:
         shell: bash -eo pipefail {0}
     env:
-      VCPKG_TRIPLET: x64-windows-static
+      VCPKG_TRIPLET: x64-windows-static-sse42
     steps:
       - uses: actions/checkout@v5
         with:
@@ -877,11 +888,15 @@ jobs:
       - uses: ./.github/actions/vcpkg
         with:
           key-prefix: vcpkg-${{ env.VCPKG_TRIPLET }}
-          key-hash: ${{ hashFiles('vcpkg.json') }}
+          key-hash: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-triplets/x64-*') }}
       - name: Build (release, OpenMP)
         run: |
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON \
+            -DOFX_X86_64_V2=ON
+          # (every compile command of the plug-in has the flag, as in the linux job)
+          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=/arch:SSE4.2 '{ n++; m += index($0, " " f " ") > 0 }
+            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
@@ -1037,8 +1052,9 @@ jobs:
         with:
           msystem: UCRT64
           update: true
+          # (diffutils and perl: describe_plugins.sh's cmp, diff and perl)
           install: >-
-            git
+            git diffutils perl
             mingw-w64-ucrt-x86_64-cc mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-libgomp
             mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-zlib
@@ -1061,7 +1077,13 @@ jobs:
         run: |
           set -eo pipefail
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$(cygpath -m "$PWD")" \
-            -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
+            -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DOFX_X86_64_V2=ON
+          # OFX_X86_64_V2: the plug-in and what it builds of openfx's (openfx::Support, hostDemo) for
+          # an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
+          # nocona); MSYS2's zlib, libpng and libgomp DLLs stay as MSYS2 builds them. Every compile
+          # command of the plug-in has the flag, as in the linux job
+          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
+            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -1141,7 +1163,7 @@ jobs:
       - uses: ./.github/actions/vcpkg
         with:
           key-prefix: vcpkg-arm
-          key-hash: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-triplets/*') }}
+          key-hash: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'vcpkg-triplets/arm64*') }}
       - name: Build ARM64 (and the Arm64X linker inputs)
         run: |
           mkdir -p arm64x

@@ -72,6 +72,9 @@ int main(int argc, char** argv)
 {
     const int minPlugins = argc > 1 ? std::atoi(argv[1]) : 1;
 
+    // only the bundle under test (OFX_PLUGIN_PATH), not the plug-ins installed in the standard OFX
+    // folders, as hostDemo --no-std-paths in the render test
+    PluginCache::useStdOFXPluginsLocation(false);
     PluginCache::getPluginCache()->setCacheVersion("gmicDescribePluginsV1");
     DescribeHost host;
     ImageEffect::PluginCache cache(&host);

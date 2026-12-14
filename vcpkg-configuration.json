@@ -1,4 +1,4 @@
 {
-  "$comment": "vcpkg-triplets/: arm64ec-windows-static, for the Arm64EC and Arm64X MSVC builds (see README)",
+  "$comment": "vcpkg-triplets/: x64-windows-static-sse42, for the x64 MSVC builds (x86-64 with SSE4.2), and arm64ec-windows-static, for the Arm64EC and Arm64X MSVC builds (see README)",
   "overlay-triplets": [ "./vcpkg-triplets" ]
 }
