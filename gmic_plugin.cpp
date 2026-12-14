@@ -1586,42 +1586,35 @@ static bool statusNumber(const string& text, bool integer, double& v)
 	return std::fabs(v) <= (double)std::numeric_limits<float>::max();
 }
 
-// The G'MIC argument of text, file, folder and value() parameter i (its kParamFlagsText* flags), quoted
-static string quotedArgument(const GlobalData* globalDataP, int i, string s)
+// The G'MIC argument of a text, file, folder or value() parameter whose value is s, quoted as
+// G'MIC-Qt's quotedString() quotes each of them: only the double quotes that are not escaped yet
+// are escaped (or a text containing one, e.g. G'MIC code, ends the argument early); backslashes
+// and newlines are kept. G'MIC's parser keeps a backslash and the character after it, unless that
+// is one of $ { } , " or a space, so a Windows path ("C:\Users\me") reaches the filter as it is,
+// and a status that gives it back gives the same path; a text's escape sequences are left to the
+// filter ("\251" is a ©), and a "#" comment in multi-line G'MIC code ends at its line
+static string quotedArgument(string s)
 {
-	const int f = globalDataP->param[i].flags;
-	if (f == kParamFlagsTextFile || f == kParamFlagsTextFolder || f == kParamFlagsTextFileIn ||
-		f == kParamFlagsTextFileOut) {
-		// file or folder: G'MIC un-escapes \ and \" inside "...", so escape backslashes
-		// (Windows paths, which G'MIC-Qt gets with '/' from Qt) then double quotes
-		strReplace(s, "\\", "\\\\");
-		strReplace(s, "\"", "\\\"");
-	} else {
-		// text and value: as G'MIC-Qt (quotedString()), only escape the double quotes
-		// that are not escaped yet (or a text containing one, e.g. G'MIC code, ends the
-		// argument early), and keep the backslashes and newlines for G'MIC to decode:
-		// "\251" is a ©, and a "#" comment in multi-line G'MIC code ends at its line
-		strReplace(s, "\r\n", "\n");
-		strReplace(s, "\r", "\n");
-		string q;
-		bool escaped = false;
-		for (size_t k = 0; k < s.size(); ++k) {
-			if (escaped) {
-				escaped = false;
-			} else if (s[k] == '\\') {
-				escaped = true;
-			} else if (s[k] == '"') {
-				q += '\\';
-			}
-			q += s[k];
+	strReplace(s, "\r\n", "\n");
+	strReplace(s, "\r", "\n");
+	string q;
+	bool escaped = false;
+	for (size_t k = 0; k < s.size(); ++k) {
+		if (escaped) {
+			escaped = false;
+		} else if (s[k] == '\\') {
+			escaped = true;
+		} else if (s[k] == '"') {
+			q += '\\';
 		}
-		// a trailing odd backslash ("C:\temp\") would escape the closing quote and run
-		// into the next argument: double it, so that it stays literal (G'MIC-Qt has
-		// this bug)
-		if (escaped) q += '\\';
-		s.swap(q);
+		q += s[k];
 	}
-	return "\"" + s + "\"";
+	// a trailing odd backslash ("C:\") would escape the closing quote and run into the next
+	// argument: double it, as G'MIC-Qt's escapeUnescapedQuotes() does. The parser keeps both, so
+	// the filter gets "C:\\", and a status that gives it back turns the value into "C:\\" once;
+	// that even count is then stable
+	if (escaped) q += '\\';
+	return "\"" + q + "\"";
 }
 
 // The filter parameters passed to G'MIC, in order (isGmicArgument): the parameters of the
@@ -1962,15 +1955,15 @@ static string gmicArgument(const SequenceData* sequenceDataP, const GlobalData* 
 		// a folder() in one of the plug-in's measuring runs: its copy in their temporary folder; a
 		// fileout(): a file of the same name in it, empty if the user's is (ScratchFolders)
 		if (!sequenceDataP->scratchFolder.empty()) {
-			if (isFolderParam(globalDataP, i)) return quotedArgument(globalDataP, i, scratchCopyOf(sequenceDataP->scratchFolder, i));
+			if (isFolderParam(globalDataP, i)) return quotedArgument(scratchCopyOf(sequenceDataP->scratchFolder, i));
 			if (isFileOutParam(globalDataP, i) && !text.empty()) {
 				const size_t slash = text.find_last_of("/\\");
 				const string name = slash == string::npos ? text : text.substr(slash + 1);
-				return quotedArgument(globalDataP, i,
+				return quotedArgument(
 					sequenceDataP->scratchFolder + "/" + (name.empty() ? string("file") : name));
 			}
 		}
-		return quotedArgument(globalDataP, i, isFolderParam(globalDataP, i) ? userFolder(sequenceDataP, i) : text);
+		return quotedArgument(isFolderParam(globalDataP, i) ? userFolder(sequenceDataP, i) : text);
 	}
 	case ParamType::Color: {
 		// each channel clamped to 0..255, as G'MIC-Qt's colors (a host's color widget may accept a

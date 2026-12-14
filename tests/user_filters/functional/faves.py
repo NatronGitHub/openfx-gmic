@@ -122,7 +122,7 @@ def check_faves(host, plugins, work):
     Returns:
         A list of problems, empty if the faves gave the expected parameters and outputs.
     """
-    path = os.path.join(work, 'home', '.config', 'gmic', harness.FAVES_FILE)
+    path = os.path.join(harness.gmic_folder(work), harness.FAVES_FILE)
     # (with a byte-order mark, which G'MIC-Qt's reader skips)
     with open(path, 'w', encoding='utf-8-sig') as f:
         json.dump(FAVES, f, indent=4)

@@ -5,10 +5,11 @@
 # and gmic.cpp, and the build's standard library: the build's gmic_cli, see CMakeLists.txt).
 # Usage: gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h>
 # GMIC_TIMEOUT=<command>: GNU timeout under another name (default timeout; e.g. gtimeout)
-# Each check runs a repro of an openfx-gmic issue (or pull request) and compares its output with
-# the expected one; each group names the upstream issue and the local fix that covers it, and goes
-# away with the fix once an upstream release has it. The checks load the hot fixes that the
-# plug-in applies to that standard library (hotfix_blocks.py). Fails if any check fails.
+# Each check runs a repro of an openfx-gmic issue (or of the upstream issue, when there is no
+# openfx-gmic one) and compares its output with the expected one; each group names the upstream
+# issue and the local fix that covers it, and goes away with the fix once an upstream release has
+# it. The checks load the hot fixes that the plug-in applies to that standard library
+# (hotfix_blocks.py). Fails if any check fails.
 set -uo pipefail
 # (absolute: the checks run in the work directory)
 abspath() { case $1 in /*) printf '%s\n' "$1";; *) printf '%s\n' "$PWD/$1";; esac; }
@@ -22,7 +23,8 @@ load=(m "$WORK/hotfixes.gmic")
 mkdir "$WORK/home"
 status=0
 
-# check <issue> <description> <expected output> <gmic arguments>...: gmic must succeed, and the
+# check <issue> <description> <expected output> <gmic arguments>...: <issue> is '#<n>' (an
+# openfx-gmic issue) or <repository>#<n> (an upstream one); gmic must succeed, and the
 # last line of its output be <expected>, or, for '!~<regex>', be non-empty and not match the
 # extended regular expression, or, for '~<regex>', match it
 # (CHECK_TIMEOUT=<seconds> check ...: a shorter timeout than 300 s, for a check whose bug is a hang)
@@ -46,9 +48,9 @@ check() {
     out="$out (exit status $rc)"
   fi
   if [ $ok = 1 ]; then
-    echo "OK   #$issue $what"
+    echo "OK   $issue $what"
   else
-    echo "FAIL #$issue $what: got '$out', expected '$expected'"
+    echo "FAIL $issue $what: got '$out', expected '$expected'"
     status=1
   fi
 }
@@ -59,13 +61,13 @@ check() {
 # [vmin,vmax] unchanged (with the bug, those in the first or last bin were mapped), and NaN values
 # too (with the bug, mapped to a finite value on ARM: the NaN check fails there only).
 # https://github.com/GreycLab/CImg/issues/516: patches/cimg-equalize-bins.sh
-check 365 "equalize looks a value up in its histogram bin" "1,1" \
+check CImg#516 "equalize looks a value up in its histogram bin" "1,1" \
   2,1,1,1,0.6 equalize 2,0,1 e '{i(0)},{i(1)}'
-check 365 "equalize: bins of 0.25 and 0.75, and vmax in the last bin" "0.25,0.5,1,1" \
+check CImg#516 "equalize: bins of 0.25 and 0.75, and vmax in the last bin" "0.25,0.5,1,1" \
   '(0,0.25,0.75,1)' equalize 4,0,1 e '{i(0)},{i(1)},{i(2)},{i(3)}'
-check 365 "equalize leaves the values outside [vmin,vmax] unchanged" "-0.5,1,1.5" \
+check CImg#516 "equalize leaves the values outside [vmin,vmax] unchanged" "-0.5,1,1.5" \
   '(-0.5,0.5,1.5)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
-check 365 "equalize leaves NaN values unchanged" "0.5,nan,1" \
+check CImg#516 "equalize leaves NaN values unchanged" "0.5,nan,1" \
   '(0,nan,1)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
@@ -73,7 +75,7 @@ check 365 "equalize leaves NaN values unchanged" "0.5,nan,1" \
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
 # which G'MIC 4.1.0 no longer reads as 'l[]').
 # https://github.com/GreycLab/gmic-community/issues/322: the hot fix fx_rep_imgs2mapvals_preview
-check 333 "Map from Reference from a file (fx_rep_imgs2mapvals_preview)" "~^1,64,64,4,.*Available for Export!" \
+check '#333' "Map from Reference from a file (fx_rep_imgs2mapvals_preview)" "~^1,64,64,4,.*Available for Export!" \
   64,64,1,3,'[x,y,x+y]*2' o ref.cimg rm 64,64,1,3,x _preview_area_width=64 _preview_area_height=64 \
   fx_rep_imgs2mapvals_preview '1,0,"ref.cimg","",1,0,0,0,0,".","output",0,"","",50,0,0,"","","","","","","0,0","","",0,0' \
   e '{$!},{w},{h},{s},${}'
@@ -82,14 +84,14 @@ check 333 "Map from Reference from a file (fx_rep_imgs2mapvals_preview)" "~^1,64
 # https://github.com/GreycLab/gmic-community/issues/323: the hot fix
 # fx_rep_premade_palette_preview
 for ext in 0:gpl 1:txt 2:pal; do
-  check 334 "Premade Palette's Export Palette, .${ext#*:} (fx_rep_premade_palette_preview)" "1,0,1,32,32" \
+  check '#334' "Premade Palette's Export Palette, .${ext#*:} (fx_rep_premade_palette_preview)" "1,0,1,32,32" \
     32,32,1,3,128 fx_rep_premade_palette_preview 1,1,1,16,12,0,2,0,0,1,.,mypal,${ext%%:*},1,,,,1 \
     e "{isfile('mypal.${ext#*:}')},{isfile('.${ext#*:}')},{\$!},{w},{h}"
 done
 # Marquetry with a single piece (Piece Size 64 on a 64x64 image): finite values, not uniform (with
 # the bug, NaN everywhere).
 # https://github.com/GreycLab/gmic/issues/238: the hot fix _fx_marquetry_render
-check 335 "Marquetry with a single piece (_fx_marquetry_render)" "64,64,3,1,1" \
+check '#335' "Marquetry with a single piece (_fx_marquetry_render)" "64,64,3,1,1" \
   64,64,1,3,'[x,y,x+y]*2' \
   fx_marquetry 64,10,3,12,1,255,255,255,0,0,30,8,50,8,50,40,0,30,1.5,30,18,10,10,2,40,0,30,20,80,10,50,60 \
   e '{w},{h},{s},{!isnan(is)&&!isinf(is)},{im<iM}'

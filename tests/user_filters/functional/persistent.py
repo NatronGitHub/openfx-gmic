@@ -190,7 +190,7 @@ def check_persistent(host, plugins, work, ofxh_dir):
     if not ofxh_dir:
         print('_persistent per node: %d renders checked (two nodes: not checked, no --ofxh)' % renders)
         return problems
-    path = os.path.join(work, 'home', '.config', 'gmic', harness.FAVES_FILE)
+    path = os.path.join(harness.gmic_folder(work), harness.FAVES_FILE)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump([PERSISTENT_FAVE], f, indent=4)
     try:

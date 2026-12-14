@@ -124,8 +124,8 @@ endif()
 # --host <build dir> [--config <config>] reads it). Off, openfx's HostSupport isn't even
 # configured. (As a subproject, openfx builds for CMAKE_OSX_ARCHITECTURES as given, the default
 # being the build machine's architecture, like the plug-in.) Also the ctest tests of
-# tests/functional/CMakeLists.txt and tests/regression/CMakeLists.txt (see the end of this file;
-# ctest --test-dir <build>/tests/functional, or tests/regression, runs one of them). With openfx's
+# tests/functional, tests/regression and tests/user_filters (their CMakeLists.txt, see the end of
+# this file; ctest --test-dir <build>/tests/<directory> runs one of them). With openfx's
 # -DOFX_PYTHON_BINDINGS=ON (needs nanobind; NumPy to run it), also its HostSupport Python
 # bindings, the ofxh module (<build>/openfx/HostSupport/python), for user_filters_test.py --ofxh.
 # GMIC_BUILD_CLI (default ON, with GMIC_BUILD_TESTS and FFT=pocketfft): also build gmic_cli,
@@ -133,7 +133,7 @@ endif()
 # (fft_smoke, gmic_fix_tests). It is built at -O1 whatever the build type, with the build's C++
 # standard and compiler: a second build directory that differs only in its build type (e.g. a
 # debug build next to a release one) can leave it OFF, without these two tests.
-option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and the tests of tests/functional and tests/regression (ctest)" OFF)
+option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and the tests of tests/functional, tests/regression and tests/user_filters (ctest)" OFF)
 option(GMIC_BUILD_CLI "With GMIC_BUILD_TESTS and FFT=pocketfft: build gmic_cli, G'MIC's interpreter, for the fft_smoke and gmic_fix_tests tests" ON)
 if(GMIC_BUILD_TESTS)
   set(OFX_BUILD_HOSTSUPPORT ON)
@@ -1100,12 +1100,13 @@ endif()
 
 ofx_deploy_bundle(GMIC)
 
-# The ctest tests of tests/functional/CMakeLists.txt and tests/regression/CMakeLists.txt
-# (functional first: it defines gmic_cli, which gmic_fix_tests runs)
+# The ctest tests of tests/functional, tests/regression and tests/user_filters (functional first:
+# it defines gmic_cli, which gmic_fix_tests runs)
 if(GMIC_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests/functional)
   add_subdirectory(tests/regression)
+  add_subdirectory(tests/user_filters)
 endif()
 
 message(STATUS "G'MIC ${GMICVER} (${_gmic_tarball}), ${OFX_LICENSE}, FFT: ${GMIC_FFT}, C++${OFX_CXX_STANDARD}, OpenMP: ${OFX_USE_OPENMP}, "

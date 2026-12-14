@@ -16,8 +16,9 @@ plug-in of KNOWN_NAN renders without them (with --subset all; a warning otherwis
 than --min-rendered plug-ins rendered (default: 100 with --subset pr, 700 with --subset all). It
 warns when a listed plug-in, or a filter that uses the FFT, is not in the list of plug-ins, except
 for COMMERCIAL builds (--stdlib is their standard library), which leave many out. A plug-in whose
-result's size was not predicted (#228) is listed, with a warning unless it is in KNOWN_UNPREDICTED,
-and one in KNOWN_UNPREDICTED that was predicted gets a warning too: warnings, not failures.
+result's size was not predicted (#228) is listed in a note, with a warning unless its prediction
+timed out (the time depends on the runner's speed), and one in KNOWN_UNPREDICTED that was
+predicted gets a note too: warnings and notes, not failures.
 
 usage: render_plugins.py --host <hostDemo, or the CMake build directory> [--config <config>]
                          --plugins <dir with GMICn.ofx.bundle>
@@ -159,10 +160,12 @@ KNOWN_NAN = {
 # threads (OMP_NUM_THREADS=2), so at most twice as many threads as cores, which keeps the cores
 # busy while a process starts, loads the plug-in and parses the standard library. A render's input
 # is 160x120, and the largest results (generators of up to about 4700x4700) need less than 1 GB, so
-# 4 at a time fit in a CI runner's memory (16 GB; 7 GB on macOS arm64), and the timeouts (300 s,
-# TIMEOUT below) stay far above the render times. With --host-threads, each render has all the
-# threads: pass --jobs 2.
+# 4 at a time fit in a CI runner's memory (16 GB; 7 GB on macOS arm64), and the timeouts
+# (DEFAULT_TIMEOUT, and TIMEOUT's longer ones) stay far above the render times. With
+# --host-threads, each render has all the threads: pass --jobs 2.
 DEFAULT_JOBS = min(os.cpu_count() or 2, 4)
+# The default of --timeout: the time a render may take (seconds), but for TIMEOUT's plug-ins
+DEFAULT_TIMEOUT = 300
 # Slow plug-ins (minutes on a CI runner): their own timeout (seconds); not in the pr subset
 TIMEOUT = {
     'eu.gmic.NonscapeWoods': 900,
@@ -182,21 +185,19 @@ NONFINITE_LOG = re.compile(r'^openfx-gmic: .*: at frame \S+: (\d+) values of the
 GEOMETRY_UNPREDICTED = 'Its size could not be predicted'
 PREDICTION_TIMED_OUT = "measuring the result's size took more than"
 PREDICTION_FAILED = "the run that measures the result's size failed"
+TIMED_OUT = 'timed out'  # (the reason of a render whose log has PREDICTION_TIMED_OUT)
 # Plug-ins whose result's size is not predicted with their default parameters on the test's
-# 160x120 input (#228), with the reason[, and the systems (sys.platform) where it is not
-# predicted, all of them if not given]: filters whose result has a fixed size, measured with a
-# full render, which takes longer than the plug-in's 10 s budget in an interactive host
-# (hostDemo). Another one gets a warning, so that a filter that starts timing out stands out; a
-# listed one that is predicted gets a warning too (remove it). Warnings, not failures: the
-# timeouts depend on the runner's speed.
+# 160x120 input (#228) on any runner, with the reason: filters whose result has a fixed size,
+# measured with a full render, which takes longer than the plug-in's 10 s budget in an interactive
+# host (hostDemo). A prediction that timed out is only listed in the run's NOTE line, listed or
+# not: its time depends on the runner's speed and load (#375). One that failed, or wasn't made,
+# gets a warning, listed or not. A listed plug-in that is predicted gets a note (on a fast runner;
+# remove it if it is predicted everywhere). Warnings and notes, not failures.
 KNOWN_UNPREDICTED = {
     'eu.gmic.FloconSnowflakeLaser': 'timed out: a 1400x1400 generator, slower than the 10 s budget on a runner',
     'eu.gmic.Iris': 'timed out: a 2048x2048 generator, about 40 s on a Linux runner',
     'eu.gmic.Irisold': 'timed out: an 800x800 generator (2x internal upscale), slower than the 10 s budget on a '
                        'runner (G\'MIC 4.0.8\'s Iris, renamed by 4.1.0)',
-    'eu.gmic.MontageCercleSpirale': ('timed out: a montage of about 4700x4700 (Dimensions 2400), 35 to 75 s '
-                                     'on the macOS arm64 runner, predicted on the Linux and Windows runners',
-                                     ('darwin',)),
     'eu.gmic.NonscapeWoods': 'timed out: a 1920x1080 generator, about 3 minutes',
 }
 ERROR_LINE = re.compile(r'\*\*\* Error|\bOfxMessageError\b|\bError\b|\berror:')
@@ -381,21 +382,6 @@ def layer_case_renders(plugin):
             unconnected += ['-i', c + '=none']
         renders.append((case, (pid, context, [c for c in clips if c not in layers[n:]]), args + unconnected))
     return renders
-
-
-def known_unpredicted(pid):
-    """The reason why a plug-in's result's size is not predicted on this system.
-
-    Args:
-        pid: the plug-in id.
-
-    Returns:
-        Its KNOWN_UNPREDICTED reason if it is listed for this system (sys.platform), else None.
-    """
-    entry = KNOWN_UNPREDICTED.get(pid)
-    if isinstance(entry, tuple):
-        return entry[0] if sys.platform in entry[1] else None
-    return entry
 
 
 def expected_failure(pid, case):
@@ -664,7 +650,7 @@ def main():
     parser.add_argument('--subset', choices=('pr', 'all'), default='pr')
     parser.add_argument('--stdlib')
     parser.add_argument('--jobs', type=int, default=DEFAULT_JOBS)
-    parser.add_argument('--timeout', type=int, default=300)
+    parser.add_argument('--timeout', type=int, default=DEFAULT_TIMEOUT)
     parser.add_argument('--min-rendered', type=int)
     parser.add_argument('--work')
     parser.add_argument('--only')
@@ -784,7 +770,7 @@ def main():
                 nan_ids.add(pid)
             if GEOMETRY_UNPREDICTED in result.log:
                 if PREDICTION_TIMED_OUT in result.log:
-                    why = 'timed out'
+                    why = TIMED_OUT
                 elif PREDICTION_FAILED in result.log:
                     why = 'failed'
                 else:
@@ -810,14 +796,13 @@ def main():
               'size, cropped or padded; the next renders with the same settings get the result\'s): %s'
               % (len(unpredicted), ' '.join('%s (%s)' % (name, why) for _, name, why in sorted(unpredicted))))
     for pid, name, why in sorted(unpredicted):
-        if known_unpredicted(pid) is None:
-            print('WARNING: %s: its result\'s size was not predicted (%s), and it is not in KNOWN_UNPREDICTED'
-                  % (name, why))
+        if why != TIMED_OUT:
+            print('WARNING: %s: its result\'s size was not predicted (%s)' % (name, why))
     unpredicted_ids = {pid for pid, _, _ in unpredicted}
     for pid in sorted(rendered_ids - unpredicted_ids):
-        if known_unpredicted(pid) is not None:
-            print('WARNING: %s: its result\'s size was predicted: remove it from KNOWN_UNPREDICTED (%s)'
-                  % (pid, known_unpredicted(pid)))
+        if pid in KNOWN_UNPREDICTED:
+            print('NOTE: %s: its result\'s size was predicted here, although it is in KNOWN_UNPREDICTED (%s)'
+                  % (pid, KNOWN_UNPREDICTED[pid]))
     if mismatches:
         print('WARNING: %d renders whose result does not match their region of definition (#175, '
               'cropped or padded): %s' % (len(mismatches), ' '.join(sorted(mismatches))))

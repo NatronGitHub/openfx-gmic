@@ -456,26 +456,15 @@ jobs:
           [ $pinned = 1 ] || { echo "FAIL: libgomp was not pinned (no 'activating NODELETE' in the LD_DEBUG logs)"; status=1; }
           [ $status = 0 ] && echo "libgomp stays loaded after the plug-in is unloaded"
           exit $status
-      # a user filter file (~/.config/gmic/gmic_ofx.gmic) whose filters call the commands it
-      # defines, and replace a built-in one (#168): checks the pixels and the hot-fix notes, and
-      # prints the render times with a small file and with a copy of the standard library; and the
-      # status after clip changes, on the ofxh module (#304)
-      # (/usr/bin/python3: the interpreter that ofxh is built for, see the build step)
-      - name: Render filters of a user filter file
-        run: |
-          /usr/bin/python3 tests/user_filters/user_filters_test.py --host build --plugins install/OFX/Plugins \
-            --stdlib build/gmic/gmic_stdlib_community.h --work render-user-file --ofxh build/openfx/HostSupport/python
-      # the same file as G'MIC's filter update file (~/.config/gmic/update411.gmic, read with
-      # OFX_GMIC_UPDATE_FILE=1, #180)
-      - name: Render filters of a G'MIC update file
-        run: |
-          python3 tests/user_filters/user_filters_test.py --host build --plugins install/OFX/Plugins \
-            --update-file --runs 1 --work render-update-file
-      # the same file as the user source (~/.gmic), read after the built-in filters (#206)
-      - name: Render filters of a user source
-        run: |
-          python3 tests/user_filters/user_filters_test.py --host build --plugins install/OFX/Plugins \
-            --user-source --runs 1 --work render-user-source
+      # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle: a user filter
+      # file (~/.config/gmic/gmic_ofx.gmic) whose filters call the commands it defines, and replace
+      # a built-in one (#168): checks the pixels and the hot-fix notes, and prints the render times
+      # with a small file and with a copy of the standard library; the status after clip changes,
+      # on the ofxh module (#304; built for /usr/bin/python3, see the build step); the same file as
+      # G'MIC's filter update file (update<major><minor><patch>.gmic, read with
+      # OFX_GMIC_UPDATE_FILE=1, #180) and as the user source (~/.gmic, #206)
+      - name: User-filter tests (ctest)
+        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
       # no libcurl: G'MIC downloads with the curl command, here without any fallback (see
       # check_download.sh)
       - name: Download filter data with the curl command (Add Grain)
@@ -621,6 +610,7 @@ jobs:
           cmake --build build -j4
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
@@ -757,6 +747,7 @@ jobs:
           cmake --build build -j4
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           codesign --verify --strict install/OFX/Plugins/$GMIC_OFX.ofx.bundle
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -920,6 +911,9 @@ jobs:
       # render tests, is also in the -tests.txt of the weekly Windows package, see windows-bundle.)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+      # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the linux job)
+      - name: User-filter tests (ctest)
+        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Describe all plug-ins
         run: |
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
@@ -1090,6 +1084,9 @@ jobs:
       # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only these two)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+      # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the windows job)
+      - name: User-filter tests (ctest)
+        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
       - name: Describe all plug-ins
         run: |
           set -eo pipefail
@@ -1200,6 +1197,13 @@ jobs:
         run: |
           for b in build-arm64 build-arm64x; do
             ctest --test-dir $b/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          done
+      # tests/user_filters (ctest): the user-filter suite, on each build's build-tree bundle (see the
+      # windows job), ARM64 and Arm64EC
+      - name: User-filter tests (ctest)
+        run: |
+          for b in build-arm64 build-arm64x; do
+            ctest --test-dir $b/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           done
       - name: Crash dumps of hostDemo.exe (WER LocalDumps)
         shell: pwsh
