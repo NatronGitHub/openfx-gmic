@@ -43,6 +43,8 @@ SRC=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 trap 'cd / && rm -rf "$WORK"' EXIT
 CXX=${CXX:-c++}
+# the tools of the checks below that a minimal environment may lack (MSYS2's base has no diffutils)
+for t in perl cmp diff comm od; do command -v "$t" > /dev/null || { echo "Error: $0 needs $t"; exit 1; }; done
 
 cp -R "$SRC/openfx/HostSupport/include" "$SRC/openfx/HostSupport/src" "$WORK/"
 cp -R "$SRC/openfx/include" "$WORK/ofxinclude"
@@ -184,8 +186,7 @@ if [ ! -f "$SHIPPED_LIST" ] && [ "${DESCRIBE_USER_LIST:-}" = 1 ]; then
 elif [ ! -f "$SHIPPED_LIST" ]; then
     echo "Note: no list of the plug-ins in the bundle (a GMIC_PLUGIN_LIST=OFF build?): not checked"
 else
-    # (comm and sort, from coreutils: diff may not be installed, e.g. in MSYS2; LC_ALL=C: the same
-    # order for both)
+    # (comm -3: both sides at once; LC_ALL=C: the same order for both)
     # (without the hidden plug-ins of the old identifiers, which follow their filter's line)
     cp filter_ids.txt described.txt
     grep -v '^[[:space:]]*#' "$SHIPPED_LIST" | sed -e 's/#.*//' | tr -d ' \t\r' | grep . | LC_ALL=C sort > listed.txt || true
