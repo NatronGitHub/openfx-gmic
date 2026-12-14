@@ -99,8 +99,22 @@ OMP_NUM_THREADS=1 check '#396' "matchpatch follows _matchpatch_grid (4 as unset,
   128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' +rotate 30,1,2 \
   srand 1 +matchpatch[0] [1],5,5,1,6,4,1 _matchpatch_grid=4 srand 1 +matchpatch[0] [1],5,5,1,6,4,1 \
   _matchpatch_grid=0 srand 1 +matchpatch[0] [1],5,5,1,6,4,1 -[3] [2] -[4] [2] abs[3,4] e '{3,iM},{4,iM>0}'
+# merge() of the math parser: the covariance matrix of an image (covariance_vectors, which Stylize
+# uses, merges the sums of the threads) is the same at 20 runs with 4 threads (with the bug, the
+# threads merged their sums in the order in which they finished: the last bits varied).
+# https://github.com/NatronGitHub/openfx-gmic/issues/405: patches/cimg-merge-ordered.sh
+OMP_NUM_THREADS=4 check '#405' "merge(), in thread order (covariance_vectors)" "0" \
+  512,512,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)+u' covariance_vectors _avg 'c0=${}' n=0 \
+  repeat 19 { covariance_vectors _avg 'n+={[${}]!=[$c0]}' } e '$n'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
+# warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads
+# (with the bug, the threads drew overlapping patches into the same image at once: the result
+# depended on the number of threads, and varied at some runs).
+# https://github.com/NatronGitHub/openfx-gmic/issues/405: the hot fix warp_patch
+threads_check '#405' "warp_patch, parallel mode (warp_patch)" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' 128,128,1,2,'c?(y*7)%128:(x*13)%128' \
+  warp_patch[0] [1],7,7,1,0.3,3,1
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
 # which G'MIC 4.1.0 no longer reads as 'l[]').

@@ -44,9 +44,13 @@ POCKETFFT_PATCHES =
 #   the penalties that other threads update); gmic-matchpatch-grid.sh below sets the grid through
 #   the hook cimg_matchpatch_grid() (0 by default: CImg's code)
 #   (https://github.com/NatronGitHub/openfx-gmic/issues/396)
+# - cimg-merge-ordered.sh: the math parser's merge() of the threads' variables (e.g. the sums of
+#   covariance_vectors, which Stylize uses) is done in thread order, not in the order in which the
+#   threads finish, so that it gives the same result at each run
+#   (https://github.com/NatronGitHub/openfx-gmic/issues/405)
 # G'MIC 4.1.1 has the fix of cimg-run-realloc.sh (#243), and 4.1.0 those of the other patches that
 # 4.0.8 needed (#329).
-CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh
+CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh patches/cimg-merge-ordered.sh
 
 # The same for G'MIC's own sources, applied after CIMG_PATCHES: on gmic.cpp, or on gmic.h for an
 # item "patches/<script>:gmic.h":

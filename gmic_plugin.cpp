@@ -1516,9 +1516,11 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	// concurrent G'MIC runs share (other instances or frames: the effect is instance-safe; runs are
 	// not serialised, by design). Within a run, patches/cimg-omp-rand.sh makes the random numbers
 	// of rand, noise and the math parser in OpenMP loops independent of thread scheduling (they
-	// depend on the number of threads), and patches/cimg-patchmatch-grid.sh runs patchmatch (2D) in
-	// a fixed grid of tiles with Reproducible Results, so that its result depends on neither (issue
-	// #396); G'MIC's parallel command and warp_patch's parallel mode (Stylize) still vary.
+	// depend on the number of threads), patches/cimg-patchmatch-grid.sh runs patchmatch (2D) in a
+	// fixed grid of tiles with Reproducible Results, so that its result depends on neither (issue
+	// #396), and patches/cimg-merge-ordered.sh merges the math parser's thread variables in thread
+	// order and the hot fix of warp_patch draws its patches in tiles (issue #405); G'MIC's parallel
+	// command still varies.
 	globalDataP->param[p] = Parameter("Global Random Seed", "", ParamType::Int, 0, 1<<24, 0, 0, 0, 0, "");
 	globalDataP->param[p].hint = "Seed of the random numbers used by the filter. For most filters, results are reproducible "
 		"for a given seed and number of OpenMP threads; filters using patch matching with Reproducible Results off, "
