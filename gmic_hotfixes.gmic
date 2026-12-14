@@ -639,3 +639,53 @@ warp_patch : check ${is_image_arg\ $1}" && isint($2,1) && isint(${3=$2},1) && ""
     fi
     s. c,-{0,s-1} /[-2,-1] k. => $nm
   } }
+
+#@hotfix _inpaint_matchpatch 3cb1d3089f87fb09 6da2ab64650bfba6
+# Inpaint [Multi-Scale] gave a slightly different result at some renders with more than one OpenMP
+# thread, whatever the Global Random Seed: its final blending fills the image in parallel ('f[0] "*...'),
+# reading the patches from the same image ('I(#0,...)'), whose pixels inside the hole other threads
+# are writing at the same time (whether it shows depends on the correspondence map). From
+# src/gmic_stdlib.gmic of G'MIC 4.1.1, the patches are read from a copy of the image made before the
+# fill: the result does not depend on the threads, at the same speed. It can differ slightly from
+# the one of a single-thread run of the original, which read the pixels of the hole that it had
+# just written (by at most 0.155 in a test, invisible). The fix changes no call, so it pins no
+# callee. Upstream: not reported yet (https://github.com/NatronGitHub/openfx-gmic/issues/408).
+# Remove it once G'MIC's library has the fix.
+_inpaint_matchpatch :
+  pass$1 1 pass$2 {!$3" || "!$4}
+  if !$3
+    warp[0] [1],0,0,1
+  else
+    if $4 erode. $3 fi
+    [0] # (fix: the patches are read from this copy of [0], which the fill writes)
+    f[0] "*begin(
+      boundary = 1;
+      const patch_size = $3;
+      const p2 = int(patch_size/2);
+      const p1 = patch_size - p2 - 1;
+      avg = resize([0],s#0);
+
+      # Pre-compute gaussian kernel for patch blending.
+      wpq = resize([0],patch_size^2);
+      g = 0;
+      for (q = -p1, q<=p2, ++q,
+        for (p = -p1, p<=p2, ++p,
+          wpq[g++] = exp(-(p^2 + q^2)/(2*(0.3*patch_size)^2));
+        );
+      );
+    );
+    if (i#2,I,
+      g = 0;
+      avg = 0;
+      norm = 0;
+      for (q = -p1, q<=p2, ++q,
+        for (p = -p1, p<=p2, ++p,
+          U = I(#1,x + p,y + q);
+          w = wpq[g++];
+          norm+=w;
+          avg+=w*I(#3,U[0,2] - [p,q]);
+        );
+      );
+      avg/norm)"
+  fi
+  k[0]

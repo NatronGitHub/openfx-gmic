@@ -115,6 +115,13 @@ OMP_NUM_THREADS=4 check '#405' "merge(), in thread order (covariance_vectors)" "
 threads_check '#405' "warp_patch, parallel mode (warp_patch)" \
   128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' 128,128,1,2,'c?(y*7)%128:(x*13)%128' \
   warp_patch[0] [1],7,7,1,0.3,3,1
+# Inpaint [Multi-Scale]'s final blending (_inpaint_matchpatch), with a correspondence map that
+# reads patches inside the hole, is the same with any number of threads (with the bug, the threads
+# read the pixels of the hole that other threads were writing).
+# https://github.com/NatronGitHub/openfx-gmic/issues/408: the hot fix _inpaint_matchpatch
+threads_check '#408' "Inpaint [Multi-Scale]'s blending (_inpaint_matchpatch)" \
+  256,256,1,3,'cos(x/5+c)*sin(y/7)*100+128' 256,256,1,1,'(x-128)^2+(y-128)^2<60^2' 256,256,1,2,'c?y+3:x+3' \
+  _inpaint_matchpatch[0] [2],[1],5,0
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
 # which G'MIC 4.1.0 no longer reads as 'l[]').
