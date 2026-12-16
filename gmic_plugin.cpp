@@ -1514,14 +1514,10 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	++p;
 	// Reproducibility (issue #44): -srand seeds G'MIC's process-global random generator, which
 	// concurrent G'MIC runs share (other instances or frames: the effect is instance-safe; runs are
-	// not serialised, by design). Within a run, patches/cimg-omp-rand.sh makes the random numbers
-	// of rand, noise and the math parser in OpenMP loops independent of thread scheduling (they
-	// depend on the number of threads), patches/cimg-patchmatch-grid.sh runs patchmatch (2D) in a
-	// fixed grid of tiles with Reproducible Results, so that its result depends on neither (issue
-	// #396), patches/cimg-merge-ordered.sh merges the math parser's thread variables in thread order
-	// and the hot fix of warp_patch draws its patches in tiles (issue #405), and the hot fix of
-	// _inpaint_matchpatch reads its patches from a copy (issue #408); G'MIC's parallel command
-	// still varies.
+	// not serialised, by design). Within a run, the local patches and hot fixes (gmic_sources.txt,
+	// gmic_hotfixes.gmic; issues #44, #396, #405, #408, #409) make the results independent of
+	// thread scheduling, and, with Reproducible Results, of the number of threads; G'MIC's parallel
+	// command still varies.
 	globalDataP->param[p] = Parameter("Global Random Seed", "", ParamType::Int, 0, 1<<24, 0, 0, 0, 0, "");
 	globalDataP->param[p].hint = "Seed of the random numbers used by the filter. For most filters, results are reproducible "
 		"for a given seed and number of OpenMP threads; filters using patch matching with Reproducible Results off, "
@@ -1532,15 +1528,16 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	globalDataP->param[p].hint = "Add the frame number to the Global Random Seed, so that the random numbers change "
 		"from frame to frame (reproducibility: see Global Random Seed).";
 	++p;
-	// (issue #396) patches/gmic-matchpatch-grid.sh: G'MIC's variable _matchpatch_grid, kReproducibleGrid
-	// when on, CImg's own parallel code when off (faster for some filters, e.g. Stylize, whose
-	// results then vary from render to render). The hint holds for either default.
+	// (issues #396, #409) patches/gmic-matchpatch-grid.sh: G'MIC's variable _matchpatch_grid,
+	// kReproducibleGrid when on: patch matching in a grid of tiles and the math parser's merge() in
+	// fixed chunks; 0 when off: CImg's own parallel code (faster for some filters, e.g. Stylize,
+	// whose results then vary from render to render). The hint holds for either default.
 	globalDataP->param[p] = Parameter(kReproducibleParam, "", ParamType::Bool, 0, 1, kReproducibleDefault ? 1 : 0, 0, 0, 0, "");
-	globalDataP->param[p].hint = "On, the filters using patch matching give the same result at each render: "
-		"Resynthesize Texture [Patch-Based] and Inpaint [Multi-Scale] whatever the number of threads, Stylize for a "
-		"given number of threads (see Global Random Seed), unless other G'MIC renders run at the same time. "
-		"Stylize is then up to about 8 % slower with several threads. Off, their results change from render to "
-		"render on a multi-core machine.";
+	globalDataP->param[p].hint = "On, the filters using patch matching (Resynthesize Texture [Patch-Based], Inpaint "
+		"[Multi-Scale], Stylize) give the same result at each render, whatever the number of threads (see Global "
+		"Random Seed), unless other G'MIC renders run at the same time. "
+		"Stylize is then up to about 8 % slower with several threads, and a few other filters (e.g. Denoise (CNN)) "
+		"a few percent. Off, their results change from render to render on a multi-core machine.";
 	++p;
 	// (see verbosityLevel; the options are unchanged: strSplit drops the empty field that the
 	// text used to end with)

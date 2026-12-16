@@ -101,11 +101,39 @@ OMP_NUM_THREADS=1 check '#396' "matchpatch follows _matchpatch_grid (4 as unset,
   _matchpatch_grid=0 srand 1 +matchpatch[0] [1],5,5,1,6,4,1 -[3] [2] -[4] [2] abs[3,4] e '{3,iM},{4,iM>0}'
 # merge() of the math parser: the covariance matrix of an image (covariance_vectors, which Stylize
 # uses, merges the sums of the threads) is the same at 20 runs with 4 threads (with the bug, the
-# threads merged their sums in the order in which they finished: the last bits varied).
+# threads merged their sums in the order in which they finished: the last bits varied), here
+# without the chunks of #409 (_matchpatch_grid=0: the threads merge in thread order).
 # https://github.com/NatronGitHub/openfx-gmic/issues/405: patches/cimg-merge-ordered.sh
 OMP_NUM_THREADS=4 check '#405' "merge(), in thread order (covariance_vectors)" "0" \
-  512,512,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)+u' covariance_vectors _avg 'c0=${}' n=0 \
-  repeat 19 { covariance_vectors _avg 'n+={[${}]!=[$c0]}' } e '$n'
+  _matchpatch_grid=0 512,512,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)+u' covariance_vectors _avg \
+  'c0=${}' n=0 repeat 19 { covariance_vectors _avg 'n+={[${}]!=[$c0]}' } e '$n'
+# The same covariance matrix with 1, 2, 4, 8 and 16 threads (with the bug, each thread summed its
+# share of the image, so the sums, which differ in their last bits, changed with the number of
+# threads: Stylize gave another image for each number of threads).
+# https://github.com/NatronGitHub/openfx-gmic/issues/409: patches/cimg-merge-ordered.sh and
+# patches/gmic-matchpatch-grid.sh (the chunks, with _matchpatch_grid unset, as here, or not 0)
+# (the matrix as text: the characters of its 17 digits, which float images would round)
+threads_check '#409' "merge(), in fixed chunks (covariance_vectors)" \
+  512,512,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' covariance_vectors _avg rm "({'\${}'})"
+# The chunks are ranges of pixels, which may begin and end within a row: a merge() fill on an image
+# of a few rows, scalar and vector, still writes each pixel its value and counts it once.
+OMP_NUM_THREADS=8 check '#409' "merge() fills in ranges of pixels (scalar and vector)" "0,0,9009,3003" \
+  1001,3,1,3,":begin(S=0);S+=1;end(merge(S,+);set('s',S));x+1001*(y+3*c)" \
+  1001,3,1,3,":begin(S=0);S+=1;end(merge(S,+);set('v',S));[x,y,x+y]" \
+  1001,3,1,3,'x+1001*(y+3*c)' 1001,3,1,3,'[x,y,x+y]' -[0] [2] -[1] [3] abs[0,1] e '{0,iM},{1,iM},${s},${v}'
+# The chunks run with _matchpatch_grid unset or not 0 (the plug-in's Reproducible Results), and
+# begin_t() once per chunk (64 here); with _matchpatch_grid=0, once per thread, as in CImg.
+OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid unset or not 0" "64,64,4" \
+  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b1',b));0" _matchpatch_grid=4 \
+  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b2',b));0" _matchpatch_grid=0 \
+  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b3',b));0" e '${b1},${b2},${b3}'
+# The same switch for a merge() fill in a run() on worker threads (in critical(): no G'MIC run of
+# their own), whose G'MIC run is found by its image list: 4 runs of one begin_t() each with
+# _matchpatch_grid=0 (found by thread alone, the workers' fills ran in 64 chunks). ([95,98] is the variable name '_b'.)
+OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid not 0, in run()" "4" \
+  _matchpatch_grid=0 _b=0 \
+  4,1,1,1,"*critical(run('1,1,1000,1,:begin(b=0);begin_t(++b);end(merge(b,+);set([95,98],get([95,98])+b));0 rm'))" \
+  rm e '${_b}'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads

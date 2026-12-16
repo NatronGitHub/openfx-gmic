@@ -11,6 +11,15 @@
 # variable is read in the G'MIC run of the calling thread; a 'matchpatch' in a run() that the math
 # parser runs on a worker thread (in critical()), which has no run of its own, gets 4.
 #
+# It also defines the hook cimg_mp_chunks_on(mp) of patches/cimg-merge-ordered.sh as "the grid is
+# not 0", so that the math parser's merge() runs in fixed chunks with the grid (the plug-in's
+# Reproducible Results; https://github.com/NatronGitHub/openfx-gmic/issues/409): the chunks cost a
+# few percent in some filters (e.g. Denoise (CNN)), which 'gmic _matchpatch_grid=0 ...' and the
+# plug-in with Reproducible Results off avoid. For the math parser, the variable is read in the run
+# of the calling thread, else (a run() on a worker thread, in critical()) in the run of its image
+# list, as get() does. The thread comes first, since the image list may also be another thread's:
+# reading a variable reorders the variable table of that run.
+#
 # Running it again on a patched file does nothing. The script fails in any other case: the code
 # not found as expected (e.g. after a GMICVER bump: then check what upstream changed, and update or
 # remove this patch), or CRLF line endings. Only POSIX sh and awk are used, for Linux, macOS and
@@ -18,17 +27,18 @@
 set -e
 f="$1"
 tag="// openfx-gmic patch (issue #396)"
-npatched=3
+tag2="// openfx-gmic patch (issue #409)"
+npatched="3 1"
 
 fail() {
   echo "Error: $f: $1" >&2
-  echo "Error: the G'MIC sources changed: update or remove patches/gmic-matchpatch-grid.sh (openfx-gmic issue #396)" >&2
+  echo "Error: the G'MIC sources changed: update or remove patches/gmic-matchpatch-grid.sh (openfx-gmic issues #396, #409)" >&2
   rm -f "$f.patched"
   exit 1
 }
 
 # tagged <file>: the number of patched lines
-tagged() { awk -v tag="$tag" 'index($0, tag) { n++ } END { print n + 0 }' "$1"; }
+tagged() { awk -v tag="$tag" -v tag2="$tag2" 'index($0, tag) { n++ } index($0, tag2) { n2++ } END { print n + 0, n2 + 0 }' "$1"; }
 
 case "$f" in
   *gmic.h) ;;
@@ -41,13 +51,13 @@ if awk -v cr="$cr" 'index($0, cr) { found = 1; exit } END { exit !found }' "$f";
 fi
 
 n=`tagged "$f"`
-if [ "$n" = $npatched ]; then
-  echo "$f: matchpatch grid already patched (issue #396)"
+if [ "$n" = "$npatched" ]; then
+  echo "$f: matchpatch grid and merge() chunks already follow _matchpatch_grid (issues #396, #409)"
   exit 0
 fi
-[ "$n" = 0 ] || fail "partly patched ($n of $npatched patched lines)"
+[ "$n" = "0 0" ] || fail "partly patched ($n of $npatched patched lines, for #396 and #409)"
 
-awk -v tag="$tag" '
+awk -v tag="$tag" -v tag2="$tag2" '
 function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
 { L[++n] = $0; T[n] = trim($0) }
 END {
@@ -57,7 +67,8 @@ END {
     if (T[i] == "#define cimg_mp_func_abort() \\" && T[i + 1] == "return ::gmic_mp_abort()") {
       nd++
       A[i + 1] = "inline unsigned int gmic_matchpatch_grid(void *const p_list); " tag "\n" \
-                 "#define cimg_matchpatch_grid() ::gmic_matchpatch_grid(0) " tag
+                 "#define cimg_matchpatch_grid() ::gmic_matchpatch_grid(0) " tag "\n" \
+                 "#define cimg_mp_chunks_on(mp) (::gmic_matchpatch_grid(&mp.imglist)>0) " tag2
     }
     # its definition, after the class gmic
     if (T[i] == "inline double gmic_mp_abort() {" && T[i + 1] == "return gmic::mp_abort();" && T[i + 2] == "}") {
@@ -94,6 +105,6 @@ END {
 }' "$f" > "$f.patched" || fail "the code to patch is not as expected (the hook cimg_mp_func_abort and gmic_mp_abort())"
 
 n=`tagged "$f.patched"`
-[ "$n" = $npatched ] || fail "the patch did not apply ($n patched lines instead of $npatched)"
+[ "$n" = "$npatched" ] || fail "the patch did not apply ($n patched lines instead of $npatched)"
 mv "$f.patched" "$f"
-echo "$f: patched so that matchpatch runs in a grid of tiles (G'MIC variable _matchpatch_grid, issue #396)"
+echo "$f: patched so that matchpatch runs in a grid of tiles, and merge() in chunks, with G'MIC's variable _matchpatch_grid (issues #396, #409)"
