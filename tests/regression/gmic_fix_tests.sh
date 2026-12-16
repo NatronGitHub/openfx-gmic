@@ -143,15 +143,26 @@ printf '%s\n' '_r413_inner :' \
   "  1,1,1000,1,\":begin(b=0);begin_t(++b);end(merge(b,+);set('_r413b',b));0\" rm" > "$WORK/r413.gmic"
 OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a parallel fill" "30" \
   m r413.gmic n=0 repeat 30 { 4,1,1,1,"*run('_r413_inner')" rm n+=1 } e '$n'
-# Inside a parallel fill, a run() in a sequential fill nested in it also runs on a copy (the team
-# is the outer one), on every thread: the nested run() of '_y=1' is lost at 4 threads (0; with the
-# bug, thread 0's 4 pixels saw it: 4), and seen at one thread (16). This pins today's behaviour.
-printf '%s\n' '_r413_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" > "$WORK/r413n.gmic"
-for n in 4:0 1:16; do
-  OMP_NUM_THREADS=${n%%:*} check '#413' \
-    "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=${n%%:*}" "${n#*:}" \
-    m r413n.gmic 16,1,1,1,"*run('_r413_nested')" e '{sum(crop())}'
+# A run() in a sequential fill nested in a thread's run() runs on that thread's copy, so it sets the
+# variables of the run() it is nested in, on every thread, as with one thread: all 16 pixels see
+# '_y=1' at 4 threads and at 1 (with the bug, none at 4 threads: it ran on a copy of the copy; in
+# G'MIC 4.1.1, the 4 pixels of thread 0). And with nested parallel regions on, a parallel fill
+# nested in a thread's run() is one OpenMP level deeper: its threads make copies again, and the
+# runs nested in theirs see their variables (4 per pixel of the outer fill: 64). Each inner fill
+# also checks that it really ran on more than one thread (a pixel with t>0), else it gives -1, so
+# that the check fails where nested regions are not active (with the bug: 0, or the run aborts).
+# https://github.com/NatronGitHub/openfx-gmic/issues/423: patches/gmic-run-parallel.sh
+printf '%s\n' '_r423_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" '_r423_parallel :' \
+  "  4,1,1,1,\"*run('_r423_nested')+1000*(t>0)\" s={sum(crop())} rm u {\$s>=1000?\$s%1000:-1}" \
+  > "$WORK/r423.gmic"
+for n in 4 1; do
+  OMP_NUM_THREADS=$n check '#423' \
+    "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=$n" "16" \
+    m r423.gmic 16,1,1,1,"*run('_r423_nested')" e '{sum(crop())}'
 done
+OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=2 OMP_NUM_THREADS=4 check '#423' \
+  "the same in a parallel fill nested in a parallel one" "64" \
+  m r423.gmic 16,1,1,1,"*run('_r423_parallel')" e '{sum(crop())}'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads
