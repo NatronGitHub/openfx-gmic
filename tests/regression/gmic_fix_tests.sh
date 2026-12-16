@@ -134,6 +134,24 @@ OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid not
   _matchpatch_grid=0 _b=0 \
   4,1,1,1,"*critical(run('1,1,1000,1,:begin(b=0);begin_t(++b);end(merge(b,+);set([95,98],get([95,98])+b));0 rm'))" \
   rm e '${_b}'
+# run() of a custom command in a parallel fill, from all the threads, thread 0 included: 30 fills
+# without an error (with the bug, about 1 fill in 5 failed at 4 threads, "Cannot determine instance
+# of the G'MIC interpreter": thread 0 ran the command on the interpreter itself, whose run then
+# pointed to the command's images, and the other threads found no run for the fill's images).
+# https://github.com/NatronGitHub/openfx-gmic/issues/413: patches/gmic-run-parallel.sh
+printf '%s\n' '_r413_inner :' \
+  "  1,1,1000,1,\":begin(b=0);begin_t(++b);end(merge(b,+);set('_r413b',b));0\" rm" > "$WORK/r413.gmic"
+OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a parallel fill" "30" \
+  m r413.gmic n=0 repeat 30 { 4,1,1,1,"*run('_r413_inner')" rm n+=1 } e '$n'
+# Inside a parallel fill, a run() in a sequential fill nested in it also runs on a copy (the team
+# is the outer one), on every thread: the nested run() of '_y=1' is lost at 4 threads (0; with the
+# bug, thread 0's 4 pixels saw it: 4), and seen at one thread (16). This pins today's behaviour.
+printf '%s\n' '_r413_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" > "$WORK/r413n.gmic"
+for n in 4:0 1:16; do
+  OMP_NUM_THREADS=${n%%:*} check '#413' \
+    "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=${n%%:*}" "${n#*:}" \
+    m r413n.gmic 16,1,1,1,"*run('_r413_nested')" e '{sum(crop())}'
+done
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads
