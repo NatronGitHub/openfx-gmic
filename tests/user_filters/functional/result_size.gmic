@@ -44,12 +44,16 @@ fx_userfile_probe_slow :
   if !i(0,0,0,2) repeat 110 { wait 100 } fi
   r 200%,200%,1,100%,0 fill_color 255,128,0,255
 
-# slow on the probe images whatever their size (2 s each, as a generator), quick on other inputs:
-# on a large Source, the first two small probes make it measured at full size, without the other
-# four (#228), within the plug-in's 10 s prediction budget (six probes would run past it)
+# slow on the probe images whatever their size (as a generator), quick on other inputs: 4 s on
+# the probes at most 64 pixels wide (kProbeSizes[0] in gmic_plugin.cpp; on a landscape Source, the
+# first small probe and the thin one of kThinSize, 48 pixels), 2 s on the others, so that the
+# second small probe is never the slower one, even where a loaded host slows a run by more than the
+# plug-in's allowance for timing noise (#398). On a large Source, the first two small probes make
+# it measured at full size, without the other four (#228): three probes (about 8 s), not six
+# (about 16 s), which the plug-in logs
 #@gui User File Probe Generator : fx_userfile_probe_generator, fx_userfile_probe_generator
 fx_userfile_probe_generator :
-  if !i(0,0,0,2) wait 2000 fi
+  if !i(0,0,0,2) wait {w<=64?4000:2000} fi
   fill_color 32,64,96,255
 
 # a size that is not an affine function of the input's: sqrt(W*H) wide. The fits fail, and the
@@ -120,9 +124,10 @@ fx_userfile_percent :
 fx_userfile_product :
   r {round(w*h/1024)},100%,1,100%,0 fill_color 255,255,255,255
 
-# a filter slower than the plug-in's 10 s prediction budget: the prediction times out, the output
-# keeps Source's size, and the next query within 30 s doesn't try again (rendered at frames 0 and
-# 1). The waits are short, so that G'MIC stops at the deadline.
+# a filter slower than the plug-in's 10 s prediction budget on the probe images (11 s), quick on
+# the test's input (so that the renders don't depend on the host's speed, #398): the prediction
+# times out, the output keeps Source's size, and the next query within 30 s doesn't try again
+# (rendered at frames 0 and 1). The waits are short, so that G'MIC stops at the deadline.
 #@gui User File Slow : fx_userfile_slow, fx_userfile_slow
 fx_userfile_slow :
-  repeat 110 { wait 100 } fill_color 64,64,64,255
+  if !i(0,0,0,2) repeat 110 { wait 100 } fi fill_color 64,64,64,255

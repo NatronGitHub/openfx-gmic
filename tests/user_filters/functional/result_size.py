@@ -20,24 +20,28 @@ moves it twice as far in canonical coordinates. On a 1800x1080-pixel Source: rot
 Rotate) and sizes in percent that are no exact fractions (User File Percent) must be predicted
 within the plug-in's 1-pixel margin; Larger, Smaller and Shifted must be exact, with no margin; and
 User File Frame Max (percent of max(w,h)), User File Area Size (sqrt(W*H)) and User File Product
-(W*H/1024) must be confirmed at full size, exactly, all without a warning; User File Probe
-Generator (2 s on every probe) must be measured at full size after two small probes, within the
-10 s budget (#228).
+(W*H/1024) must be confirmed at full size, exactly, all without a warning. User File Probe
+Generator (4 s on the probes at most 64 pixels wide, 2 s on the others) must be measured at full
+size after two small probes, not six (#228), which the plug-in logs: with a Size Prediction Limit
+far above the probes' time, so that the check shows the plug-in's choice of probes, whatever the
+host's speed (#398).
 User File Frames and User File Pos Names, layouts, rendered with Output Layer "Frame", must be
 placed the same, with no warning, when G'MIC keeps only the frame's result (over the plug-in's
 limit, which the plug-in logs: OFX_GMIC_FRAME_CACHE_MB=0, and 1 MB on a 1920x1080 Source, where
 only the render at full size is over it) as when it keeps them all (#253, #267). Pos Names'
 results have names with odd pos() (blanks, signs, separators, bounds, a missing ')', past 255
 characters): G'MIC, which reads them over the limit, must read them as the plug-in does.
-User File Slow is slower than the plug-in's 10 s prediction budget: rendered at frames 0 and 1,
-its prediction must time out once, the second query must not try again, and both outputs have
-Source's size (about 35 s).
+User File Slow is slower than the plug-in's 10 s prediction budget on the probes (11 s), and
+quick on the test's input: rendered at frames 0 and 1, its prediction must time out once, the
+second query must not try again, and both outputs have Source's size (about 11 s).
 User File Probe Fails fails on the plug-in's probes, User File Probe Slow is slow (11 s) only on
 them, and both double the test's input (#228): rendered at frames 0 and 1 (two views each), the
 first render must keep Source's size, cropped, with the warning that the size could not be
 predicted, and the others must get twice Source's size, which the first render found, without a
-warning (about 15 s). With its Size Prediction Limit at 20 s, User File Probe Slow must be
-predicted: twice Source's size from the first render, without a timeout or a warning (about 12 s).
+warning (about 15 s). With its Size Prediction Limit at 100 s, far above the 11 s of its probes
+(the automatic 10 s is below them; a slow host doesn't reach 100 s, #398), User File Probe Slow
+must be predicted: twice Source's size from the first render, without a timeout or a warning
+(about 12 s).
 On an input that hostDemo says is opaque, User File Probe Slow must time out once: the run that
 finds whether the output is opaque is the size prediction's first probe (about 12 s).
 User File Larger and User File Smaller are also rendered on hostDemo --ofx11 (#259), a host that
@@ -171,16 +175,37 @@ UNPREDICTED_CASES = [
 ]
 LIMIT_HINT = 'raise Size Prediction Limit (Advanced Options)'
 UNPREDICTED_COLOR = (1.0, 128 / 255.0, 0.0, 1.0)
-# User File Probe Slow with a Size Prediction Limit above its 11 s on the probes: predicted
-LIMIT_ARGS = ['-s', 'Size Prediction Limit (s)=20']
+# a Size Prediction Limit far above the probes of User File Probe Slow (11 s) and User File Probe
+# Generator (about 8 s, 16 s without its shortcut), which then end within it even on a slow host
+# (#398); the automatic limit, 10 s, is below User File Probe Slow's probes
+LIMIT_ARGS = ['-s', 'Size Prediction Limit (s)=100']
 UNPREDICTED_WARNING = 'Its size could not be predicted'
 PERCENT_PLUGIN = 'eu.gmic.UserFilePercent'
 # not exact fractions of the input's size: refined with a margin, never a warning
 PERCENTS = (10.0, 70.0)
 FRAME_MAX_PLUGIN = 'eu.gmic.UserFileFrameMax'
-# (#228) 2 s on every probe: on the large Source, measured at full size after two small probes
+# (#228) 4 s on the probes at most 64 pixels wide, 2 s on the others: on the large Source,
+# measured at full size after two small probes (with LIMIT_ARGS, see check_generator)
 GENERATOR_PLUGIN = 'eu.gmic.UserFileProbeGenerator'
 GENERATOR_NOTE = 'slow probes, cheaper at full size than the other probes'
+
+
+def prediction_problems(log):
+    """Checks that a prediction neither timed out nor warned that the result doesn't match the output.
+
+    Args:
+        log: the render's log.
+
+    Returns:
+        A problem for each, with the plug-in's first log line about it.
+    """
+    problems = []
+    for note, what in ((TIMEOUT_NOTE, 'the prediction timed out'),
+                       (harness.GEOMETRY_WARNING, 'the result does not match the output')):
+        line = next((n.strip() for n in log.splitlines() if note in n), None)
+        if line:
+            problems.append('%s (log: %s)' % (what, line))
+    return problems
 
 
 def large_source_render(host, plugins, work, pid, args):
@@ -234,10 +259,8 @@ def check_large_sources(host, plugins, work):
     The rotations (ROTATE_ANGLES) and percentages (PERCENTS) are refined with thin probes, within
     a pixel, with a 1-pixel margin on the right and top sides: the output is the result's size
     plus 0 to 2 pixels, at Source's bottom-left corner (they have no position of their own), with
-    no warning. The frame in percent of
-    max(w,h) and the size in sqrt(W*H) (AREA_PLUGIN) are confirmed at full size: exact.
-    GENERATOR_PLUGIN, 2 s on every probe, is measured at full size after the first two small
-    probes (#228), within the 10 s budget, which six probes would exceed (about 6 s).
+    no warning. The frame in percent of max(w,h) and the size in sqrt(W*H) (AREA_PLUGIN) are
+    confirmed at full size: exact.
 
     Args:
         host: the path of hostDemo.
@@ -343,19 +366,41 @@ def check_large_sources(host, plugins, work):
         problems.append('%s: not confirmed at full size' % FRAME_MAX_PLUGIN)
     report = {'renders': [first]}
     problems += ['%s: %s' % (FRAME_MAX_PLUGIN, p) for p in harness.check_output(report, (0.0, 128 / 255.0, 1.0, 1.0))]
-    # a generator: three probes (about 6 s), not six (12 s, past the 10 s budget)
-    problem, log, first, src, (width, height), par = large_source_render(host, plugins, work, GENERATOR_PLUGIN, [])
+    return problems
+
+
+def check_generator(host, plugins, work):
+    """Renders GENERATOR_PLUGIN on a LARGE_SOURCE Source: measured after two small probes (#228).
+
+    Its probes take 4 s when they are at most 64 pixels wide (on the landscape LARGE_SOURCE, the
+    first small probe and the thin one of kThinSize pixels) and 2 s on the others, not more on
+    the larger ones: the plug-in must measure it at full size after the first two small probes
+    (GENERATOR_NOTE in the log), not run the other four. The second probe, quicker than the
+    first, keeps it a generator for the plug-in even on a loaded host, whose runs can be slower
+    by more than the plug-in's allowance for timing noise between equal probes (kTimingNoise):
+    the check doesn't exercise that allowance, which no check independent of the host's speed
+    could. With LIMIT_ARGS, far above the three probes (about 8 s) and the six of the other
+    choice (about 16 s), the check shows the choice in the log, not whether the probes fit the
+    automatic 10 s limit on this host (#398).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMICn.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems.
+    """
+    problem, log, first, _, (width, height), _ = large_source_render(host, plugins, work, GENERATOR_PLUGIN, LIMIT_ARGS)
     if problem:
-        return problems + ['%s: %s' % (GENERATOR_PLUGIN, problem)]
+        return ['%s: %s' % (GENERATOR_PLUGIN, problem)]
+    problems = prediction_problems(log)
     if GENERATOR_NOTE not in log:
-        problems.append('%s: not measured at full size after two small probes' % GENERATOR_PLUGIN)
-    if TIMEOUT_NOTE in log or harness.GEOMETRY_WARNING in log:
-        problems.append('%s: the prediction timed out, or the result does not match the output' % GENERATOR_PLUGIN)
+        problems.append('not measured at full size after two small probes')
     output = first.get('output') or {}
     if (output.get('w'), output.get('h')) != (width, height):
-        problems.append('%s: the output is %sx%s, expected %dx%d'
-                        % (GENERATOR_PLUGIN, output.get('w'), output.get('h'), width, height))
-    return problems
+        problems.append('the output is %sx%s, expected %dx%d' % (output.get('w'), output.get('h'), width, height))
+    return ['%s: %s' % (GENERATOR_PLUGIN, p) for p in problems]
 
 
 def check_timeout(host, plugins, work):
@@ -469,9 +514,7 @@ def check_prediction_limit(host, plugins, work):
     problem, errors, log = result.problem, result.errors, result.log
     if problem:
         return ['%s: %s %s' % (name, problem, ' '.join(errors))]
-    problems = []
-    if TIMEOUT_NOTE in log or harness.GEOMETRY_WARNING in log:
-        problems.append('the prediction timed out, or the result does not match the output')
+    problems = prediction_problems(log)
     renders = (result.report or {}).get('renders') or []
     if not renders:
         problems.append('no render')
@@ -647,6 +690,7 @@ def run(ctx):
     problems += harness.check_geometry(ctx.host, ctx.plugins, ctx.work, GEOMETRY_CASES)
     problems += check_scaled_geometry(ctx.host, ctx.plugins, ctx.work)
     problems += check_large_sources(ctx.host, ctx.plugins, ctx.work)
+    problems += check_generator(ctx.host, ctx.plugins, ctx.work)
     problems += check_timeout(ctx.host, ctx.plugins, ctx.work)
     problems += check_unpredicted(ctx.host, ctx.plugins, ctx.work)
     problems += check_prediction_limit(ctx.host, ctx.plugins, ctx.work)
