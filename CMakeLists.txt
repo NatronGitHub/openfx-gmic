@@ -139,6 +139,13 @@ if(GMIC_BUILD_TESTS)
   set(OFX_BUILD_HOSTSUPPORT ON)
   set(BUILD_EXAMPLE_HOSTS ON)
 endif()
+# x86-64: Natron 2.6 and its plug-ins require an x86-64 processor with SSE4.2 (x86-64-v2). openfx's
+# OFX_X86_64_V2 (openfx/cmake/OpenFX.cmake, OFF there) adds -march=x86-64-v2 (/arch:SSE4.2 with
+# MSVC) to the plug-in and to what the build compiles of openfx's: ON by default here, as in
+# openfx-arena, declared before add_subdirectory(openfx) so that openfx's option() keeps it
+# (-DOFX_X86_64_V2=OFF: the compiler's default). Arm64, Arm64EC and universal macOS builds, and an
+# -march or /arch already in the C/C++ flags, are kept.
+option(OFX_X86_64_V2 "x86-64: compile the plug-in and openfx's targets for x86-64-v2 (SSE4.2)" ON)
 add_subdirectory(openfx EXCLUDE_FROM_ALL)
 if(GMIC_BUILD_TESTS)
   add_custom_target(gmic_test_host ALL DEPENDS hostDemo)
