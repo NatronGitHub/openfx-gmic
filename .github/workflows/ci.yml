@@ -370,9 +370,9 @@ jobs:
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
             -DGMIC_POCKETFFT="$PWD/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DOFX_PYTHON_BINDINGS=ON \
-            -DPython_EXECUTABLE=/usr/bin/python3 -DOFX_X86_64_V2=ON
-          # OFX_X86_64_V2: the plug-in and what it builds of openfx's (openfx::Support, hostDemo, the
-          # ofxh module) for an x86-64 processor with SSE4.2 (x86-64-v2), the packages' baseline
+            -DPython_EXECUTABLE=/usr/bin/python3
+          # OFX_X86_64_V2 (on by default): the plug-in and what it builds of openfx's (openfx::Support,
+          # hostDemo, the ofxh module) for an x86-64 processor with SSE4.2 (x86-64-v2), the packages' baseline
           # (Ubuntu 24.04's GCC defaults to x86-64, v1; Rocky Linux 9's, in linux-rocky9, to v2).
           # Every compile command of the plug-in (its sources, SupportExt's and openfx::Support's) has
           # the flag
@@ -876,9 +876,8 @@ jobs:
       - name: Build (release, OpenMP)
         run: |
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON \
-            -DOFX_X86_64_V2=ON
-          # (every compile command of the plug-in has the flag, as in the linux job)
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
+          # (every compile command of the plug-in has OFX_X86_64_V2's flag, as in the linux job)
           ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=/arch:SSE4.2 '{ n++; m += index($0, " " f " ") > 0 }
             END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
           cmake --build build -j4
@@ -1061,9 +1060,9 @@ jobs:
         run: |
           set -eo pipefail
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$(cygpath -m "$PWD")" \
-            -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON -DOFX_X86_64_V2=ON
-          # OFX_X86_64_V2: the plug-in and what it builds of openfx's (openfx::Support, hostDemo) for
-          # an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
+            -DGMIC_POCKETFFT="$(cygpath -m "$PWD")/pocketfft_hdronly.h" -DGMIC_BUILD_TESTS=ON
+          # OFX_X86_64_V2 (on by default): the plug-in and what it builds of openfx's (openfx::Support,
+          # hostDemo) for an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
           # nocona); MSYS2's zlib, libpng and libgomp DLLs stay as MSYS2 builds them. Every compile
           # command of the plug-in has the flag, as in the linux job
           ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
