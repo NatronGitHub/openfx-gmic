@@ -48,9 +48,10 @@ POCKETFFT_PATCHES =
 #   sums of covariance_vectors, which Stylize uses) in thread order, not in the order in which
 #   they finish, so that it gives the same result at each run; and, when cimg_mp_chunks_on(mp)
 #   (by default always; gmic-matchpatch-grid.sh below), such an expression runs in a fixed number of
-#   chunks, merged in chunk order, so that its result does not depend on the number of threads
-#   (https://github.com/NatronGitHub/openfx-gmic/issues/405,
-#   https://github.com/NatronGitHub/openfx-gmic/issues/409)
+#   chunks, merged in chunk order, so that its result does not depend on the number of threads,
+#   nor on whether the build has OpenMP (https://github.com/NatronGitHub/openfx-gmic/issues/405,
+#   https://github.com/NatronGitHub/openfx-gmic/issues/409,
+#   https://github.com/NatronGitHub/openfx-gmic/issues/425)
 # G'MIC 4.1.1 has the fix of cimg-run-realloc.sh (#243), and 4.1.0 those of the other patches that
 # 4.0.8 needed (#329).
 CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh patches/cimg-merge-ordered.sh
