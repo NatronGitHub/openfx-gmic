@@ -150,6 +150,11 @@ threads_check '#405' "warp_patch, parallel mode (warp_patch)" \
 threads_check '#408' "Inpaint [Multi-Scale]'s blending (_inpaint_matchpatch)" \
   256,256,1,3,'cos(x/5+c)*sin(y/7)*100+128' 256,256,1,1,'(x-128)^2+(y-128)^2<60^2' 256,256,1,2,'c?y+3:x+3' \
   _inpaint_matchpatch[0] [2],[1],5,0
+# plasma is the same with any number of threads (with the bug, its init step drew the random values
+# of the coarsest grid in parallel, each thread with its own random numbers: the image depended on
+# the number of threads).
+# https://github.com/NatronGitHub/openfx-gmic/issues/410: the hot fix plasma
+threads_check '#410' "plasma (plasma)" 256,256,1,3 plasma 1,1,8
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
 # which G'MIC 4.1.0 no longer reads as 'l[]').

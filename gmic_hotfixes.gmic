@@ -689,3 +689,49 @@ _inpaint_matchpatch :
       avg/norm)"
   fi
   k[0]
+
+#@hotfix plasma 63bce7941ad3b3ef 747d0a8f35d9a653
+# Plasma and the filters that draw it gave a different image for each number of OpenMP threads,
+# whatever the seed: its init step, which sets the random values at the points of the coarsest
+# grid, is a fill forced to run in parallel (':'), and in a parallel fill each thread draws its
+# own random numbers, for the points that it gets. From src/gmic_stdlib.gmic of G'MIC 4.1.1, the
+# init step is evaluated in sequence ('>'): plasma then gives the image of one thread with any
+# number of threads, at the same speed (the step sets at most a few thousand points; the square
+# and diamond steps already run on one thread). The fix changes no call, so it pins no callee.
+# Upstream: not reported yet (https://github.com/NatronGitHub/openfx-gmic/issues/410). Remove it
+# once G'MIC's library has the fix.
+plasma : check "isnum(${1=1}) && isnum(${2=1}) && isint(${3=8},0)"
+  e[^-1] "Draw plasma fractal on image$?, with alpha $1, beta $2 and scale $3."
+  foreach {
+    nm={n}
+    scale:="1<<min($3,12)"
+    w,h:=w,h {round([w,h],$scale,1)},100%,100% rm..
+
+    # Init step (fix: evaluated in sequence, '>', instead of in parallel, ':').
+    {ceil([w,h]/$scale)},100%,100%,">
+      const scale = $scale; const noise = $1*scale + $2;
+      i(#0,x*scale,y*scale) = u(-noise,noise)" rm.
+
+    for $scale>1 {
+
+      # Square step.
+      {ceil([w,h]/$scale)},100%,100%,"
+        const scale = $scale; const scale2 = scale/2; const noise = $1*scale + $2; const boundary = 2;
+        Xt = x*scale + scale2; Yt = y*scale + scale2;
+        X0 = Xt - scale2; Y0 = Yt - scale2;
+        X1 = Xt + scale2; Y1 = Yt + scale2;
+        i(#0,Xt,Yt) = avg(i(#0,X0,Y0),i(#0,X1,Y0),i(#0,X1,Y1),i(#0,X0,Y1)) + u(-noise,noise);
+      " rm.
+
+      # Diamond step.
+      {ceil([w,h]/$scale)*[1,2]},100%,100%,"
+        const scale = $scale; const scale2 = scale/2; const noise = $1*scale + $2; const boundary = 2;
+        Xt = x*scale + (y%2?0:scale2); Yt = y*scale2;
+        i(#0,Xt,Yt) = avg(i(#0,Xt - scale2,Yt),i(#0,Xt,Yt - scale2),
+                          i(#0,Xt + scale2,Yt),i(#0,Xt,Yt + scale2)) + u(-noise,noise);
+      " rm.
+     scale>>=1;
+    }
+    r $w,$h,100%,100%,0,0,0.5,0.5
+    => $nm
+  }

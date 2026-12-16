@@ -1515,9 +1515,9 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	// Reproducibility (issue #44): -srand seeds G'MIC's process-global random generator, which
 	// concurrent G'MIC runs share (other instances or frames: the effect is instance-safe; runs are
 	// not serialised, by design). Within a run, the local patches and hot fixes (gmic_sources.txt,
-	// gmic_hotfixes.gmic; issues #44, #396, #405, #408, #409) make the results independent of
-	// thread scheduling, and, with Reproducible Results, of the number of threads; G'MIC's parallel
-	// command still varies.
+	// gmic_hotfixes.gmic; issues #44, #396, #405, #408, #409, #410) make the results independent of
+	// thread scheduling, and, with Reproducible Results (plasma: always), of the number of threads;
+	// G'MIC's parallel command still varies.
 	globalDataP->param[p] = Parameter("Global Random Seed", "", ParamType::Int, 0, 1<<24, 0, 0, 0, 0, "");
 	globalDataP->param[p].hint = "Seed of the random numbers used by the filter. For most filters, results are reproducible "
 		"for a given seed and number of OpenMP threads; filters using patch matching with Reproducible Results off, "
