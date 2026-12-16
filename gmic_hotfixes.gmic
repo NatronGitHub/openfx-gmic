@@ -517,3 +517,221 @@ _fx_marquetry_render:
 
   # Drop the alpha channel when there are no background pixels.
   if $fill channels 0,2 fi
+
+#@hotfix warp_patch a374a2afc65bba1c d4421ff089230e15
+# Stylize gave a different result at some renders with more than one OpenMP thread,
+# whatever the Global Random Seed: warp_patch with fast_approximation=1 draws its overlapping
+# patches into the shared result from all threads at once ('eval :'), so pixels where two threads
+# overlap lose updates or add them in another order. From src/gmic_stdlib.gmic of G'MIC 4.1.1
+# (continuation line joined, as in the built-in library), with fast_approximation=1 the 2D version
+# splits the image into a grid of at most 8x8 tiles (each at least patch_width wide and
+# patch_height high), each tile drawn sequentially, in a 2x2 colouring: the tiles of one colour are
+# drawn in parallel, one colour after the other, so that no two threads draw on the same pixels:
+# the result does not depend on the number of threads, at about the same speed (1 to 3 % slower at
+# 8 threads, up to 9 % at 1 thread with small patches). It differs slightly from the one of a
+# single-thread run of the original (the additions near the edges of the tiles come in another
+# order), which Stylize's iterations amplify: the look is the same. The 3D version runs
+# sequentially ('eval >', as with fast_approximation=0). Resynthesize Texture [Patch-Based] calls
+# it the same way. The fix changes no call, so it pins no callee. Upstream:
+# not reported yet (https://github.com/NatronGitHub/openfx-gmic/issues/405). Remove it once
+# G'MIC's library has the fix.
+warp_patch : check ${is_image_arg\ $1}" && isint($2,1) && isint(${3=$2},1) && ""isint(${4=1},1) && isnum(${5=0.3}) && $5>0 && isint(${6=3},0,3) && isbool(${7=0})"
+  e[^-1] "Warp image$? using patch-blending, with displacement map $1, using $2x$3x$4 patches, std factor $5
+          and "${"arg0 $6,dirichlet,neumann,periodic,mirror"}" boundary conditions."
+  if $2<=1 pass$1 warp[^-1] .,0 rm. return fi
+  par=> # (fix: the 3D version and fast_approximation=0 run sequentially, the 2D one in tiles)
+  repeat $! { pass$1 l[$>,-1] {
+    nm={0,n}
+    [0],[0],[0],1,1 a[0,-1] c # Add weighting channel
+    100%,100%,100%,{0,s}
+
+    if s#1>=3 # 3D version
+      eval[1] $par"
+        begin(
+          const pw = $2;
+          const ph = $3;
+          const pd = $4;
+          const stdf = $5;
+          const boundary = $6;
+          const pw1 = int(pw/2);
+          const pw2 = pw - pw1 - 1;
+          const ph1 = int(ph/2);
+          const ph2 = ph - ph1 - 1;
+          const pd1 = int(pd/2);
+          const pd2 = pd - pd1 - 1;
+          const pwhd = pw*ph*pd;
+          return = vector(s);
+          stdf<5?( # Pre-compute gaussian weights
+            weights = expr(string('gauss(x - int(w/2),',stdf*pw,',0)*
+                                   gauss(y - int(h/2),',stdf*ph,',0)*
+                                   gauss(z - int(d/2),',stdf*pd,',0)'),pw,ph,pd);
+          );
+        );
+        u = i(x,y,z,0); v = i(x,y,z,1); w = i(x,y,z,2);
+        patch = crop(#0,u - pw1,v - ph1,w - pd1,pw,ph,pd,boundary);
+        stdf<5?
+          draw(#2,patch,x - pw1,y - ph1,z - pd1,0,pw,ph,pd,s#0,-1,weights):
+          draw(#2,patch,x - pw1,y - ph1,z - pd1,0,pw,ph,pd,s#0,-1);
+        return"
+    else # 2D version
+      nx={$7?max(1,min(8,int(w#1/$2))):1} ny={$7?max(1,min(8,int(h#1/$3))):1}
+      if $nx*$ny>1 # (fix: tiles of at least $2x$3 pixels in a 2x2 colouring, one colour at a time)
+        repeat 4 {
+          cx={$>%2} cy={int($>/2)} mx={int(($nx+1-$cx)/2)} my={int(($ny+1-$cy)/2)}
+          if !$mx||!$my continue fi
+          $mx,$my
+          eval. :"
+            begin(
+              const pw = $2;
+              const ph = $3;
+              const stdf = $5;
+              const boundary = $6;
+              const pw1 = int(pw/2);
+              const ph1 = int(ph/2);
+              const W = w#1;
+              const H = h#1;
+              const nx = $nx;
+              const ny = $ny;
+              stdf<5?( # Pre-compute gaussian weights
+                weights = expr(string('gauss(x - int(w/2),',stdf*pw,',0)*
+                                       gauss(y - int(h/2),',stdf*ph,',0)'),pw,ph);
+              );
+            );
+            tx = 2*x + $cx;
+            ty = 2*y + $cy;
+            x0 = int(tx*W/nx);
+            x1 = int((tx + 1)*W/nx);
+            y1 = int((ty + 1)*H/ny);
+            for (yy = int(ty*H/ny), yy<y1, ++yy,
+              for (xx = x0, xx<x1, ++xx,
+                patch = crop(#0,i(#1,xx,yy,0,0) - pw1,i(#1,xx,yy,0,1) - ph1,pw,ph,boundary);
+                stdf<5?
+                  draw(#2,patch,xx - pw1,yy - ph1,0,0,pw,ph,1,s#0,-1,weights):
+                  draw(#2,patch,xx - pw1,yy - ph1,0,0,pw,ph,1,s#0,-1)));
+            0"
+          rm.
+        }
+      else
+        eval[1] $par"
+        begin(
+          const pw = $2;
+          const ph = $3;
+          const stdf = $5;
+          const boundary = $6;
+          const pw1 = int(pw/2);
+          const pw2 = pw - pw1 - 1;
+          const ph1 = int(ph/2);
+          const ph2 = ph - ph1 - 1;
+          const pwh = pw*ph;
+          return = vector(s);
+          stdf<5?( # Pre-compute gaussian weights
+            weights = expr(string('gauss(x - int(w/2),',stdf*pw,',0)*
+                                   gauss(y - int(h/2),',stdf*ph,',0)'),pw,ph);
+          );
+        );
+        u = i(x,y,z,0); v = i(x,y,z,1);
+        patch = crop(#0,u - pw1,v - ph1,pw,ph,boundary);
+        stdf<5?
+          draw(#2,patch,x - pw1,y - ph1,0,0,pw,ph,1,s#0,-1,weights):
+          draw(#2,patch,x - pw1,y - ph1,0,0,pw,ph,1,s#0,-1);
+        return"
+      fi
+    fi
+    s. c,-{0,s-1} /[-2,-1] k. => $nm
+  } }
+
+#@hotfix _inpaint_matchpatch 3cb1d3089f87fb09 6da2ab64650bfba6
+# Inpaint [Multi-Scale] gave a slightly different result at some renders with more than one OpenMP
+# thread, whatever the Global Random Seed: its final blending fills the image in parallel ('f[0] "*...'),
+# reading the patches from the same image ('I(#0,...)'), whose pixels inside the hole other threads
+# are writing at the same time (whether it shows depends on the correspondence map). From
+# src/gmic_stdlib.gmic of G'MIC 4.1.1, the patches are read from a copy of the image made before the
+# fill: the result does not depend on the threads, at the same speed. It can differ slightly from
+# the one of a single-thread run of the original, which read the pixels of the hole that it had
+# just written (by at most 0.155 in a test, invisible). The fix changes no call, so it pins no
+# callee. Upstream: not reported yet (https://github.com/NatronGitHub/openfx-gmic/issues/408).
+# Remove it once G'MIC's library has the fix.
+_inpaint_matchpatch :
+  pass$1 1 pass$2 {!$3" || "!$4}
+  if !$3
+    warp[0] [1],0,0,1
+  else
+    if $4 erode. $3 fi
+    [0] # (fix: the patches are read from this copy of [0], which the fill writes)
+    f[0] "*begin(
+      boundary = 1;
+      const patch_size = $3;
+      const p2 = int(patch_size/2);
+      const p1 = patch_size - p2 - 1;
+      avg = resize([0],s#0);
+
+      # Pre-compute gaussian kernel for patch blending.
+      wpq = resize([0],patch_size^2);
+      g = 0;
+      for (q = -p1, q<=p2, ++q,
+        for (p = -p1, p<=p2, ++p,
+          wpq[g++] = exp(-(p^2 + q^2)/(2*(0.3*patch_size)^2));
+        );
+      );
+    );
+    if (i#2,I,
+      g = 0;
+      avg = 0;
+      norm = 0;
+      for (q = -p1, q<=p2, ++q,
+        for (p = -p1, p<=p2, ++p,
+          U = I(#1,x + p,y + q);
+          w = wpq[g++];
+          norm+=w;
+          avg+=w*I(#3,U[0,2] - [p,q]);
+        );
+      );
+      avg/norm)"
+  fi
+  k[0]
+
+#@hotfix plasma 63bce7941ad3b3ef 747d0a8f35d9a653
+# Plasma and the filters that draw it gave a different image for each number of OpenMP threads,
+# whatever the seed: its init step, which sets the random values at the points of the coarsest
+# grid, is a fill forced to run in parallel (':'), and in a parallel fill each thread draws its
+# own random numbers, for the points that it gets. From src/gmic_stdlib.gmic of G'MIC 4.1.1, the
+# init step is evaluated in sequence ('>'): plasma then gives the image of one thread with any
+# number of threads, at the same speed (the step sets at most a few thousand points; the square
+# and diamond steps already run on one thread). The fix changes no call, so it pins no callee.
+# Upstream: not reported yet (https://github.com/NatronGitHub/openfx-gmic/issues/410). Remove it
+# once G'MIC's library has the fix.
+plasma : check "isnum(${1=1}) && isnum(${2=1}) && isint(${3=8},0)"
+  e[^-1] "Draw plasma fractal on image$?, with alpha $1, beta $2 and scale $3."
+  foreach {
+    nm={n}
+    scale:="1<<min($3,12)"
+    w,h:=w,h {round([w,h],$scale,1)},100%,100% rm..
+
+    # Init step (fix: evaluated in sequence, '>', instead of in parallel, ':').
+    {ceil([w,h]/$scale)},100%,100%,">
+      const scale = $scale; const noise = $1*scale + $2;
+      i(#0,x*scale,y*scale) = u(-noise,noise)" rm.
+
+    for $scale>1 {
+
+      # Square step.
+      {ceil([w,h]/$scale)},100%,100%,"
+        const scale = $scale; const scale2 = scale/2; const noise = $1*scale + $2; const boundary = 2;
+        Xt = x*scale + scale2; Yt = y*scale + scale2;
+        X0 = Xt - scale2; Y0 = Yt - scale2;
+        X1 = Xt + scale2; Y1 = Yt + scale2;
+        i(#0,Xt,Yt) = avg(i(#0,X0,Y0),i(#0,X1,Y0),i(#0,X1,Y1),i(#0,X0,Y1)) + u(-noise,noise);
+      " rm.
+
+      # Diamond step.
+      {ceil([w,h]/$scale)*[1,2]},100%,100%,"
+        const scale = $scale; const scale2 = scale/2; const noise = $1*scale + $2; const boundary = 2;
+        Xt = x*scale + (y%2?0:scale2); Yt = y*scale2;
+        i(#0,Xt,Yt) = avg(i(#0,Xt - scale2,Yt),i(#0,Xt,Yt - scale2),
+                          i(#0,Xt + scale2,Yt),i(#0,Xt,Yt + scale2)) + u(-noise,noise);
+      " rm.
+     scale>>=1;
+    }
+    r $w,$h,100%,100%,0,0,0.5,0.5
+    => $nm
+  }

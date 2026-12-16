@@ -69,8 +69,110 @@ check CImg#516 "equalize leaves the values outside [vmin,vmax] unchanged" "-0.5,
   '(-0.5,0.5,1.5)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
 check CImg#516 "equalize leaves NaN values unchanged" "0.5,nan,1" \
   '(0,nan,1)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
+# threads_check <issue> <description> <gmic arguments>...: <issue> as in check; image [0], as
+# the arguments leave it (after 'srand 1': G'MIC seeds its generator from the time at startup), is
+# the same with 2, 4, 8 and 16 OpenMP threads as with 1. Without OpenMP, these checks cannot fail.
+threads_check() {
+  local issue=$1 what=$2 n
+  shift 2
+  rm -f "$WORK/threads1.cimg"
+  OMP_NUM_THREADS=1 check "$issue" "$what, 1 thread" "ok" srand 1 "$@" o[0] threads1.cimg e ok
+  for n in 2 4 8 16; do
+    OMP_NUM_THREADS=$n check "$issue" "$what, $n threads as 1" "0" srand 1 "$@" i threads1.cimg -[0] [-1] \
+      abs[0] e '{0,iM}'
+  done
+}
+# matchpatch (2D): the map is the same with any number of threads, from a random initialization
+# with a patch penalty, and from a guide (as syntexturize_matchpatch) (with the bug, the map
+# depended on the number of threads, and varied at each run with more than one thread).
+# https://github.com/NatronGitHub/openfx-gmic/issues/396: patches/cimg-patchmatch-grid.sh and
+# patches/gmic-matchpatch-grid.sh
+threads_check '#396' "matchpatch, random initialization and penalty" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' +rotate 30,1,2 matchpatch[0] [1],5,5,1,6,4,1
+threads_check '#396' "matchpatch from a guide" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' +rotate 30,1,2 128,128,1,2,'c?y:x' \
+  matchpatch[0] [1],5,5,1,6,4,0,0,[2]
+# matchpatch reads G'MIC's variable _matchpatch_grid (the plug-in's Reproducible Results), at one
+# thread, where CImg's code is deterministic too: 4 gives the map of the default (unset), 0 another
+# one, CImg's (patches/gmic-matchpatch-grid.sh: the hook cimg_matchpatch_grid())
+OMP_NUM_THREADS=1 check '#396' "matchpatch follows _matchpatch_grid (4 as unset, 0 CImg's code)" "0,1" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' +rotate 30,1,2 \
+  srand 1 +matchpatch[0] [1],5,5,1,6,4,1 _matchpatch_grid=4 srand 1 +matchpatch[0] [1],5,5,1,6,4,1 \
+  _matchpatch_grid=0 srand 1 +matchpatch[0] [1],5,5,1,6,4,1 -[3] [2] -[4] [2] abs[3,4] e '{3,iM},{4,iM>0}'
+# merge() of the math parser: the covariance matrix of an image (covariance_vectors, which Stylize
+# uses, merges the sums of the threads) is the same at 20 runs with 4 threads (with the bug, the
+# threads merged their sums in the order in which they finished: the last bits varied), here
+# without the chunks of #409 (_matchpatch_grid=0: the threads merge in thread order).
+# https://github.com/NatronGitHub/openfx-gmic/issues/405: patches/cimg-merge-ordered.sh
+OMP_NUM_THREADS=4 check '#405' "merge(), in thread order (covariance_vectors)" "0" \
+  _matchpatch_grid=0 512,512,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)+u' covariance_vectors _avg \
+  'c0=${}' n=0 repeat 19 { covariance_vectors _avg 'n+={[${}]!=[$c0]}' } e '$n'
+# The same covariance matrix with 1, 2, 4, 8 and 16 threads (with the bug, each thread summed its
+# share of the image, so the sums, which differ in their last bits, changed with the number of
+# threads: Stylize gave another image for each number of threads).
+# https://github.com/NatronGitHub/openfx-gmic/issues/409: patches/cimg-merge-ordered.sh and
+# patches/gmic-matchpatch-grid.sh (the chunks, with _matchpatch_grid unset, as here, or not 0)
+# (the matrix as text: the characters of its 17 digits, which float images would round)
+threads_check '#409' "merge(), in fixed chunks (covariance_vectors)" \
+  512,512,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' covariance_vectors _avg rm "({'\${}'})"
+# The chunks are ranges of pixels, which may begin and end within a row: a merge() fill on an image
+# of a few rows, scalar and vector, still writes each pixel its value and counts it once.
+OMP_NUM_THREADS=8 check '#409' "merge() fills in ranges of pixels (scalar and vector)" "0,0,9009,3003" \
+  1001,3,1,3,":begin(S=0);S+=1;end(merge(S,+);set('s',S));x+1001*(y+3*c)" \
+  1001,3,1,3,":begin(S=0);S+=1;end(merge(S,+);set('v',S));[x,y,x+y]" \
+  1001,3,1,3,'x+1001*(y+3*c)' 1001,3,1,3,'[x,y,x+y]' -[0] [2] -[1] [3] abs[0,1] e '{0,iM},{1,iM},${s},${v}'
+# The chunks run with _matchpatch_grid unset or not 0 (the plug-in's Reproducible Results), and
+# begin_t() once per chunk (64 here); with _matchpatch_grid=0, once per thread, as in CImg.
+OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid unset or not 0" "64,64,4" \
+  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b1',b));0" _matchpatch_grid=4 \
+  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b2',b));0" _matchpatch_grid=0 \
+  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b3',b));0" e '${b1},${b2},${b3}'
+# The same switch for a merge() fill in a run() on worker threads (in critical(): no G'MIC run of
+# their own), whose G'MIC run is found by its image list: 4 runs of one begin_t() each with
+# _matchpatch_grid=0 (found by thread alone, the workers' fills ran in 64 chunks). ([95,98] is the variable name '_b'.)
+OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid not 0, in run()" "4" \
+  _matchpatch_grid=0 _b=0 \
+  4,1,1,1,"*critical(run('1,1,1000,1,:begin(b=0);begin_t(++b);end(merge(b,+);set([95,98],get([95,98])+b));0 rm'))" \
+  rm e '${_b}'
+# run() of a custom command in a parallel fill, from all the threads, thread 0 included: 30 fills
+# without an error (with the bug, about 1 fill in 5 failed at 4 threads, "Cannot determine instance
+# of the G'MIC interpreter": thread 0 ran the command on the interpreter itself, whose run then
+# pointed to the command's images, and the other threads found no run for the fill's images).
+# https://github.com/NatronGitHub/openfx-gmic/issues/413: patches/gmic-run-parallel.sh
+printf '%s\n' '_r413_inner :' \
+  "  1,1,1000,1,\":begin(b=0);begin_t(++b);end(merge(b,+);set('_r413b',b));0\" rm" > "$WORK/r413.gmic"
+OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a parallel fill" "30" \
+  m r413.gmic n=0 repeat 30 { 4,1,1,1,"*run('_r413_inner')" rm n+=1 } e '$n'
+# Inside a parallel fill, a run() in a sequential fill nested in it also runs on a copy (the team
+# is the outer one), on every thread: the nested run() of '_y=1' is lost at 4 threads (0; with the
+# bug, thread 0's 4 pixels saw it: 4), and seen at one thread (16). This pins today's behaviour.
+printf '%s\n' '_r413_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" > "$WORK/r413n.gmic"
+for n in 4:0 1:16; do
+  OMP_NUM_THREADS=${n%%:*} check '#413' \
+    "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=${n%%:*}" "${n#*:}" \
+    m r413n.gmic 16,1,1,1,"*run('_r413_nested')" e '{sum(crop())}'
+done
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
+# warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads
+# (with the bug, the threads drew overlapping patches into the same image at once: the result
+# depended on the number of threads, and varied at some runs).
+# https://github.com/NatronGitHub/openfx-gmic/issues/405: the hot fix warp_patch
+threads_check '#405' "warp_patch, parallel mode (warp_patch)" \
+  128,128,1,3,'cos(x/3+2*c)*sin(y/4)+0.5*cos((x+y)/7)' 128,128,1,2,'c?(y*7)%128:(x*13)%128' \
+  warp_patch[0] [1],7,7,1,0.3,3,1
+# Inpaint [Multi-Scale]'s final blending (_inpaint_matchpatch), with a correspondence map that
+# reads patches inside the hole, is the same with any number of threads (with the bug, the threads
+# read the pixels of the hole that other threads were writing).
+# https://github.com/NatronGitHub/openfx-gmic/issues/408: the hot fix _inpaint_matchpatch
+threads_check '#408' "Inpaint [Multi-Scale]'s blending (_inpaint_matchpatch)" \
+  256,256,1,3,'cos(x/5+c)*sin(y/7)*100+128' 256,256,1,1,'(x-128)^2+(y-128)^2<60^2' 256,256,1,2,'c?y+3:x+3' \
+  _inpaint_matchpatch[0] [2],[1],5,0
+# plasma is the same with any number of threads (with the bug, its init step drew the random values
+# of the coarsest grid in parallel, each thread with its own random numbers: the image depended on
+# the number of threads).
+# https://github.com/NatronGitHub/openfx-gmic/issues/410: the hot fix plasma
+threads_check '#410' "plasma (plasma)" 256,256,1,3 plasma 1,1,8
 # Map from Reference with "From File" (a reference of the layer's size, which the filter needs):
 # the map's preview and "Available for Export!" (with the bug, "Unknown command or filename 'l[]{'",
 # which G'MIC 4.1.0 no longer reads as 'l[]').

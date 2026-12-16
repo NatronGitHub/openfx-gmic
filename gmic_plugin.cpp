@@ -61,15 +61,16 @@ constexpr const char* kPixelValuesNote = "G'MIC gets the pixels and colours as t
 
 // Layout of the last parameters (see pluginSetup): Command, [Advanced Options group start], Output Layer,
 // Resize Mode, Size Prediction Limit, Ignore Alpha, Preview/Draft Mode, Global Random Seed, Animate
-// Random Seed, Log Verbosity, [group end].
-#define PARAM_COMMAND (globalDataP->nofParams - 11)
-#define PARAM_OUTPUT (globalDataP->nofParams - 9)
-#define PARAM_RESIZE (globalDataP->nofParams - 8)
-#define PARAM_PREDICTION_LIMIT (globalDataP->nofParams - 7)
-#define PARAM_NOALPHA (globalDataP->nofParams - 6)
-#define PARAM_PREVIEW (globalDataP->nofParams - 5)
-#define PARAM_SRAND (globalDataP->nofParams - 4)
-#define PARAM_ANIMSEED (globalDataP->nofParams - 3)
+// Random Seed, Reproducible Results, Log Verbosity, [group end].
+#define PARAM_COMMAND (globalDataP->nofParams - 12)
+#define PARAM_OUTPUT (globalDataP->nofParams - 10)
+#define PARAM_RESIZE (globalDataP->nofParams - 9)
+#define PARAM_PREDICTION_LIMIT (globalDataP->nofParams - 8)
+#define PARAM_NOALPHA (globalDataP->nofParams - 7)
+#define PARAM_PREVIEW (globalDataP->nofParams - 6)
+#define PARAM_SRAND (globalDataP->nofParams - 5)
+#define PARAM_ANIMSEED (globalDataP->nofParams - 4)
+#define PARAM_REPRODUCIBLE (globalDataP->nofParams - 3)
 #define PARAM_VERBOSITY (globalDataP->nofParams - 2)
 
 // G'MIC needs NaN and infinities (see CMakeLists.txt): with -ffinite-math-only, the compiler folds
@@ -306,11 +307,11 @@ static string layerInputName(int k)
 // own; for a filter with n layer inputs, these inputs, Inputs, the "Layer Times" group (start and
 // end), Layers from Source and the n time offsets; for a sequence generator, the "Sequence" group
 // (start and end), Input Frame and Output Offset; then Command, and the "Advanced Options" group
-// (start and end) with its 8 parameters
+// (start and end) with its 9 parameters
 static int nofPluginParams(const EffectData& effectData)
 {
 	const int n = nofLayerInputs(effectData);
-	return 1 + (int)effectData.param.size() + (effectData.multiLayer ? 2 * n + 4 : 0) + (effectData.sequence ? 4 : 0) + 1 + 2 + 8;
+	return 1 + (int)effectData.param.size() + (effectData.multiLayer ? 2 * n + 4 : 0) + (effectData.sequence ? 4 : 0) + 1 + 2 + 9;
 }
 
 static constexpr const char* kSequenceGroup = "Sequence"; // (the group of Input Frame and Output Offset)
@@ -1209,7 +1210,7 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 		static const vector<string> reservedNames = [] {
 			vector<string> names = { kInputsParam, kLayerTimesGroup, kLayersFromSourceParam, "Command", "Advanced Options",
 				kOutputLayerParam, "Resize Mode", kPredictionLimitParam, "Ignore Alpha", kDraftModeParam,
-				"Global Random Seed", kAnimateSeedParam, "Log Verbosity", kFaveParam, kRandomizeParam };
+				"Global Random Seed", kAnimateSeedParam, kReproducibleParam, "Log Verbosity", kFaveParam, kRandomizeParam };
 			for (int k = 1; k <= kNofLayerInputs; ++k) {
 				names.push_back(layerInputName(k));
 				names.push_back(layerInputName(k) + kTimeOffsetParamSuffix);
@@ -1513,18 +1514,30 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	++p;
 	// Reproducibility (issue #44): -srand seeds G'MIC's process-global random generator, which
 	// concurrent G'MIC runs share (other instances or frames: the effect is instance-safe; runs are
-	// not serialised, by design). Within a run, patches/cimg-omp-rand.sh makes the random numbers
-	// of rand, noise and the math parser in OpenMP loops independent of thread scheduling (they
-	// depend on the number of threads); patchmatch and G'MIC's parallel command still vary.
+	// not serialised, by design). Within a run, the local patches and hot fixes (gmic_sources.txt,
+	// gmic_hotfixes.gmic; issues #44, #396, #405, #408, #409, #410) make the results independent of
+	// thread scheduling, and, with Reproducible Results (plasma: always), of the number of threads;
+	// G'MIC's parallel command still varies.
 	globalDataP->param[p] = Parameter("Global Random Seed", "", ParamType::Int, 0, 1<<24, 0, 0, 0, 0, "");
 	globalDataP->param[p].hint = "Seed of the random numbers used by the filter. For most filters, results are reproducible "
-		"for a given seed and number of OpenMP threads; filters using patch matching or G'MIC's parallel command, "
-		"and concurrent renders, can still vary. The number of threads depends on the host and on the renders "
+		"for a given seed and number of OpenMP threads; filters using patch matching with Reproducible Results off, "
+		"or G'MIC's parallel command, and concurrent renders, can still vary. The number of threads depends on the host and on the renders "
 		"running at once: set the OMP_NUM_THREADS environment variable for a fixed one.";
 	++p;
 	globalDataP->param[p] = Parameter(kAnimateSeedParam, "", ParamType::Bool, 0, 1, 0, 0, 0, 0, "");
 	globalDataP->param[p].hint = "Add the frame number to the Global Random Seed, so that the random numbers change "
 		"from frame to frame (reproducibility: see Global Random Seed).";
+	++p;
+	// (issues #396, #409) patches/gmic-matchpatch-grid.sh: G'MIC's variable _matchpatch_grid,
+	// kReproducibleGrid when on: patch matching in a grid of tiles and the math parser's merge() in
+	// fixed chunks; 0 when off: CImg's own parallel code (faster for some filters, e.g. Stylize,
+	// whose results then vary from render to render). The hint holds for either default.
+	globalDataP->param[p] = Parameter(kReproducibleParam, "", ParamType::Bool, 0, 1, kReproducibleDefault ? 1 : 0, 0, 0, 0, "");
+	globalDataP->param[p].hint = "On, the filters using patch matching (Resynthesize Texture [Patch-Based], Inpaint "
+		"[Multi-Scale], Stylize) give the same result at each render, whatever the number of threads (see Global "
+		"Random Seed), unless other G'MIC renders run at the same time. "
+		"Stylize is then up to about 8 % slower with several threads, and a few other filters (e.g. Denoise (CNN)) "
+		"a few percent. Off, their results change from render to render on a multi-core machine.";
 	++p;
 	// (see verbosityLevel; the options are unchanged: strSplit drops the empty field that the
 	// text used to end with)
@@ -2322,6 +2335,7 @@ fullCommand(const SequenceData* sequenceDataP, const GlobalData* globalDataP, Gm
 		" _output_messages=" + std::to_string(outputMessageMode(verbosityLevel(sequenceDataP->floatValue[PARAM_VERBOSITY][0]))) + " ";
 	env += "_preview_x0=0 _preview_y0=0 _preview_x1=" + std::to_string(extentW - 1) + " _preview_y1=" + std::to_string(extentH - 1) + " ";
 	env += string("_randomized=") + (sequenceDataP->randomized ? "1" : "0") + " ";
+	env += "_matchpatch_grid=" + std::to_string((int)sequenceDataP->floatValue[PARAM_REPRODUCIBLE][0] ? kReproducibleGrid : 0) + " ";
 	if (isPreview) {
 		env += "_preview_width=" + W + " _preview_height=" + H +
 			" _preview_area_width=" + W + " _preview_area_height=" + H + " ";

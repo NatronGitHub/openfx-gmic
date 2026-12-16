@@ -2644,7 +2644,8 @@ void GMICPluginFactory::describe(OFX::ImageEffectDescriptor& desc)
 			// (listed above, or no effect on the result's channels)
 			if (param.paramName == kAnimateSeedParam || param.paramName == kOutputLayerParam ||
 				param.paramName == kResizeModeParam || param.paramName == kPredictionLimitParam ||
-				param.paramName == kFaveParam || param.paramName == "Log Verbosity") break;
+				param.paramName == kFaveParam || param.paramName == kReproducibleParam ||
+				param.paramName == "Log Verbosity") break;
 			inputsListed = inputsListed || param.paramName == kInputsParam;
 			props.propSetString(kOfxImageEffectPropClipPreferencesSlaveParam, param.paramName, slaves++);
 			break;
