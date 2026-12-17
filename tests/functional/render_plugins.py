@@ -39,7 +39,9 @@ A sequence generator (#255) is rendered at its default Input Frame, the first fr
 sequence, which must not be transparent black, also in the general context: there the time domain
 must start at that frame and have at least one frame (#294), its last frame must not be
 transparent black, and the frame after it must be, with no region of interest (#293; a third
-hostDemo run renders these two).
+hostDemo run renders these two). The frame after it only gets a warning, counted in the summary,
+when a measurement of the second or the third run timed out (the plug-in's log says so, #397):
+the length is then unknown.
 --only renders just the given plug-ins, also those in SKIP (e.g. the ones that download data),
 and fails unless they all render. --host-arg passes an extra argument to hostDemo (repeatable),
 e.g. --host-arg=--ofx14 (an OFX 1.4-only host).
@@ -415,6 +417,7 @@ class RenderResult(typing.NamedTuple):
         updates: the number of progress updates that the host got.
         timed_out: whether the render timed out.
         report: the parsed report.json (hostDemo --report), None if there is none.
+        warning: a problem that is only a warning (render_sequence()), None if there is none.
     """
     pid: str
     rc: typing.Optional[int]
@@ -426,6 +429,7 @@ class RenderResult(typing.NamedTuple):
     updates: int
     timed_out: bool
     report: typing.Optional[dict]
+    warning: typing.Optional[str] = None
 
 
 def work_dir(work, pid, case=None):
@@ -572,9 +576,12 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
     The first frame of the sequence must not be transparent black, in the plug-in's listed
     context and in the general context; there the time domain must start at that frame and have
     at least one frame, its last frame must not be transparent black, and the frame after it must
-    be, with an empty region of interest on every input (#293). Three hostDemo runs (each runs the
-    filter once): the first frame in each context, then the last frame and the next one. Only the
-    last run's files stay in the plug-in's directory (render() empties it).
+    be, with an empty region of interest on every input (#293), unless a measurement of the
+    result's size or of the sequence's length timed out in the second run (which gives the time
+    domain) or the third (#397: the length is then unknown): those two checks then give a
+    warning. Three hostDemo runs (each runs the filter once): the first frame in each context,
+    then the last frame and the next one. Only the last run's files stay in the plug-in's
+    directory (render() empties it).
 
     Args:
         host: the path of hostDemo.
@@ -588,15 +595,15 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
         case: as in render(): the case of LAYER_CASES, for the directory's name.
 
     Returns:
-        A RenderResult: the last run's, with the checks' problem, if any, and the NaN values,
-        progress updates, time, error lines and log of all the runs.
+        A RenderResult: the last run's, with the checks' problem or warning, if any, and the NaN
+        values, progress updates, time, error lines and log of all the runs.
     """
     pid, _, clips = plugin
     general = (pid, GENERAL_CONTEXT, clips)
     runs = []
 
-    def result(problem):
-        return runs[-1]._replace(problem=problem, nan=sum(r.nan for r in runs),
+    def result(problem, warning=None):
+        return runs[-1]._replace(problem=problem, warning=warning, nan=sum(r.nan for r in runs),
                                  updates=sum(r.updates for r in runs),
                                  seconds=sum(r.seconds for r in runs),
                                  errors=[e for r in runs for e in r.errors][:3],
@@ -633,6 +640,10 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
         problem = 'frame %g, after its sequence (time domain %s), has a region of interest (#293)' % (last + 1, domain)
     else:
         problem = None
+    if (problem and black_last is False and black_after is not None
+            and any(PREDICTION_TIMED_OUT in r.log for r in runs[1:])):
+        # the frame after the sequence, when the length is unknown (#397)
+        return result(None, problem + ', but its measurement timed out (#397)')
     return result(problem)
 
 
@@ -725,6 +736,7 @@ def main():
 
     start = time.time()
     fails, xfails, xpasses, nans, times, mismatches, unpredicted = [], [], [], [], [], [], []
+    warned = []  # the renders whose check only gave a warning (render_sequence(), #397)
     rendered_ids = set()
     nan_ids = set()
     progressed = set()  # plug-ins that updated the host's progress
@@ -762,6 +774,9 @@ def main():
             rendered_ids.add(pid)
             if result.updates:
                 progressed.add(pid)
+            if result.warning:
+                warned.append(name)
+                print('WARNING: %s: %s' % (name, result.warning))
             if expected_fail:
                 xpasses.append(name)
                 print('XPASS %s: rendered, remove it from EXPECTED_FAIL (%s)' % (name, expected_fail[1]))
@@ -803,6 +818,9 @@ def main():
         if pid in KNOWN_UNPREDICTED:
             print('NOTE: %s: its result\'s size was predicted here, although it is in KNOWN_UNPREDICTED (%s)'
                   % (pid, KNOWN_UNPREDICTED[pid]))
+    if warned:
+        print('WARNING: %d frame-after-sequence checks only warned (a measurement timed out, #397): %s'
+              % (len(warned), ' '.join(sorted(warned))))
     if mismatches:
         print('WARNING: %d renders whose result does not match their region of definition (#175, '
               'cropped or padded): %s' % (len(mismatches), ' '.join(sorted(mismatches))))

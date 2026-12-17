@@ -15,20 +15,30 @@ if(TARGET plugin-unload-test)
   set_tests_properties(plugin_unload PROPERTIES FAIL_REGULAR_EXPRESSION "unload not checked:" TIMEOUT 120)
 endif()
 
-# gmic_fix_tests (not on Windows: bash): the repros of the local fixes of G'MIC, CImg and
-# gmic-community bugs (patches/, gmic_hotfixes.gmic), each naming its issue and the upstream one,
-# with the build's G'MIC interpreter (gmic_cli, tests/functional/CMakeLists.txt: FFT=pocketfft
-# only) and its standard library. It runs python3 (hotfix_blocks.py) from the PATH, and GNU
-# coreutils' timeout (gtimeout on macOS with MacPorts' or Homebrew's coreutils). Not in COMMERCIAL
-# builds: some repros run community filters, which their standard library leaves out.
+# gmic_fix_tests: the repros of the local fixes of G'MIC, CImg and gmic-community bugs (patches/,
+# gmic_hotfixes.gmic), each naming its issue and the upstream one, with the build's G'MIC
+# interpreter (gmic_cli, tests/functional/CMakeLists.txt: FFT=pocketfft only; on Windows, only with
+# a bash, which runs the script) and its standard library. It runs Python 3 (hotfix_blocks.py, the
+# interpreter that FindPython finds), and GNU coreutils' timeout (gtimeout on macOS with MacPorts'
+# or Homebrew's coreutils; on Windows, the one next to bash, not System32's timeout.exe). Not in
+# COMMERCIAL builds: some repros run community filters, which their standard library leaves out.
 if(TARGET gmic_cli AND NOT OFX_LICENSE STREQUAL "COMMERCIAL")
-  find_program(GMIC_PYTHON3 python3)
-  find_program(GMIC_TIMEOUT NAMES timeout gtimeout)
-  if(GMIC_PYTHON3 AND GMIC_TIMEOUT)
-    add_test(NAME gmic_fix_tests COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/gmic_fix_tests.sh"
+  find_package(Python 3 COMPONENTS Interpreter)
+  set(_sh "")
+  set(_hints "")
+  if(WIN32)
+    set(_sh "${GMIC_BASH}")
+    # (Git for Windows' bin/bash.exe is a launcher: its tools are in ../usr/bin)
+    get_filename_component(_dir "${GMIC_BASH}" DIRECTORY)
+    set(_hints "${_dir}" "${_dir}/../usr/bin")
+  endif()
+  find_program(GMIC_TIMEOUT NAMES timeout gtimeout HINTS ${_hints})
+  if(Python_Interpreter_FOUND AND GMIC_TIMEOUT)
+    add_test(NAME gmic_fix_tests COMMAND ${_sh} "${CMAKE_CURRENT_SOURCE_DIR}/gmic_fix_tests.sh"
       "$<TARGET_FILE:gmic_cli>" "${GMIC_SRC_DIR}/gmic_stdlib_community.h")
-    set_tests_properties(gmic_fix_tests PROPERTIES TIMEOUT 1800 ENVIRONMENT "GMIC_TIMEOUT=${GMIC_TIMEOUT}")
+    set_tests_properties(gmic_fix_tests PROPERTIES TIMEOUT 1800
+      ENVIRONMENT "GMIC_TIMEOUT=${GMIC_TIMEOUT};GMIC_PYTHON=${Python_EXECUTABLE}")
   else()
-    message(WARNING "gmic_fix_tests not registered: it needs python3 and timeout (or gtimeout)")
+    message(WARNING "gmic_fix_tests not registered: it needs Python 3 and timeout (or gtimeout)")
   endif()
 endif()

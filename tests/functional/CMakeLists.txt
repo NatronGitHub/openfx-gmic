@@ -1,8 +1,8 @@
 # Functional tests (ctest), built with GMIC_BUILD_TESTS: each checks a contract (the filter
 # definitions as G'MIC-Qt reads them, the point() arguments, the FFT, the plug-in versions).
 # render_plugins.py, next to this file, is a CI step of its own (it needs the installed bundle and
-# a plug-in list), not a ctest test. On Windows, only parser_test and point_args_test, which are
-# portable C++ (the other tests are scripts that need bash).
+# a plug-in list), not a ctest test. The other tests are scripts: on Windows, they run through bash
+# (see below).
 
 # parser_test: the rules of Helpers/gmic_parser.cpp that read the command definitions, the reader
 # of G'MIC-Qt's faves file (#185), the labels and the randomized parameters; also value() in a
@@ -36,19 +36,31 @@ foreach(_t parser_test point_args_test filter_ids)
     target_compile_options(${_t} PRIVATE /utf-8)
   endif()
 endforeach()
+# The script tests (here and gmic_fix_tests in tests/regression) run through the bash of the PATH
+# on Windows (#385): Git for Windows' in CI's MSVC jobs, MSYS2's in the UCRT64 job; not System32's
+# bash.exe or the WindowsApps alias, WSL's launchers, which run Linux programs. Without one, they
+# and gmic_cli are left out.
+set(_sh "")
 if(WIN32)
-  return()
+  find_program(GMIC_BASH bash)
+  string(TOLOWER "${GMIC_BASH}" _bash)
+  if(NOT GMIC_BASH OR _bash MATCHES "/(system32|windowsapps)/")
+    message(WARNING "no bash (Git for Windows' or MSYS2's) in the PATH: check_versions, fft_smoke and gmic_fix_tests not registered")
+    return()
+  endif()
+  set(_sh "${GMIC_BASH}")
 endif()
 
 # check_versions: the check that describe_plugins.sh runs on the plug-in versions (G'MIC's
 # major.minor)
-add_test(NAME check_versions COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/check_versions_test.sh" "${PROJECT_SOURCE_DIR}")
+add_test(NAME check_versions COMMAND ${_sh} "${CMAKE_CURRENT_SOURCE_DIR}/check_versions_test.sh" "${PROJECT_SOURCE_DIR}")
 
 # gmic_cli: G'MIC's command-line interpreter, built from the build's sources (the patched CImg.h
 # and gmic.cpp, and the build's standard library), for fft_smoke.sh and tests/regression's
 # gmic_fix_tests.sh. Only with FFT=pocketfft, the default (fft_smoke.sh checks it), and
-# GMIC_BUILD_CLI (CMakeLists.txt). -O1 -w: a test tool, built quickly, as G'MIC's own warnings are
-# not ours.
+# GMIC_BUILD_CLI (CMakeLists.txt). -O1 -w (GCC and Clang; MSVC: /w, at the build type's
+# optimization, as /O1 conflicts with the /RTC1 of Debug builds): a test tool, built quickly, as
+# G'MIC's own warnings are not ours.
 if(NOT GMIC_FFT STREQUAL "pocketfft")
   message(STATUS "FFT=${GMIC_FFT}: no gmic_cli, fft_smoke and gmic_fix_tests (they need FFT=pocketfft)")
   return()
@@ -73,16 +85,30 @@ supportext_pocketfft(gmic_cli ${GMIC_POCKETFFT_THREADS})
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(gmic_cli PRIVATE -O1 -w)
 endif()
-# zlib (and libpng, unused) as the plug-in finds them (pkg-config, see CMakeLists.txt)
-target_link_libraries(gmic_cli PRIVATE PkgConfig::GMIC_DEPS Threads::Threads)
+# (gmic.cpp has more sections than COFF allows without /bigobj or -mbig-obj, as for the plug-in)
+if(MSVC)
+  target_compile_definitions(gmic_cli PRIVATE NOMINMAX)
+  target_compile_options(gmic_cli PRIVATE /bigobj /w)
+elseif((MINGW OR CYGWIN) AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(gmic_cli PRIVATE -Wa,-mbig-obj)
+endif()
+# zlib (and libpng, unused) as the plug-in finds them (CMakeLists.txt: FindZLIB with MSVC,
+# pkg-config elsewhere)
+if(TARGET PkgConfig::GMIC_DEPS)
+  target_link_libraries(gmic_cli PRIVATE PkgConfig::GMIC_DEPS Threads::Threads)
+else()
+  target_link_libraries(gmic_cli PRIVATE ZLIB::ZLIB Threads::Threads)
+endif()
 # OpenMP as in the plug-in, so that gmic_fix_tests' checks of the results with several threads
-# (cimg-patchmatch-grid.sh) can fail (gmic_cli is not built on Windows, see above)
-if(OFX_USE_OPENMP)
-  ofx_target_openmp(gmic_cli REQUIRED)
-  target_compile_definitions(gmic_cli PRIVATE cimg_use_openmp)
+# (cimg-patchmatch-grid.sh) can fail (gmic_target_openmp, CMakeLists.txt). MSVC: its runtime,
+# vcomp140.dll, is copied next to gmic_cli.exe
+gmic_target_openmp(gmic_cli)
+if(OFX_USE_OPENMP AND MSVC)
+  add_custom_command(TARGET gmic_cli POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${GMIC_VCOMP_DLL}" "$<TARGET_FILE_DIR:gmic_cli>" VERBATIM)
 endif()
 
 # fft_smoke: the default FFT (pocketfft) on a 720x576 image, not a power of two (which CImg's own
 # FFT rejects): FFT round trip, Fourier Transform, Bandpass
-add_test(NAME fft_smoke COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/fft_smoke.sh" "$<TARGET_FILE:gmic_cli>")
+add_test(NAME fft_smoke COMMAND ${_sh} "${CMAKE_CURRENT_SOURCE_DIR}/fft_smoke.sh" "$<TARGET_FILE:gmic_cli>")
 set_tests_properties(fft_smoke PROPERTIES TIMEOUT 600)

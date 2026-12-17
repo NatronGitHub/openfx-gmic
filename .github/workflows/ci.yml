@@ -1,7 +1,8 @@
 name: Continuous Integration
 
 # Natron CI policy: per PR/push, exactly three full builds plus tests (macOS 15 arm64 with the
-# system clang and Natron's macOS SDK, for macOS 14.0; Ubuntu 24.04; Windows x64 with MSVC). Extra
+# system clang and Natron's macOS SDK, for macOS 14.0; Ubuntu 24.04; Windows x64 with MSVC), and a
+# small Linux job that builds only gmic_cli without OpenMP and runs gmic_fix_tests. Extra
 # variants run weekly or on demand: debug and C++20 builds, FFT=fftw3, GMIC_STATIC_DEPS=OFF, Rocky
 # Linux 9 (GCC 11), an MSYS2 UCRT64 Windows build, and Windows on Arm (MSVC ARM64 and Arm64X on
 # windows-11-arm). The per-PR builds use C++17 (Natron RB-2.6 policy: Qt5 builds C++17, Qt6
@@ -19,8 +20,8 @@ name: Continuous Integration
 # -build-key.txt and -build-inputs.txt, and is also uploaded under the stable names of the latest
 # week, openfx-gmic-build-<rocky9|macos|windows_msvc>-testing.zip (and -tests.txt...), the scheme of
 # openfx-io's and openfx-misc's natron_testing bundles. -tests.txt has the tests run on that
-# bundle (functional and regression tests on Linux and macOS, describe and render tests), and the
-# run's URL, where the other jobs' results are (the Ubuntu and MSYS2 tests).
+# bundle (functional and regression tests, describe and render tests), and the run's URL, where
+# the other jobs' results are (the Ubuntu and MSYS2 tests).
 # Natron's weekly_release.yml (pinned) uploads them and deletes the dated assets older than 30 days,
 # except the 2 newest of each platform; it never deletes a stable name. Pull requests, tags and
 # dispatches on other branches publish nothing (dispatches still upload the pkg-* artifacts).
@@ -39,8 +40,9 @@ name: Continuous Integration
 #
 # FFT: all builds use the default, pocketfft (header-only, downloaded at configure time by
 # SupportExt's supportext_pocketfft(), at its pin), as Natron's builds do; each
-# checks that its bundle doesn't link FFTW (check_fft.sh), and Linux and macOS render FFT filters
-# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional). The debug variants
+# checks that its bundle doesn't link FFTW (check_fft.sh), and every system renders FFT filters
+# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through
+# bash). The debug variants
 # don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the build type, so their
 # copy was the main build's interpreter again (G'MIC and CImg have no assertions); the C++20
 # variants keep it, and run fft_smoke.sh and gmic_fix_tests.sh on G'MIC compiled as C++20. The
@@ -74,7 +76,8 @@ name: Continuous Integration
 # Frugal CI (the NatronGitHub runners are shared by all repos): one run per change. Pushes run CI
 # only on master and tags; feature branches run through their pull request. Draft pull requests
 # run no CI (a draft is rebased before it is marked ready, so its runs would have to be redone);
-# marking a PR ready (ready_for_review) starts a full run: Linux and Windows, then macOS.
+# marking a PR ready (ready_for_review) starts a full run: Linux, Linux without OpenMP (not in
+# merge groups) and Windows, then macOS.
 # Superseded runs are cancelled, except for tags. A pull request labelled ci:skip runs at most
 # Windows x64, when it changes what MSVC builds (see the changes job). The weekly run is never
 # skipped: the toolchains (package managers, runner images) move even when master doesn't. Jobs
@@ -178,20 +181,18 @@ env:
   # the weekly packages (pkg-* artifacts), weekly and on demand; only weekly-publish publishes
   # them, and only from master
   WEEKLY_PACKAGES: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-  # Natron's macOS arm64 SDK for the macos job: MacPorts' /opt/local (cmake, ninja, pkg-config,
-  # libomp, zlib, libpng, expat...) built for macOS 14.0, Natron 2.6's minimum
-  # (NATRON_MACOS_RELEASE_MIN in Natron's tools/jenkins/macos-release.sh), from the macos-sdk
-  # release of NatronGitHub/Natron (the asset <id>.tar.zst). Pinned by its id and its SHA-256 (the
-  # .sha256 asset), and an input of the weekly build key. The release keeps the SDKs that a Natron
-  # branch pins, besides those of the last 30 days and the 2 newest of each architecture: pin the
-  # one of the "RB-2.6 macos-arm64 <id> <sha256>" line of Natron's tools/sdk-pins.txt. When that
-  # line changes, pin the new one within 30 days: the download fails once the old one is pruned.
-  NATRON_MACOS_SDK: natron-sdk-macos-arm64-bd3d3074c7a1190e-20261216-49764419425
-  NATRON_MACOS_SDK_SHA256: 7e07232c430624d970c10f5c87b6abf0caa18b30c23ba9f4265a842f9aefcf11
-  # the NatronGitHub/Natron (RB-2.6) commit of the scripts that the macos job uses (macos_sdk.sh,
-  # sdk_release.sh, tools/tart/check-minos.sh...): the same as the pin of weekly-key and
-  # weekly-publish, bumped with it (see weekly-inputs)
-  NATRON_CI: e9e396d0ae98ff004a79a24b670f8969895f37fd
+  # The NatronGitHub/Natron (RB-2.6) commit of the scripts that the macos job uses (macos_sdk.sh,
+  # sdk_release.sh, tools/tart/check-minos.sh...) and of its macOS SDK: the same as the pin of
+  # weekly-key and weekly-publish, bumped with it (see weekly-inputs). The SDK is the one that the
+  # "RB-2.6 macos-arm64 <id> <sha256>" line of that commit's tools/sdk-pins.txt pins (macos_sdk.sh
+  # pin): MacPorts' /opt/local (cmake, ninja, pkg-config, libomp, zlib, libpng, expat...) built for
+  # macOS 14.0, Natron 2.6's minimum (NATRON_MACOS_RELEASE_MIN in Natron's
+  # tools/jenkins/macos-release.sh), the asset <id>.tar.zst of Natron's macos-sdk release, checked
+  # against the pinned SHA-256; its id is an input of the weekly build key. The release keeps the
+  # SDKs that a Natron branch pins, besides those of the last 30 days and the 2 newest of each
+  # architecture: when Natron's RB-2.6 line changes, bump NATRON_CI within 30 days, or the download
+  # fails once the old SDK is pruned.
+  NATRON_CI: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
 
 jobs:
   # Which jobs run: every pull request once it is ready, not drafts (this job is skipped, and with
@@ -553,6 +554,41 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+  # The G'MIC fix tests (tests/regression's gmic_fix_tests) with a gmic_cli built without OpenMP
+  # (-DOFX_USE_OPENMP=OFF), so that the sequential path of patches/cimg-merge-ordered.sh (#425),
+  # which openfx-misc's builds without OpenMP also compile, is built and checked here first (#426).
+  # Only gmic_cli (G'MIC's interpreter, at -O1), not the plug-in, and no ccache: small. As the linux
+  # job (see changes), except on a merge group (not a required check).
+  linux-no-openmp:
+    name: Linux (Ubuntu 24.04, no OpenMP, G'MIC fix tests)
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: >-
+      !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) &&
+      needs.changes.outputs.run != 'false' && github.event_name != 'merge_group'
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config zlib1g-dev libpng-dev libexpat1-dev libgl-dev
+      - uses: ./.github/actions/gmic-sources
+      # (GMIC_STATIC_DEPS=OFF: the plug-in, which needs the static libraries, is not built)
+      - name: Build gmic_cli (release, no OpenMP)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
+            -DGMIC_BUILD_TESTS=ON -DOFX_USE_OPENMP=OFF -DGMIC_STATIC_DEPS=OFF
+          cmake --build build --target gmic_cli -j4
+      - name: G'MIC fix tests (ctest)
+        run: ctest --test-dir build/tests/regression -R '^gmic_fix_tests$' --output-on-failure --no-tests=error -V
+
   # Natron 2.6's Linux baseline, weekly or on demand: Rocky Linux 9 (GCC 11, glibc 2.34; VFX
   # Reference Platform CY2027), with EL9's CMake and Ninja (ninja-build, from the CRB repository),
   # as Natron's build-plugins.sh does. The plug-in must need only system libraries and the symbol
@@ -666,7 +702,7 @@ jobs:
           retention-days: 14
           compression-level: 0
 
-  # Natron's macOS SDK (NATRON_MACOS_SDK above), unpacked into /opt/local by Natron's
+  # Natron's macOS SDK (see NATRON_CI above), unpacked into /opt/local by Natron's
   # macos_sdk.sh as openfx-io and openfx-arena do, so that the bundle and the libraries it bundles
   # (libomp, libpng, zlib) load on macOS 14.0, Natron 2.6's minimum, as Natron's packages do. The
   # local build (README) still uses the developer's MacPorts.
@@ -706,12 +742,15 @@ jobs:
           ref: ${{ env.NATRON_CI }}
           path: natron-ci
           persist-credentials: false
-          # macos_sdk.sh and its sdk_release.sh; restore installs MacPorts (for its macports user)
+          # macos_sdk.sh, the macos_sdk_definition.sh that it sources, its sdk_release.sh and the
+          # pins it reads (tools/sdk-pins.txt); restore installs MacPorts (for its macports user)
           # with tools/tart/provision.sh, which sources tools/jenkins/macos-release.sh, as does
           # tools/tart/check-minos.sh (the minos check below)
           sparse-checkout: |
             .github/workflows/macos_sdk.sh
+            .github/workflows/macos_sdk_definition.sh
             .github/workflows/sdk_release.sh
+            tools/sdk-pins.txt
             tools/tart/provision.sh
             tools/tart/check-minos.sh
             tools/jenkins/macos-release.sh
@@ -724,11 +763,13 @@ jobs:
           GH_REPO: NatronGitHub/Natron
         run: |
           tool=natron-ci/.github/workflows/macos_sdk.sh
-          # the asset $NATRON_MACOS_SDK.tar.zst (joined, if it is in parts, and checked against its
-          # .sha256), as $RUNNER_TEMP/sdk/natron-sdk.tar.zst, then against the pinned SHA-256
-          "$tool" download "$NATRON_MACOS_SDK" release "$RUNNER_TEMP/sdk" ||
-            { echo "::error::no $NATRON_MACOS_SDK on NatronGitHub/Natron's macos-sdk release: pin a newer one (see NATRON_MACOS_SDK)"; exit 1; }
-          echo "$NATRON_MACOS_SDK_SHA256  $RUNNER_TEMP/sdk/natron-sdk.tar.zst" | shasum -a 256 -c
+          # the SDK that Natron's RB-2.6 pins at NATRON_CI (its id and the SHA-256 of its archive)
+          pin=$(SDK_BRANCH=RB-2.6 "$tool" pin arm64)
+          read -r id sum <<< "$pin"
+          # the asset $id.tar.zst (joined, if it is in parts), checked once against the pin's
+          # SHA-256, as $RUNNER_TEMP/sdk/natron-sdk.tar.zst
+          "$tool" download "$id" release "$RUNNER_TEMP/sdk" "$sum" ||
+            { echo "::error::no $id with the pinned SHA-256 on NatronGitHub/Natron's macos-sdk release: bump NATRON_CI to the RB-2.6 commit whose tools/sdk-pins.txt pins a newer one"; exit 1; }
           # /opt/local (and /opt/osmesa, /opt/llvm...) with their owners and modes, with
           # Homebrew's zstd; it removes the archive
           "$tool" restore "$RUNNER_TEMP/sdk/natron-sdk.tar.zst"
@@ -906,11 +947,16 @@ jobs:
         run: |
           pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "install/OFX/Plugins/${env:GMIC_OFX}.ofx.bundle/Contents/Win64"
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
-      # these two: the other tests are bash scripts). (Their output, and that of the describe and
-      # render tests, is also in the -tests.txt of the weekly Windows package, see windows-bundle.)
+      # tests/functional (ctest): as in the linux job, the scripts (check_versions_test.sh,
+      # fft_smoke.sh) through Git for Windows' bash, with gmic_cli.exe built by MSVC. (Their output,
+      # and that of the regression, describe and render tests, is also in the -tests.txt of the
+      # weekly Windows package, see windows-bundle.)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+      # tests/regression (ctest): gmic_fix_tests.sh, the local fixes of G'MIC and CImg (the MSVC-only
+      # patches included) with gmic_cli.exe, through bash (plugin_unload is not built on Windows)
+      - name: Regression tests (ctest)
+        run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the linux job)
       - name: User-filter tests (ctest)
         run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
@@ -1088,7 +1134,7 @@ jobs:
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
-      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only these two)
+      # tests/functional (ctest): as in the linux job, the scripts through MSYS2's bash
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the windows job)
@@ -1198,8 +1244,8 @@ jobs:
             pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "bundle-arm/${env:GMIC_OFX}.ofx.bundle/Contents/$a"
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
-      # these two), ARM64 and Arm64EC
+      # tests/functional (ctest): as in the linux job, the scripts through Git for Windows' bash,
+      # ARM64 and Arm64EC
       - name: Functional tests (ctest)
         run: |
           for b in build-arm64 build-arm64x; do
@@ -1457,7 +1503,7 @@ jobs:
   # hash of the files that pin and patch the G'MIC and CImg sources, and the workflows (the .github
   # tree: this file, its scripts and actions, and the pins of weekly_key.yml and
   # weekly_release.yml), and Natron's macOS SDK of the macos job (sdk.macos-arm64, as openfx-arena
-  # names it). Linux and Windows use no SDK.
+  # names it: the id that tools/sdk-pins.txt pins at NATRON_CI). Linux and Windows use no SDK.
   weekly-inputs:
     name: Weekly build key inputs
     runs-on: ubuntu-24.04
@@ -1477,11 +1523,25 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # the SDK pin of the macos job (see NATRON_CI)
+      - uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_CI }}
+          path: natron-ci
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows/macos_sdk.sh
+            .github/workflows/macos_sdk_definition.sh
+            tools/sdk-pins.txt
+          sparse-checkout-cone-mode: false
       - id: inputs
         run: |
           # the five pins of NatronGitHub/Natron (see above) are one commit, NATRON_CI
           pins=$(grep -oE '(weekly_(key|release)\.yml@|script_ref: )[0-9a-f]{40}' .github/workflows/ci.yml | grep -oE '[0-9a-f]{40}' | sort -u)
           [ "$pins" = "$NATRON_CI" ] || { echo "FAIL: the Natron pins of weekly-key and weekly-publish ($pins) are not NATRON_CI ($NATRON_CI)"; exit 1; }
+          pin=$(SDK_BRANCH=RB-2.6 natron-ci/.github/workflows/macos_sdk.sh pin arm64)
+          read -r macos_sdk _ <<< "$pin"
           gmicver=$(sed -n 's/^GMICVER *= *//p' gmic_sources.txt)
           [ -n "$gmicver" ] || { echo "FAIL: no GMICVER in gmic_sources.txt"; exit 1; }
           inputs="self=$(git rev-parse HEAD)
@@ -1490,7 +1550,7 @@ jobs:
           lib.gmic=$gmicver
           lib.gmic.sources=$(git ls-tree -r HEAD -- gmic_sources.txt gmic_hotfixes.gmic patches | sha256sum | cut -d' ' -f1)
           workflow=$(git rev-parse HEAD:.github)
-          sdk.macos-arm64=$NATRON_MACOS_SDK"
+          sdk.macos-arm64=$macos_sdk"
           echo "$inputs"
           # <OS>-<arch>:<platform of the stable name, openfx-gmic-build-<platform>-testing>
           pattern='' stable=''
@@ -1508,9 +1568,9 @@ jobs:
   weekly-key:
     name: Weekly build key
     needs: weekly-inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba
     with:
-      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd
+      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
@@ -1537,9 +1597,9 @@ jobs:
        needs.windows-bundle.result == 'success')
     permissions:
       contents: write
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba
     with:
-      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd
+      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-key.outputs.inputs }}
