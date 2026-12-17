@@ -54,6 +54,16 @@ check() {
     status=1
   fi
 }
+# needs_threads <issue> <description>: false, with a SKIP line, if the interpreter was built
+# without OpenMP, for the checks that can only pass with several threads (probed once: a parallel
+# fill of 4 pixels at 4 threads has a pixel with t>0 only with OpenMP)
+omp_probe=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" OMP_NUM_THREADS=4 \
+  "${GMIC_TIMEOUT:-timeout}" -s TERM 60 "$GMIC" -v -1 4,1,1,1,"*t" e '{iM}' 2>&1 | tail -n 1)
+needs_threads() {
+  [ "$omp_probe" != 0 ] && return 0
+  echo "SKIP $1 $2 (needs several threads: the interpreter has no OpenMP)"
+  return 1
+}
 
 # CImg (CImg patches)
 # equalize: each value is looked up in the histogram bin it was counted in (with the bug, one bin
@@ -123,6 +133,7 @@ OMP_NUM_THREADS=8 check '#409' "merge() fills in ranges of pixels (scalar and ve
   1001,3,1,3,'x+1001*(y+3*c)' 1001,3,1,3,'[x,y,x+y]' -[0] [2] -[1] [3] abs[0,1] e '{0,iM},{1,iM},${s},${v}'
 # The chunks run with _matchpatch_grid unset or not 0 (the plug-in's Reproducible Results), and
 # begin_t() once per chunk (64 here); with _matchpatch_grid=0, once per thread, as in CImg.
+needs_threads '#409' "merge() in chunks only with _matchpatch_grid unset or not 0" &&
 OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid unset or not 0" "64,64,4" \
   1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b1',b));0" _matchpatch_grid=4 \
   1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b2',b));0" _matchpatch_grid=0 \
@@ -134,6 +145,24 @@ OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid not
   _matchpatch_grid=0 _b=0 \
   4,1,1,1,"*critical(run('1,1,1000,1,:begin(b=0);begin_t(++b);end(merge(b,+);set([95,98],get([95,98])+b));0 rm'))" \
   rm e '${_b}'
+# A build without OpenMP runs the same chunks, one after the other (with the bug, it evaluated
+# such fills as one thread: 1,1,1,1, and float sums merged otherwise): a start value counts once
+# per chunk, min(64, number of pixels), in a scalar and a vector fill and in the 'eval' command (a
+# fill that writes nothing), and a sum of 1/(n+1) over 4096 pixels has the digits of the chunks'
+# sums added in chunk order (additions and divisions only: the same digits on every platform), at
+# 1 and 4 threads and without OpenMP. (CImg's eval() on a set of points, which the patch chunks
+# too, is not reachable from G'MIC.)
+# https://github.com/NatronGitHub/openfx-gmic/issues/425: patches/cimg-merge-ordered.sh
+for n in 1 4; do
+  OMP_NUM_THREADS=$n check '#425' "merge() in the same chunks with or without OpenMP, $n thread(s)" \
+    "64,7,64,64,8.8951038969663152" \
+    1000,1,1,1,"*begin(S=1);end(merge(S,+);set('a',S));0" \
+    7,1,1,1,"*begin(S=1);end(merge(S,+);set('b',S));0" \
+    100,10,1,3,"*begin(S=1);end(merge(S,+);set('c',S));I" \
+    1000,1,1,1 eval[-1] "*begin(S=1);end(merge(S,+);set('d',S));0" \
+    4096,1,1,1,":begin(S=0);S+=1/(x+1);end(merge(S,+);set('f',S));0" \
+    rm e '${a},${b},${c},${d},${f}'
+done
 # run() of a custom command in a parallel fill, from all the threads, thread 0 included: 30 fills
 # without an error (with the bug, about 1 fill in 5 failed at 4 threads, "Cannot determine instance
 # of the G'MIC interpreter": thread 0 ran the command on the interpreter itself, whose run then
@@ -143,15 +172,27 @@ printf '%s\n' '_r413_inner :' \
   "  1,1,1000,1,\":begin(b=0);begin_t(++b);end(merge(b,+);set('_r413b',b));0\" rm" > "$WORK/r413.gmic"
 OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a parallel fill" "30" \
   m r413.gmic n=0 repeat 30 { 4,1,1,1,"*run('_r413_inner')" rm n+=1 } e '$n'
-# Inside a parallel fill, a run() in a sequential fill nested in it also runs on a copy (the team
-# is the outer one), on every thread: the nested run() of '_y=1' is lost at 4 threads (0; with the
-# bug, thread 0's 4 pixels saw it: 4), and seen at one thread (16). This pins today's behaviour.
-printf '%s\n' '_r413_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" > "$WORK/r413n.gmic"
-for n in 4:0 1:16; do
-  OMP_NUM_THREADS=${n%%:*} check '#413' \
-    "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=${n%%:*}" "${n#*:}" \
-    m r413n.gmic 16,1,1,1,"*run('_r413_nested')" e '{sum(crop())}'
+# A run() in a sequential fill nested in a thread's run() runs on that thread's copy, so it sets the
+# variables of the run() it is nested in, on every thread, as with one thread: all 16 pixels see
+# '_y=1' at 4 threads and at 1 (with the bug, none at 4 threads: it ran on a copy of the copy; in
+# G'MIC 4.1.1, the 4 pixels of thread 0). And with nested parallel regions on, a parallel fill
+# nested in a thread's run() is one OpenMP level deeper: its threads make copies again, and the
+# runs nested in theirs see their variables (4 per pixel of the outer fill: 64). Each inner fill
+# also checks that it really ran on more than one thread (a pixel with t>0), else it gives -1, so
+# that the check fails where nested regions are not active (with the bug: 0, or the run aborts).
+# https://github.com/NatronGitHub/openfx-gmic/issues/423: patches/gmic-run-parallel.sh
+printf '%s\n' '_r423_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" '_r423_parallel :' \
+  "  4,1,1,1,\"*run('_r423_nested')+1000*(t>0)\" s={sum(crop())} rm u {\$s>=1000?\$s%1000:-1}" \
+  > "$WORK/r423.gmic"
+for n in 4 1; do
+  OMP_NUM_THREADS=$n check '#423' \
+    "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=$n" "16" \
+    m r423.gmic 16,1,1,1,"*run('_r423_nested')" e '{sum(crop())}'
 done
+needs_threads '#423' "the same in a parallel fill nested in a parallel one" &&
+OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=2 OMP_NUM_THREADS=4 check '#423' \
+  "the same in a parallel fill nested in a parallel one" "64" \
+  m r423.gmic 16,1,1,1,"*run('_r423_parallel')" e '{sum(crop())}'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads
