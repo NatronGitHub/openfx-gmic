@@ -1,6 +1,7 @@
-# The G'MIC sources of the build: the pinned G'MIC release (its tarball's checksum), the pocketfft
-# pin, and the local patches applied to the extracted sources, in order. The place to change the
-# G'MIC version and its checksum (add GMICSRC_SHA256_<version>). A bump also updates
+# The G'MIC sources of the build: the pinned G'MIC release (its tarball's checksum) and the local
+# patches applied to the extracted sources, in order (pocketfft, the default FFT, is pinned by
+# SupportExt, in SupportExt/cmake/pocketfft.cmake). The place to change the G'MIC version and its
+# checksum (add GMICSRC_SHA256_<version>). A bump also updates
 # GMIC_PLUGIN_COUNT in ci.yml and the '#@openfx_gmic_hotfixes' line of gmic_hotfixes.gmic, and
 # regenerates gmic_renamed_ids.txt with .github/workflows/renamed_ids.py, from the new tarball and
 # those of the G'MIC releases of official Natron releases (its NATRON_RELEASES). A new
@@ -11,25 +12,15 @@
 # (which rewrites GMICVER, the checksum and the patch lists in a test checkout), the cache key of
 # .github/actions/gmic-sources, and openfx-misc's weekly CImg patch check
 # (https://github.com/NatronGitHub/openfx-misc, .github/tools/check-cimg-patches.sh: CIMG_PATCHES,
-# POCKETFFTCOMMIT, POCKETFFT_SHA256, GMICVER). Format, for all of them: "NAME = value", each
-# assigned once, on one line (no continuation), no variables; lists are separated by spaces;
-# "#" starts a comment line. CMakeLists.txt fails on anything else. A patch list may be empty
-# ("GMIC_PATCHES =", e.g. after a bump that makes all its patches unnecessary), but not missing.
+# GMICVER). Format, for all of them: "NAME = value", each assigned once, on one line (no
+# continuation), no variables; lists are separated by spaces; "#" starts a comment line.
+# CMakeLists.txt fails on anything else. A patch list may be empty ("GMIC_PATCHES =", e.g. after a
+# bump that makes all its patches unnecessary), but not missing.
 
 GMICVER = 4.1.1
 # The checksums of the release tarballs (gmic_<version>.tar.gz), mandatory: CMakeLists.txt uses
 # GMICSRC_SHA256_<GMICVER> (or -DGMICSRC_SHA256=<sha256>).
 GMICSRC_SHA256_4.1.1 = 75edac80b2ea682612fb59f746f27a699e63ea478a0ab4cc35548922508a53cc
-
-# pocketfft (FFT=pocketfft, the default), C++ header-only version, at a pinned commit of its 'cpp'
-# branch, and the sha256 of its pocketfft_hdronly.h
-POCKETFFTCOMMIT = 2b80f5e8f323e5c5f5aa8f4f579265d9c364728d
-POCKETFFT_SHA256 = c24d4e4ad1bc3a4b58fe658b90f3675588d5cb73787fb728e439fa1135c1fe5d
-# Local patches to pocketfft_hdronly.h, applied in order (openfx-misc copies them, as the CImg
-# patches): none since 2b80f5e8, whose thread pool has no thread_local variables (macOS never
-# unloaded GMICn.ofx with them: https://github.com/mreineck/pocketfft/pull/3,
-# https://github.com/NatronGitHub/openfx/issues/385, #265)
-POCKETFFT_PATCHES =
 
 # Local patches to CImg.h, extracted from the G'MIC sources (re-extracted when a patch changes):
 # - cimg-omp-rand.sh: the random numbers of rand, noise and the math parser in OpenMP loops do not

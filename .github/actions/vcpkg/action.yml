@@ -41,4 +41,4 @@ runs:
         src=$(cygpath -m "$PWD")
         echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-cache"),readwrite" >> "$GITHUB_ENV"
         # (expanded unquoted: the workspace and vcpkg paths have no spaces on the runners)
-        echo "CMAKE_ARGS=-G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_TOOLCHAIN_FILE=$toolchain -DGMIC_DOWNLOAD_DIR=$src -DGMIC_POCKETFFT=$src/pocketfft_hdronly.h" >> "$GITHUB_ENV"
+        echo "CMAKE_ARGS=-G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_TOOLCHAIN_FILE=$toolchain -DGMIC_DOWNLOAD_DIR=$src" >> "$GITHUB_ENV"
