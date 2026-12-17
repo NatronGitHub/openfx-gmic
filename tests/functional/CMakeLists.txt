@@ -68,6 +68,8 @@ set_source_files_properties("${GMIC_SRC_DIR}/gmic.cpp" PROPERTIES
 target_compile_definitions(gmic_cli PRIVATE cimg_display=0)
 set_target_properties(gmic_cli PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 target_include_directories(gmic_cli PRIVATE "${GMIC_SRC_DIR}")
+# pocketfft_hdronly.h as for the plug-in (CMakeLists.txt)
+supportext_pocketfft(gmic_cli ${GMIC_POCKETFFT_THREADS})
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(gmic_cli PRIVATE -O1 -w)
 endif()

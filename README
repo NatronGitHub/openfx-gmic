@@ -38,16 +38,15 @@ Getting the sources
 -------------------
 
     git clone --recursive https://github.com/NatronGitHub/openfx-gmic.git
-    git submodule update -i    # in an existing clone: the openfx and SupportExt (GPL builds) submodules are required
+    git submodule update -i    # in an existing clone: the openfx and SupportExt submodules are required
 
 The G'MIC sources (version GMICVER in gmic_sources.txt, 4.1.1) are downloaded at build time and are
 not in git: the release tarball gmic_<version>.tar.gz, from the GitHub release of GreycLab/gmic,
 gmic.eu or the MacPorts distfiles mirror, checked against GMICSRC_SHA256_<version>. They are then
-patched by the scripts that gmic_sources.txt lists and documents (CIMG_PATCHES, GMIC_PATCHES; and
-POCKETFFT_PATCHES for pocketfft's header; a list may be empty, "GMIC_PATCHES =", but its line must
-be there), and
-gmic_hotfixes.gmic replaces the definitions of broken filters (each fix is skipped once G'MIC has
-it). Checkouts built with the former Makefile may still have its files at the top: CImg.h,
+patched by the scripts that gmic_sources.txt lists and documents (CIMG_PATCHES, GMIC_PATCHES; a
+list may be empty, "GMIC_PATCHES =", but its line must be there), and gmic_hotfixes.gmic replaces
+the definitions of broken filters (each fix is skipped once G'MIC has it).
+Checkouts built with the former Makefile may still have its files at the top: CImg.h,
 gmic.cpp, gmic.h, gmic_libc.h and gmic_stdlib_community.h (the CMake build refuses a CImg.h, gmic.h
 or gmic_libc.h there that differs from the build's own, since it would be included instead), and
 gmic_hotfixes.h, gmic_hotfixes.version, gmic_sources.license, gmic_sources.request,
@@ -60,7 +59,7 @@ Requirements
   (with Ninja for the example below, or any other generator).
 - Libraries, found through pkg-config: zlib, libpng; with FFT=fftw3 only,
   fftw3 >= 3.3.5 and fftw3_threads (the default FFT, pocketfft, is header-only and downloaded at
-  build time).
+  build time, at the commit that SupportExt pins in SupportExt/cmake/pocketfft.cmake).
 - Linux: the static archives of these libraries (libz.a, libpng16.a; libfftw3.a and
   libfftw3_threads.a with FFT=fftw3), built with -fPIC, found through pkg-config. They are linked
   statically, so that GMICn.ofx needs only system libraries. Distributions' archives are often not
@@ -126,9 +125,9 @@ Options:
   or fftw3 (FFTW, opt-in, GPL builds only).
 - GMIC_TARBALL: a downloaded gmic_<version>.tar.gz, for offline builds; GMIC_DOWNLOAD_DIR: where
   to download it (default: the build directory).
-- GMIC_POCKETFFT: a downloaded pocketfft_hdronly.h, for offline builds: the
-  file at gmic_sources.txt's POCKETFFTCOMMIT, checked against POCKETFFT_SHA256 (downloaded there if
-  missing), unpatched (the build patches a copy).
+- SUPPORTEXT_POCKETFFT: a downloaded pocketfft_hdronly.h, for offline builds: the file at the
+  commit of SUPPORTEXT_POCKETFFT_COMMIT in SupportExt/cmake/pocketfft.cmake, checked against its
+  SUPPORTEXT_POCKETFFT_SHA256, unpatched (SupportExt patches a copy).
 - GMIC_STATIC_DEPS: Linux only, ON (default): link zlib, libpng and FFTW statically; OFF: shared.
 - OFX_DEPLOY_BUNDLES=ON: on macOS, the install step copies the libraries into the bundle.
   GMICn.ofx targets macOS 14.0 by default (CMAKE_OSX_DEPLOYMENT_TARGET, MACOSX_DEPLOYMENT_TARGET),

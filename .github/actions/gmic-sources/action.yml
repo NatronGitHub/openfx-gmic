@@ -1,15 +1,14 @@
 name: G'MIC sources cache
 description: >-
-  Restore (or save at the end of the job) the G'MIC tarball and pocketfft_hdronly.h, downloaded
-  into the workspace (GMIC_DOWNLOAD_DIR, GMIC_POCKETFFT), where the CMake build finds them. The key
-  hashes gmic_sources.txt, which pins both (GMICVER, POCKETFFTCOMMIT, read by CMakeLists.txt).
+  Restore (or save at the end of the job) the G'MIC tarball, downloaded into the workspace
+  (GMIC_DOWNLOAD_DIR), where the CMake build finds it. The key hashes gmic_sources.txt, which pins
+  it (GMICVER, read by CMakeLists.txt). pocketfft_hdronly.h is downloaded at configure time
+  (SupportExt's supportext_pocketfft()).
 runs:
   using: composite
   steps:
     - name: Cache G'MIC sources
       uses: actions/cache@v5
       with:
-        path: |
-          gmic_*.tar.gz
-          pocketfft_hdronly.h
+        path: gmic_*.tar.gz
         key: gmic-src-${{ hashFiles('gmic_sources.txt') }}
