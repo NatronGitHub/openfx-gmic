@@ -5,6 +5,9 @@
 # and gmic.cpp, and the build's standard library: the build's gmic_cli, see CMakeLists.txt).
 # Usage: gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h>
 # GMIC_TIMEOUT=<command>: GNU timeout under another name (default timeout; e.g. gtimeout)
+# GMIC_PYTHON=<command>: Python 3 (default python3)
+# On Windows (bash of Git for Windows or MSYS2), <gmic> may be a Windows path (C:/...), and G'MIC's
+# output has CRLF line ends, which the checks drop.
 # Each check runs a repro of an openfx-gmic issue (or of the upstream issue, when there is no
 # openfx-gmic one) and compares its output with the expected one; each group names the upstream
 # issue and the local fix that covers it, and goes away with the fix once an upstream release has
@@ -12,15 +15,19 @@
 # (hotfix_blocks.py). Fails if any check fails.
 set -uo pipefail
 # (absolute: the checks run in the work directory)
-abspath() { case $1 in /*) printf '%s\n' "$1";; *) printf '%s\n' "$PWD/$1";; esac; }
+abspath() { case $1 in /*|[A-Za-z]:[/\\]*) printf '%s\n' "$1";; *) printf '%s\n' "$PWD/$1";; esac; }
 GMIC=$(abspath "$1")
 STDLIB=$2
 TOP=$(cd "$(dirname "$0")/../.." && pwd)
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-python3 "$TOP/.github/workflows/hotfix_blocks.py" "$STDLIB" "$TOP/gmic_hotfixes.gmic" "$WORK/hotfixes.gmic" || exit 1
+"${GMIC_PYTHON:-python3}" "$TOP/.github/workflows/hotfix_blocks.py" "$STDLIB" "$TOP/gmic_hotfixes.gmic" "$WORK/hotfixes.gmic" || exit 1
 load=(m "$WORK/hotfixes.gmic")
 mkdir "$WORK/home"
+# (on Windows, G'MIC's folder is in APPDATA and its user file in USERPROFILE, not in HOME: both are
+# that folder too, as a Windows path for G'MIC, a native program)
+appdata=$WORK/home
+if command -v cygpath > /dev/null 2>&1; then appdata=$(cygpath -m "$appdata"); fi
 status=0
 
 # check <issue> <description> <expected output> <gmic arguments>...: <issue> is '#<n>' (an
@@ -34,10 +41,10 @@ check() {
   # (HOME is $WORK/home, which has no G'MIC folder ($WORK/home/.config/gmic, or $WORK/home/gmic
   # without .config) and no user file ($WORK/home/.gmic): the interpreter would also load the
   # user's update<version>.gmic and ~/.gmic, whose newer filter definitions may hide a bug that a
-  # hot fix covers)
-  out=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" \
+  # hot fix covers; on Windows, the same in APPDATA and USERPROFILE)
+  out=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" APPDATA="$appdata" USERPROFILE="$appdata" \
     "${GMIC_TIMEOUT:-timeout}" -s TERM "${CHECK_TIMEOUT:-300}" "$GMIC" -v -1 "${load[@]}" "$@" 2>&1) || rc=$?
-  out=$(printf '%s\n' "$out" | tail -n 1)
+  out=$(printf '%s\n' "$out" | tr -d '\r' | tail -n 1)
   if [ $rc = 0 ]; then
     case $expected in
       '!~'*) [ -n "$out" ] && ! printf '%s\n' "$out" | grep -Eq -- "${expected#!~}" && ok=1;;
@@ -57,8 +64,9 @@ check() {
 # needs_threads <issue> <description>: false, with a SKIP line, if the interpreter was built
 # without OpenMP, for the checks that can only pass with several threads (probed once: a parallel
 # fill of 4 pixels at 4 threads has a pixel with t>0 only with OpenMP)
-omp_probe=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" OMP_NUM_THREADS=4 \
-  "${GMIC_TIMEOUT:-timeout}" -s TERM 60 "$GMIC" -v -1 4,1,1,1,"*t" e '{iM}' 2>&1 | tail -n 1)
+omp_probe=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" APPDATA="$appdata" \
+  USERPROFILE="$appdata" OMP_NUM_THREADS=4 \
+  "${GMIC_TIMEOUT:-timeout}" -s TERM 60 "$GMIC" -v -1 4,1,1,1,"*t" e '{iM}' 2>&1 | tr -d '\r' | tail -n 1)
 needs_threads() {
   [ "$omp_probe" != 0 ] && return 0
   echo "SKIP $1 $2 (needs several threads: the interpreter has no OpenMP)"

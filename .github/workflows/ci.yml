@@ -20,8 +20,8 @@ name: Continuous Integration
 # -build-key.txt and -build-inputs.txt, and is also uploaded under the stable names of the latest
 # week, openfx-gmic-build-<rocky9|macos|windows_msvc>-testing.zip (and -tests.txt...), the scheme of
 # openfx-io's and openfx-misc's natron_testing bundles. -tests.txt has the tests run on that
-# bundle (functional and regression tests on Linux and macOS, describe and render tests), and the
-# run's URL, where the other jobs' results are (the Ubuntu and MSYS2 tests).
+# bundle (functional and regression tests, describe and render tests), and the run's URL, where
+# the other jobs' results are (the Ubuntu and MSYS2 tests).
 # Natron's weekly_release.yml (pinned) uploads them and deletes the dated assets older than 30 days,
 # except the 2 newest of each platform; it never deletes a stable name. Pull requests, tags and
 # dispatches on other branches publish nothing (dispatches still upload the pkg-* artifacts).
@@ -40,8 +40,9 @@ name: Continuous Integration
 #
 # FFT: all builds use the default, pocketfft (header-only, downloaded at configure time by
 # SupportExt's supportext_pocketfft(), at its pin), as Natron's builds do; each
-# checks that its bundle doesn't link FFTW (check_fft.sh), and Linux and macOS render FFT filters
-# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional). The debug variants
+# checks that its bundle doesn't link FFTW (check_fft.sh), and every system renders FFT filters
+# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through
+# bash). The debug variants
 # don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the build type, so their
 # copy was the main build's interpreter again (G'MIC and CImg have no assertions); the C++20
 # variants keep it, and run fft_smoke.sh and gmic_fix_tests.sh on G'MIC compiled as C++20. The
@@ -946,11 +947,16 @@ jobs:
         run: |
           pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "install/OFX/Plugins/${env:GMIC_OFX}.ofx.bundle/Contents/Win64"
           if ($LASTEXITCODE -ne 0) { exit 1 }
-      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
-      # these two: the other tests are bash scripts). (Their output, and that of the describe and
-      # render tests, is also in the -tests.txt of the weekly Windows package, see windows-bundle.)
+      # tests/functional (ctest): as in the linux job, the scripts (check_versions_test.sh,
+      # fft_smoke.sh) through Git for Windows' bash, with gmic_cli.exe built by MSVC. (Their output,
+      # and that of the regression, describe and render tests, is also in the -tests.txt of the
+      # weekly Windows package, see windows-bundle.)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+      # tests/regression (ctest): gmic_fix_tests.sh, the local fixes of G'MIC and CImg (the MSVC-only
+      # patches included) with gmic_cli.exe, through bash (plugin_unload is not built on Windows)
+      - name: Regression tests (ctest)
+        run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the linux job)
       - name: User-filter tests (ctest)
         run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
@@ -1128,7 +1134,7 @@ jobs:
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
-      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only these two)
+      # tests/functional (ctest): as in the linux job, the scripts through MSYS2's bash
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the windows job)
@@ -1238,8 +1244,8 @@ jobs:
             pwsh -NoProfile -File .github/workflows/check_vcomp140_loaded.ps1 "bundle-arm/${env:GMIC_OFX}.ofx.bundle/Contents/$a"
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-      # tests/functional (ctest): the filter parser and the point() arguments (on Windows, only
-      # these two), ARM64 and Arm64EC
+      # tests/functional (ctest): as in the linux job, the scripts through Git for Windows' bash,
+      # ARM64 and Arm64EC
       - name: Functional tests (ctest)
         run: |
           for b in build-arm64 build-arm64x; do

@@ -140,9 +140,10 @@ Options:
   directory with `ctest --test-dir <build dir>/tests/functional`).
 - GMIC_BUILD_CLI: ON (default) or OFF: with GMIC_BUILD_TESTS and FFT=pocketfft, build gmic_cli,
   G'MIC's command-line interpreter, for the tests that run it (fft_smoke.sh, gmic_fix_tests.sh).
-  It compiles gmic.cpp a second time, at -O1 whatever the build type, with the build's C++
-  standard and compiler: a second build directory that differs only in its build type (e.g. a
-  debug build next to a release one) may set it OFF, without these two tests.
+  It compiles gmic.cpp a second time, at -O1 whatever the build type (GCC and Clang; MSVC: at the
+  build type's optimization), with the build's C++ standard and compiler: a second build directory
+  that differs only in its build type (e.g. a debug build next to a release one) may set it OFF,
+  without these two tests.
 - GMIC_PLUGIN_LIST: ON (default unless cross-compiling without CMAKE_CROSSCOMPILING_EMULATOR) or
   OFF: ship the list of the plug-ins, which the build makes by loading the plug-in. Set it OFF
   when the build machine can't load the plug-in but CMake doesn't see it as cross-compiling:
@@ -743,19 +744,21 @@ command line; the render test's checks name the past bugs that they also cover);
 reproduces past bugs (each test named by its issue, or by what it checks) and checks the local
 fixes of upstream bugs; tests/user_filters, the user-filter suite, has its own functional/ and
 regression/. They can be run locally. In CI (ci.yml), every job runs the ctest tests (on Windows,
-those that need no bash), describe_plugins.sh and render_plugins.py; the Linux job also renders
-on an OFX 1.4-only host, and every plug-in in the weekly runs. The tests that need Natron (the
-point handles in the viewer, the faves, the parameters a status shows or hides) are in
-Natron-Tests (https://github.com/NatronGitHub/Natron-Tests), in plugins/openfx-gmic, for Natron's
-CI to run on the plug-in bundled in Natron's packages and weekly builds; until it does, run them by
-hand as that directory's README explains.
+the scripts through the bash of Git for Windows or MSYS2), describe_plugins.sh and
+render_plugins.py; the Linux job also renders on an OFX 1.4-only host, and every plug-in in the
+weekly runs. The tests that need Natron (the point handles in the viewer, the faves, the
+parameters a status shows or hides) are in Natron-Tests
+(https://github.com/NatronGitHub/Natron-Tests), in plugins/openfx-gmic, for Natron's CI to run on
+the plug-in bundled in Natron's packages and weekly builds; until it does, run them by hand as
+that directory's README explains.
 
 - ctest --test-dir <build dir>/tests/functional (CMake with -DGMIC_BUILD_TESTS=ON) runs
   tests/functional/CMakeLists.txt's tests: the filter parser and the point() arguments
   (parser_test.cpp, point_args_test.cpp, without G'MIC), the plug-in version check
-  (check_versions_test.sh; not on Windows), and, with FFT=pocketfft and GMIC_BUILD_CLI, the FFT
-  filters on a non-power-of-two image (fft_smoke.sh; not on Windows), with gmic_cli, a G'MIC
-  command-line interpreter built from the build's sources.
+  (check_versions_test.sh), and, with FFT=pocketfft and GMIC_BUILD_CLI, the FFT filters on a
+  non-power-of-two image (fft_smoke.sh), with gmic_cli, a G'MIC command-line interpreter built
+  from the build's sources. On Windows, the scripts and gmic_cli need a bash in the PATH (Git for
+  Windows' or MSYS2's, not System32's bash.exe).
 - tests/functional/render_plugins.py renders the plug-ins with openfx's hostDemo (CMake with
   -DGMIC_BUILD_TESTS=ON); see the script's help.
 - ctest --test-dir <build dir>/tests/user_filters runs the user-filter suite,

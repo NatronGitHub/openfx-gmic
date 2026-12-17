@@ -130,9 +130,10 @@ endif()
 # bindings, the ofxh module (<build>/openfx/HostSupport/python), for user_filters_test.py --ofxh.
 # GMIC_BUILD_CLI (default ON, with GMIC_BUILD_TESTS and FFT=pocketfft): also build gmic_cli,
 # G'MIC's command-line interpreter (a second compile of gmic.cpp), for the tests that run it
-# (fft_smoke, gmic_fix_tests). It is built at -O1 whatever the build type, with the build's C++
-# standard and compiler: a second build directory that differs only in its build type (e.g. a
-# debug build next to a release one) can leave it OFF, without these two tests.
+# (fft_smoke, gmic_fix_tests). It is built at -O1 whatever the build type (GCC and Clang; MSVC: at
+# the build type's optimization), with the build's C++ standard and compiler: a second build
+# directory that differs only in its build type (e.g. a debug build next to a release one) can
+# leave it OFF, without these two tests.
 option(GMIC_BUILD_TESTS "Build openfx's hostDemo, for the render test (render_plugins.py), and the tests of tests/functional, tests/regression and tests/user_filters (ctest)" OFF)
 option(GMIC_BUILD_CLI "With GMIC_BUILD_TESTS and FFT=pocketfft: build gmic_cli, G'MIC's interpreter, for the fft_smoke and gmic_fix_tests tests" ON)
 if(GMIC_BUILD_TESTS)
@@ -898,19 +899,23 @@ endif()
 # with MSVC), whose runtime, vcomp140.dll, is copied next to GMICn.ofx (below). (CMake's FindOpenMP
 # is not used with MSVC: it may pick /openmp:llvm or /openmp:experimental, and its check failed with
 # the static C runtime. /openmp:llvm is not usable: its libomp140 DLL isn't redistributable, and it
-# aborts in CImg's nested parallel regions.)
-if(OFX_USE_OPENMP AND MSVC)
-  target_compile_options(GMIC PRIVATE /openmp)
-  target_compile_definitions(GMIC PRIVATE cimg_use_openmp)
-  # Debug builds (/MTd, /MDd) link the release OpenMP runtime too, vcomp140.dll (not
-  # vcomp140d.dll, which is not redistributable), so that the bundle and its manifest are the same
-  # in every configuration. (vcomp's API is C: it doesn't depend on the C runtime of GMICn.ofx.)
-  target_link_options(GMIC PRIVATE /NODEFAULTLIB:vcompd.lib)
-  target_link_libraries(GMIC PRIVATE vcomp.lib)
-elseif(OFX_USE_OPENMP)
-  ofx_target_openmp(GMIC REQUIRED)
-  target_compile_definitions(GMIC PRIVATE cimg_use_openmp)
-endif()
+# aborts in CImg's nested parallel regions.) gmic_target_openmp(<target>): for GMIC and
+# tests/functional's gmic_cli.
+function(gmic_target_openmp TARGET)
+  if(OFX_USE_OPENMP AND MSVC)
+    target_compile_options(${TARGET} PRIVATE /openmp)
+    target_compile_definitions(${TARGET} PRIVATE cimg_use_openmp)
+    # Debug builds (/MTd, /MDd) link the release OpenMP runtime too, vcomp140.dll (not
+    # vcomp140d.dll, which is not redistributable), so that the bundle and its manifest are the
+    # same in every configuration. (vcomp's API is C: it doesn't depend on the C runtime.)
+    target_link_options(${TARGET} PRIVATE /NODEFAULTLIB:vcompd.lib)
+    target_link_libraries(${TARGET} PRIVATE vcomp.lib)
+  elseif(OFX_USE_OPENMP)
+    ofx_target_openmp(${TARGET} REQUIRED)
+    target_compile_definitions(${TARGET} PRIVATE cimg_use_openmp)
+  endif()
+endfunction()
+gmic_target_openmp(GMIC)
 
 # MSVC with OpenMP: vcomp140.dll, from the redistributable files of this compiler
 # (VC/Redist/MSVC/<version>/<arch>/Microsoft.VC<nnn>.OpenMP/vcomp140.dll: not the debug_nonredist,
