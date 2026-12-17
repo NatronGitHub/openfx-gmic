@@ -178,20 +178,18 @@ env:
   # the weekly packages (pkg-* artifacts), weekly and on demand; only weekly-publish publishes
   # them, and only from master
   WEEKLY_PACKAGES: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-  # Natron's macOS arm64 SDK for the macos job: MacPorts' /opt/local (cmake, ninja, pkg-config,
-  # libomp, zlib, libpng, expat...) built for macOS 14.0, Natron 2.6's minimum
-  # (NATRON_MACOS_RELEASE_MIN in Natron's tools/jenkins/macos-release.sh), from the macos-sdk
-  # release of NatronGitHub/Natron (the asset <id>.tar.zst). Pinned by its id and its SHA-256 (the
-  # .sha256 asset), and an input of the weekly build key. The release keeps the SDKs that a Natron
-  # branch pins, besides those of the last 30 days and the 2 newest of each architecture: pin the
-  # one of the "RB-2.6 macos-arm64 <id> <sha256>" line of Natron's tools/sdk-pins.txt. When that
-  # line changes, pin the new one within 30 days: the download fails once the old one is pruned.
-  NATRON_MACOS_SDK: natron-sdk-macos-arm64-bd3d3074c7a1190e-20261216-49764419425
-  NATRON_MACOS_SDK_SHA256: 7e07232c430624d970c10f5c87b6abf0caa18b30c23ba9f4265a842f9aefcf11
-  # the NatronGitHub/Natron (RB-2.6) commit of the scripts that the macos job uses (macos_sdk.sh,
-  # sdk_release.sh, tools/tart/check-minos.sh...): the same as the pin of weekly-key and
-  # weekly-publish, bumped with it (see weekly-inputs)
-  NATRON_CI: e9e396d0ae98ff004a79a24b670f8969895f37fd
+  # The NatronGitHub/Natron (RB-2.6) commit of the scripts that the macos job uses (macos_sdk.sh,
+  # sdk_release.sh, tools/tart/check-minos.sh...) and of its macOS SDK: the same as the pin of
+  # weekly-key and weekly-publish, bumped with it (see weekly-inputs). The SDK is the one that the
+  # "RB-2.6 macos-arm64 <id> <sha256>" line of that commit's tools/sdk-pins.txt pins (macos_sdk.sh
+  # pin): MacPorts' /opt/local (cmake, ninja, pkg-config, libomp, zlib, libpng, expat...) built for
+  # macOS 14.0, Natron 2.6's minimum (NATRON_MACOS_RELEASE_MIN in Natron's
+  # tools/jenkins/macos-release.sh), the asset <id>.tar.zst of Natron's macos-sdk release, checked
+  # against the pinned SHA-256; its id is an input of the weekly build key. The release keeps the
+  # SDKs that a Natron branch pins, besides those of the last 30 days and the 2 newest of each
+  # architecture: when Natron's RB-2.6 line changes, bump NATRON_CI within 30 days, or the download
+  # fails once the old SDK is pruned.
+  NATRON_CI: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
 
 jobs:
   # Which jobs run: every pull request once it is ready, not drafts (this job is skipped, and with
@@ -666,7 +664,7 @@ jobs:
           retention-days: 14
           compression-level: 0
 
-  # Natron's macOS SDK (NATRON_MACOS_SDK above), unpacked into /opt/local by Natron's
+  # Natron's macOS SDK (see NATRON_CI above), unpacked into /opt/local by Natron's
   # macos_sdk.sh as openfx-io and openfx-arena do, so that the bundle and the libraries it bundles
   # (libomp, libpng, zlib) load on macOS 14.0, Natron 2.6's minimum, as Natron's packages do. The
   # local build (README) still uses the developer's MacPorts.
@@ -706,12 +704,15 @@ jobs:
           ref: ${{ env.NATRON_CI }}
           path: natron-ci
           persist-credentials: false
-          # macos_sdk.sh and its sdk_release.sh; restore installs MacPorts (for its macports user)
+          # macos_sdk.sh, the macos_sdk_definition.sh that it sources, its sdk_release.sh and the
+          # pins it reads (tools/sdk-pins.txt); restore installs MacPorts (for its macports user)
           # with tools/tart/provision.sh, which sources tools/jenkins/macos-release.sh, as does
           # tools/tart/check-minos.sh (the minos check below)
           sparse-checkout: |
             .github/workflows/macos_sdk.sh
+            .github/workflows/macos_sdk_definition.sh
             .github/workflows/sdk_release.sh
+            tools/sdk-pins.txt
             tools/tart/provision.sh
             tools/tart/check-minos.sh
             tools/jenkins/macos-release.sh
@@ -724,11 +725,13 @@ jobs:
           GH_REPO: NatronGitHub/Natron
         run: |
           tool=natron-ci/.github/workflows/macos_sdk.sh
-          # the asset $NATRON_MACOS_SDK.tar.zst (joined, if it is in parts, and checked against its
-          # .sha256), as $RUNNER_TEMP/sdk/natron-sdk.tar.zst, then against the pinned SHA-256
-          "$tool" download "$NATRON_MACOS_SDK" release "$RUNNER_TEMP/sdk" ||
-            { echo "::error::no $NATRON_MACOS_SDK on NatronGitHub/Natron's macos-sdk release: pin a newer one (see NATRON_MACOS_SDK)"; exit 1; }
-          echo "$NATRON_MACOS_SDK_SHA256  $RUNNER_TEMP/sdk/natron-sdk.tar.zst" | shasum -a 256 -c
+          # the SDK that Natron's RB-2.6 pins at NATRON_CI (its id and the SHA-256 of its archive)
+          pin=$(SDK_BRANCH=RB-2.6 "$tool" pin arm64)
+          read -r id sum <<< "$pin"
+          # the asset $id.tar.zst (joined, if it is in parts), checked once against the pin's
+          # SHA-256, as $RUNNER_TEMP/sdk/natron-sdk.tar.zst
+          "$tool" download "$id" release "$RUNNER_TEMP/sdk" "$sum" ||
+            { echo "::error::no $id with the pinned SHA-256 on NatronGitHub/Natron's macos-sdk release: bump NATRON_CI to the RB-2.6 commit whose tools/sdk-pins.txt pins a newer one"; exit 1; }
           # /opt/local (and /opt/osmesa, /opt/llvm...) with their owners and modes, with
           # Homebrew's zstd; it removes the archive
           "$tool" restore "$RUNNER_TEMP/sdk/natron-sdk.tar.zst"
@@ -1457,7 +1460,7 @@ jobs:
   # hash of the files that pin and patch the G'MIC and CImg sources, and the workflows (the .github
   # tree: this file, its scripts and actions, and the pins of weekly_key.yml and
   # weekly_release.yml), and Natron's macOS SDK of the macos job (sdk.macos-arm64, as openfx-arena
-  # names it). Linux and Windows use no SDK.
+  # names it: the id that tools/sdk-pins.txt pins at NATRON_CI). Linux and Windows use no SDK.
   weekly-inputs:
     name: Weekly build key inputs
     runs-on: ubuntu-24.04
@@ -1477,11 +1480,25 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # the SDK pin of the macos job (see NATRON_CI)
+      - uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_CI }}
+          path: natron-ci
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows/macos_sdk.sh
+            .github/workflows/macos_sdk_definition.sh
+            tools/sdk-pins.txt
+          sparse-checkout-cone-mode: false
       - id: inputs
         run: |
           # the five pins of NatronGitHub/Natron (see above) are one commit, NATRON_CI
           pins=$(grep -oE '(weekly_(key|release)\.yml@|script_ref: )[0-9a-f]{40}' .github/workflows/ci.yml | grep -oE '[0-9a-f]{40}' | sort -u)
           [ "$pins" = "$NATRON_CI" ] || { echo "FAIL: the Natron pins of weekly-key and weekly-publish ($pins) are not NATRON_CI ($NATRON_CI)"; exit 1; }
+          pin=$(SDK_BRANCH=RB-2.6 natron-ci/.github/workflows/macos_sdk.sh pin arm64)
+          read -r macos_sdk _ <<< "$pin"
           gmicver=$(sed -n 's/^GMICVER *= *//p' gmic_sources.txt)
           [ -n "$gmicver" ] || { echo "FAIL: no GMICVER in gmic_sources.txt"; exit 1; }
           inputs="self=$(git rev-parse HEAD)
@@ -1490,7 +1507,7 @@ jobs:
           lib.gmic=$gmicver
           lib.gmic.sources=$(git ls-tree -r HEAD -- gmic_sources.txt gmic_hotfixes.gmic patches | sha256sum | cut -d' ' -f1)
           workflow=$(git rev-parse HEAD:.github)
-          sdk.macos-arm64=$NATRON_MACOS_SDK"
+          sdk.macos-arm64=$macos_sdk"
           echo "$inputs"
           # <OS>-<arch>:<platform of the stable name, openfx-gmic-build-<platform>-testing>
           pattern='' stable=''
@@ -1508,9 +1525,9 @@ jobs:
   weekly-key:
     name: Weekly build key
     needs: weekly-inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba
     with:
-      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd
+      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
@@ -1537,9 +1554,9 @@ jobs:
        needs.windows-bundle.result == 'success')
     permissions:
       contents: write
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e9e396d0ae98ff004a79a24b670f8969895f37fd
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba
     with:
-      script_ref: e9e396d0ae98ff004a79a24b670f8969895f37fd
+      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-key.outputs.inputs }}
