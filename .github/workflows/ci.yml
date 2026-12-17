@@ -1,7 +1,8 @@
 name: Continuous Integration
 
 # Natron CI policy: per PR/push, exactly three full builds plus tests (macOS 15 arm64 with the
-# system clang and Natron's macOS SDK, for macOS 14.0; Ubuntu 24.04; Windows x64 with MSVC). Extra
+# system clang and Natron's macOS SDK, for macOS 14.0; Ubuntu 24.04; Windows x64 with MSVC), and a
+# small Linux job that builds only gmic_cli without OpenMP and runs gmic_fix_tests. Extra
 # variants run weekly or on demand: debug and C++20 builds, FFT=fftw3, GMIC_STATIC_DEPS=OFF, Rocky
 # Linux 9 (GCC 11), an MSYS2 UCRT64 Windows build, and Windows on Arm (MSVC ARM64 and Arm64X on
 # windows-11-arm). The per-PR builds use C++17 (Natron RB-2.6 policy: Qt5 builds C++17, Qt6
@@ -74,7 +75,8 @@ name: Continuous Integration
 # Frugal CI (the NatronGitHub runners are shared by all repos): one run per change. Pushes run CI
 # only on master and tags; feature branches run through their pull request. Draft pull requests
 # run no CI (a draft is rebased before it is marked ready, so its runs would have to be redone);
-# marking a PR ready (ready_for_review) starts a full run: Linux and Windows, then macOS.
+# marking a PR ready (ready_for_review) starts a full run: Linux, Linux without OpenMP (not in
+# merge groups) and Windows, then macOS.
 # Superseded runs are cancelled, except for tags. A pull request labelled ci:skip runs at most
 # Windows x64, when it changes what MSVC builds (see the changes job). The weekly run is never
 # skipped: the toolchains (package managers, runner images) move even when master doesn't. Jobs
@@ -550,6 +552,41 @@ jobs:
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
+
+  # The G'MIC fix tests (tests/regression's gmic_fix_tests) with a gmic_cli built without OpenMP
+  # (-DOFX_USE_OPENMP=OFF), so that the sequential path of patches/cimg-merge-ordered.sh (#425),
+  # which openfx-misc's builds without OpenMP also compile, is built and checked here first (#426).
+  # Only gmic_cli (G'MIC's interpreter, at -O1), not the plug-in, and no ccache: small. As the linux
+  # job (see changes), except on a merge group (not a required check).
+  linux-no-openmp:
+    name: Linux (Ubuntu 24.04, no OpenMP, G'MIC fix tests)
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: >-
+      !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.draft) &&
+      needs.changes.outputs.run != 'false' && github.event_name != 'merge_group'
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config zlib1g-dev libpng-dev libexpat1-dev libgl-dev
+      - uses: ./.github/actions/gmic-sources
+      # (GMIC_STATIC_DEPS=OFF: the plug-in, which needs the static libraries, is not built)
+      - name: Build gmic_cli (release, no OpenMP)
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 -DGMIC_DOWNLOAD_DIR="$PWD" \
+            -DGMIC_BUILD_TESTS=ON -DOFX_USE_OPENMP=OFF -DGMIC_STATIC_DEPS=OFF
+          cmake --build build --target gmic_cli -j4
+      - name: G'MIC fix tests (ctest)
+        run: ctest --test-dir build/tests/regression -R '^gmic_fix_tests$' --output-on-failure --no-tests=error -V
 
   # Natron 2.6's Linux baseline, weekly or on demand: Rocky Linux 9 (GCC 11, glibc 2.34; VFX
   # Reference Platform CY2027), with EL9's CMake and Ninja (ninja-build, from the CRB repository),

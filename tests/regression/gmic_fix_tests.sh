@@ -163,6 +163,14 @@ for n in 1 4; do
     4096,1,1,1,":begin(S=0);S+=1/(x+1);end(merge(S,+);set('f',S));0" \
     rm e '${a},${b},${c},${d},${f}'
 done
+# The chunks are merged in chunk order: with '=', the last chunk's value is kept, here the offset
+# of the first value of chunk 63 of a 720x576x4 fill (63 * 1658880 / 64; a merge in the order in
+# which the threads finish, or without the chunks, gives another value), at 1 and 4 threads and
+# without OpenMP.
+for n in 1 4; do
+  OMP_NUM_THREADS=$n check '#425' "merge(), '=' keeps the last chunk's value, $n thread(s)" "1632960" \
+    720,576,1,4,"*begin(F=-1);if(F<0,F=x+w*(y+h*c));end(merge(F,=);i(0,0,0,0)=F);i" e '{i(0)}'
+done
 # run() of a custom command in a parallel fill, from all the threads, thread 0 included: 30 fills
 # without an error (with the bug, about 1 fill in 5 failed at 4 threads, "Cannot determine instance
 # of the G'MIC interpreter": thread 0 ran the command on the interpreter itself, whose run then
