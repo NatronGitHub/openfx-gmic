@@ -180,12 +180,13 @@ env:
   # Natron's macOS arm64 SDK for the macos job: MacPorts' /opt/local (cmake, ninja, pkg-config,
   # libomp, zlib, libpng, expat...) built for macOS 14.0, Natron 2.6's minimum
   # (NATRON_MACOS_RELEASE_MIN in Natron's tools/jenkins/macos-release.sh), from the macos-sdk
-  # release of NatronGitHub/Natron. Pinned by its name and its SHA-256 (the .sha256 asset), and an
-  # input of the weekly build key. The release keeps an SDK at least 30 days, and the 2 newest of
-  # each architecture: when the download fails because this one is gone, pin the newest
-  # (sdk_release.sh -R NatronGitHub/Natron find macos-sdk natron-sdk-macos-arm64-).
-  NATRON_MACOS_SDK: natron-sdk-macos-arm64-1bec2980146dea32
-  NATRON_MACOS_SDK_SHA256: cf5bae8c3a9e9b9f054f9ed66eeed42a01f4dd1079cb0523721127439b0dd5df
+  # release of NatronGitHub/Natron (the asset <id>.tar.zst). Pinned by its id and its SHA-256 (the
+  # .sha256 asset), and an input of the weekly build key. The release keeps the SDKs that a Natron
+  # branch pins, besides those of the last 30 days and the 2 newest of each architecture: pin the
+  # one of the "RB-2.6 macos-arm64 <id> <sha256>" line of Natron's tools/sdk-pins.txt. When that
+  # line changes, pin the new one within 30 days: the download fails once the old one is pruned.
+  NATRON_MACOS_SDK: natron-sdk-macos-arm64-bd3d3074c7a1190e-20261216-49764419425
+  NATRON_MACOS_SDK_SHA256: 7e07232c430624d970c10f5c87b6abf0caa18b30c23ba9f4265a842f9aefcf11
   # the NatronGitHub/Natron (RB-2.6) commit of the scripts that the macos job uses (macos_sdk.sh,
   # sdk_release.sh, tools/tart/check-minos.sh...): the same as the pin of weekly-key and
   # weekly-publish, bumped with it (see weekly-inputs)
@@ -722,8 +723,8 @@ jobs:
           GH_REPO: NatronGitHub/Natron
         run: |
           tool=natron-ci/.github/workflows/macos_sdk.sh
-          # the asset $NATRON_MACOS_SDK.tar.zst (its parts joined, checked against its .sha256),
-          # as $RUNNER_TEMP/sdk/natron-sdk.tar.zst, then against the pinned SHA-256
+          # the asset $NATRON_MACOS_SDK.tar.zst (joined, if it is in parts, and checked against its
+          # .sha256), as $RUNNER_TEMP/sdk/natron-sdk.tar.zst, then against the pinned SHA-256
           "$tool" download "$NATRON_MACOS_SDK" release "$RUNNER_TEMP/sdk" ||
             { echo "::error::no $NATRON_MACOS_SDK on NatronGitHub/Natron's macos-sdk release: pin a newer one (see NATRON_MACOS_SDK)"; exit 1; }
           echo "$NATRON_MACOS_SDK_SHA256  $RUNNER_TEMP/sdk/natron-sdk.tar.zst" | shasum -a 256 -c
