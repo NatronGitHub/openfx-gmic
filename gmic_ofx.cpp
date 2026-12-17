@@ -54,7 +54,7 @@
 
 #include "ofxsImageEffect.h"
 #ifndef OFX_GMIC_COMMERCIAL
-#include "ofxsNormalisedDefaults.h" // point defaults on hosts that ignore normalised defaults (SupportExt, GPL)
+#include "ofxsParamHelpers.h" // point defaults on hosts that ignore normalised defaults (SupportExt, GPL)
 #include "ofxsPositionInteract.h" // OFX::PointsInteract (SupportExt, GPL)
 #endif
 
