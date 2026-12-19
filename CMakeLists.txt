@@ -795,21 +795,10 @@ else()
   else()
     set(GMIC_POCKETFFT_THREADS MULTITHREADING)
   endif()
+  # supportext_pocketfft() stops the configure if the header has a thread_local, which would keep
+  # macOS from ever unloading GMICn.ofx (tests/regression's plugin_unload).
   supportext_pocketfft(GMIC ${GMIC_POCKETFFT_THREADS})
-  get_property(_pocketfft_dir GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_INCLUDE_DIR)
   get_property(_pocketfft_licence GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_LICENCE)
-  # Thread-local variables in the thread pool would keep macOS from ever unloading GMICn.ofx
-  # (pocketfft before 2b80f5e8 had two): fail now rather than after a full build (tests/regression's
-  # plugin_unload), e.g. if a SupportExt bump brings them back.
-  if(GMIC_POCKETFFT_THREADS STREQUAL "MULTITHREADING")
-    file(READ "${_pocketfft_dir}/pocketfft_hdronly.h" _text)
-    string(FIND "${_text}" "thread_local" _tl)
-    if(NOT _tl EQUAL -1)
-      message(FATAL_ERROR "${_pocketfft_dir}/pocketfft_hdronly.h has thread_local: macOS could never unload "
-        "${GMIC_BUNDLE_NAME}.ofx (https://github.com/NatronGitHub/openfx-gmic/issues/265). Check the pin of "
-        "SupportExt/cmake/pocketfft.cmake, or add a patch to SupportExt/cmake/pocketfft-patches.")
-    endif()
-  endif()
   # The licence notice into the bundle (GMIC_RESOURCES), with LF line endings on every system.
   configure_file("${_pocketfft_licence}" "${GMIC_GENERATED_DIR}/Licence_pocketfft.txt" @ONLY NEWLINE_STYLE UNIX)
   set(_fft_module "")
