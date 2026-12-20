@@ -81,11 +81,13 @@ STATUS_FOLDERS_PLUGIN = 'eu.gmic.UserFileStatusFolders'
 # a built-in filter whose status gives its folder() back, and whose press exports into it (see
 # check_premade_palette)
 PREMADE_PALETTE_PLUGIN = 'eu.gmic.PremadePalette'
-# the start of the names of the folders that a status gives back: none on Windows, whose paths
-# have backslashes already; elsewhere one with a backslash, as in a Windows path: G'MIC must get
-# it as it is (not "\f", a form feed, as an escape sequence), and the status must give it back as
-# it is (not doubled, which each run would double again)
-BACKSLASH_FOLDER = '' if os.sep == '\\' else 'win\\'
+# the start of the names of the folders that a status gives back: none on Windows, where a
+# backslash is a separator (MSYS2's Python included, whose os.sep is '/'); elsewhere one with a
+# backslash, as in a Windows path: G'MIC must get it as it is (not "\f", a form feed, as an escape
+# sequence), and the status must give it back as it is (not doubled, which each run would double
+# again). On Windows the backslash comes from the work directory's path: a native Python's has
+# backslashes, MSYS2 UCRT64's has '/', so only the native-Windows jobs check it there.
+BACKSLASH_FOLDER = '' if os.name == 'nt' else 'win\\'
 STATUS_EDIT = 'eu.gmic.UserFileStatusEdit'
 STATUS_DOWN = 'eu.gmic.UserFileStatusDown'
 # User File Status Color: its render (Tint) and its colors' values, after a status whose colors
