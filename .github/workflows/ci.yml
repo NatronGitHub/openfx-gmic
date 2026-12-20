@@ -39,15 +39,15 @@ name: Continuous Integration
 # gmic_sources.txt, hence the cache keys on hashFiles('gmic_sources.txt').
 #
 # FFT: all builds use the default, pocketfft (header-only, downloaded at configure time by
-# SupportExt's supportext_pocketfft(), at its pin), as Natron's builds do; each
-# checks that its bundle doesn't link FFTW (check_fft.sh), and every system renders FFT filters
-# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through
-# bash). The debug variants
-# don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the build type, so their
-# copy was the main build's interpreter again (G'MIC and CImg have no assertions); the C++20
-# variants keep it, and run fft_smoke.sh and gmic_fix_tests.sh on G'MIC compiled as C++20. The
-# weekly and on-demand runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux, check that
-# it links FFTW, and describe and render it (the pr subset, with the FFT filters).
+# SupportExt's supportext_pocketfft(), at its pin), as Natron's builds do; each checks that its
+# bundle doesn't link FFTW (check_fft.sh), and every system renders FFT filters on a
+# non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through bash).
+# The debug variants don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the
+# build type, so their copy was the main build's interpreter again (G'MIC and CImg have no
+# assertions); the C++20 variants (Linux, macOS, Windows x64) keep it, and run fft_smoke.sh,
+# gmic_fix_tests.sh and the user-filter suite on G'MIC compiled as C++20. The weekly and on-demand
+# runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux, check that it links FFTW, and
+# describe and render it (the pr subset, with the FFT filters).
 #
 # Render test (render_plugins.py, with openfx's hostDemo: GMIC_BUILD_TESTS=ON): per PR, a
 # representative subset of the plug-ins (the FFT and multi-layer filters, every 30th plug-in) on
@@ -55,8 +55,11 @@ name: Continuous Integration
 # subset with hostDemo --ofx14 (an OFX 1.4-only host: the plug-ins must work in OFX 1.4 hosts).
 #
 # Natron tests: the tests that need Natron (see Natron-Tests' plugins/openfx-gmic/README.md) are
-# in Natron-Tests, for Natron's CI to run on the plug-in bundled in its packages and weekly
-# builds (until it does, no CI runs them); this workflow runs no Natron.
+# in Natron-Tests; Natron's package workflows run them (plugins/*/run_tests.sh) on the plug-in
+# bundled in Natron's packages: build_installer.yml (Windows: weekly, on demand and for every v*
+# tag), linux_packages.yml, macos_arm64.yml and macos_x86_64.yml (the last two through
+# macos_dmg_tests.yml; weekly, on demand and for pre-release tags: v*-alpha*, -beta*, -rc*);
+# this workflow runs no Natron.
 #
 # Linux dependencies: GMICn.ofx may need only system libraries (glibc's, libstdc++, libgcc_s,
 # libgomp): no libcurl, static zlib and libpng (see CMakeLists.txt). Each Linux build checks it
@@ -379,8 +382,7 @@ jobs:
           # (Ubuntu 24.04's GCC defaults to x86-64, v1; Rocky Linux 9's, in linux-rocky9, to v2).
           # Every compile command of the plug-in (its sources, SupportExt's and openfx::Support's) has
           # the flag
-          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
-            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
+          .github/workflows/check_compile_flag.sh build GMIC -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -472,9 +474,12 @@ jobs:
       # with a small file and with a copy of the standard library; the status after clip changes,
       # on the ofxh module (#304; built for /usr/bin/python3, see the build step); the same file as
       # G'MIC's filter update file (update<major><minor><patch>.gmic, read with
-      # OFX_GMIC_UPDATE_FILE=1, #180) and as the user source (~/.gmic, #206)
+      # OFX_GMIC_UPDATE_FILE=1, #180) and as the user source (~/.gmic, #206). -j3, in every job: its
+      # three tests run side by side, each in its own temporary HOME, each render with
+      # OMP_NUM_THREADS=2 (harness.py); so the render times it prints are taken under that load,
+      # for information only (no check reads them)
       - name: User-filter tests (ctest)
-        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
+        run: ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
       # no libcurl: G'MIC downloads with the curl command, here without any fallback (see
       # check_download.sh)
       - name: Download filter data with the curl command (Add Grain)
@@ -507,7 +512,8 @@ jobs:
           readelf -d install-shared/OFX/Plugins/$GMIC_OFX.ofx.bundle/Contents/Linux-x86-64/$GMIC_OFX.ofx | grep -q 'NEEDED.*libpng16\.so' ||
             { echo "FAIL: GMIC_STATIC_DEPS=OFF does not link the shared libpng"; exit 1; }
           .github/workflows/describe_plugins.sh install-shared/OFX/Plugins $GMIC_PLUGIN_COUNT
-      # debug build (CMAKE_BUILD_TYPE=Debug), described
+      # debug build (CMAKE_BUILD_TYPE=Debug), described; no user-filter suite: unoptimized G'MIC
+      # may exceed its prediction budgets (https://github.com/NatronGitHub/openfx-gmic/issues/435)
       - name: Build and describe (debug)
         if: env.BUILD_VARIANTS == 'true'
         run: |
@@ -529,10 +535,12 @@ jobs:
       - name: Build and describe (release, C++20)
         if: env.BUILD_VARIANTS == 'true'
         run: |
+          # (with the ofxh module, as the release build: the user-filter suite's clip-change checks)
           .github/workflows/linux_variant.sh cxx20 -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 \
-            -DGMIC_BUILD_TESTS=ON
+            -DGMIC_BUILD_TESTS=ON -DOFX_PYTHON_BINDINGS=ON -DPython_EXECUTABLE=/usr/bin/python3
           ctest -j"$(nproc)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(nproc)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j3 --test-dir build-cxx20/tests/user_filters --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-cxx20/OFX/Plugins $GMIC_PLUGIN_COUNT
       # The cache budget (10 GB per repository, shared with the other caches): each saved entry
       # keeps only what its run used (--evict-older-than: longer than the job's timeout), and a
@@ -655,7 +663,7 @@ jobs:
           cmake --build build -j4
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
-          ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
@@ -797,7 +805,7 @@ jobs:
           cmake --build build -j4
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
-          ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           codesign --verify --strict install/OFX/Plugins/$GMIC_OFX.ofx.bundle
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -821,6 +829,8 @@ jobs:
       - name: Download filter data with the curl command (Add Grain)
         if: env.BUILD_VARIANTS == 'true'
         run: .github/workflows/check_download.sh build install/OFX/Plugins plugins.txt
+      # no user-filter suite: unoptimized G'MIC may exceed its prediction budgets
+      # (https://github.com/NatronGitHub/openfx-gmic/issues/435)
       - name: Build (debug)
         if: env.BUILD_VARIANTS == 'true'
         run: |
@@ -863,6 +873,7 @@ jobs:
           cmake --build build-cxx20 -j4
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j3 --test-dir build-cxx20/tests/user_filters --output-on-failure --no-tests=error
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
@@ -921,8 +932,7 @@ jobs:
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
           # (every compile command of the plug-in has OFX_X86_64_V2's flag, as in the linux job)
-          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=/arch:SSE4.2 '{ n++; m += index($0, " " f " ") > 0 }
-            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
+          .github/workflows/check_compile_flag.sh build GMIC /arch:SSE4.2
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
@@ -959,7 +969,7 @@ jobs:
         run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the linux job)
       - name: User-filter tests (ctest)
-        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+        run: ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Describe all plug-ins
         run: |
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
@@ -1019,12 +1029,17 @@ jobs:
           cmake --build build-debug -j4
           # Debug builds link the release OpenMP runtime (vcomp140.dll, bundled), not vcomp140d.dll
           .github/workflows/check_win_imports.sh build-debug/Plugins/$GMIC_OFX.ofx.bundle/Contents/Win64/$GMIC_OFX.ofx
+      # (the tests as the release build's: fft_smoke.sh, gmic_fix_tests.sh and the user-filter suite,
+      # through Git for Windows' bash, on G'MIC compiled as C++20)
       - name: Build and describe (release, C++20)
         if: env.BUILD_VARIANTS == 'true'
         run: |
           cmake -S . -B build-cxx20 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
           cmake --build build-cxx20 -j4
+          ctest -j"$(nproc)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
+          ctest -j"$(nproc)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j3 --test-dir build-cxx20/tests/user_filters --output-on-failure --no-tests=error
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
           export DESCRIBE_MSVC_CFLAGS="-I$(cygpath -m "$PWD/build/vcpkg_installed/$VCPKG_TRIPLET/include")"
           .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
@@ -1113,8 +1128,7 @@ jobs:
           # hostDemo) for an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
           # nocona); MSYS2's zlib, libpng and libgomp DLLs stay as MSYS2 builds them. Every compile
           # command of the plug-in has the flag, as in the linux job
-          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
-            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
+          .github/workflows/check_compile_flag.sh build GMIC -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -1137,9 +1151,13 @@ jobs:
       # tests/functional (ctest): as in the linux job, the scripts through MSYS2's bash
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+      # tests/regression (ctest): gmic_fix_tests.sh, the local fixes of G'MIC and CImg, with MinGW
+      # GCC's gmic_cli.exe, through MSYS2's bash (see the windows job)
+      - name: Regression tests (ctest)
+        run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the windows job)
       - name: User-filter tests (ctest)
-        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
+        run: ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
       - name: Describe all plug-ins
         run: |
           set -eo pipefail
@@ -1251,12 +1269,20 @@ jobs:
           for b in build-arm64 build-arm64x; do
             ctest --test-dir $b/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           done
+      # tests/regression (ctest): gmic_fix_tests.sh, the local fixes of G'MIC and CImg (the MSVC-only
+      # patches included), with each build's gmic_cli.exe, through bash (see the windows job), ARM64
+      # and Arm64EC
+      - name: Regression tests (ctest)
+        run: |
+          for b in build-arm64 build-arm64x; do
+            ctest --test-dir $b/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          done
       # tests/user_filters (ctest): the user-filter suite, on each build's build-tree bundle (see the
       # windows job), ARM64 and Arm64EC
       - name: User-filter tests (ctest)
         run: |
           for b in build-arm64 build-arm64x; do
-            ctest --test-dir $b/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+            ctest -j3 --test-dir $b/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           done
       - name: Crash dumps of hostDemo.exe (WER LocalDumps)
         shell: pwsh
@@ -1542,8 +1568,7 @@ jobs:
           [ "$pins" = "$NATRON_CI" ] || { echo "FAIL: the Natron pins of weekly-key and weekly-publish ($pins) are not NATRON_CI ($NATRON_CI)"; exit 1; }
           pin=$(SDK_BRANCH=RB-2.6 natron-ci/.github/workflows/macos_sdk.sh pin arm64)
           read -r macos_sdk _ <<< "$pin"
-          gmicver=$(sed -n 's/^GMICVER *= *//p' gmic_sources.txt)
-          [ -n "$gmicver" ] || { echo "FAIL: no GMICVER in gmic_sources.txt"; exit 1; }
+          gmicver=$(.github/workflows/gmic_version.sh gmic_sources.txt)
           inputs="self=$(git rev-parse HEAD)
           submodule.openfx=$(git rev-parse HEAD:openfx)
           submodule.SupportExt=$(git rev-parse HEAD:SupportExt)
