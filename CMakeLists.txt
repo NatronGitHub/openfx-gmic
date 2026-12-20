@@ -401,8 +401,6 @@ foreach(_entry IN LISTS _gmic_patch_lists)
   endforeach()
 endforeach()
 
-# a copy left by builds before SupportExt fetched pocketfft would shadow SupportExt's header
-file(REMOVE "${GMIC_SRC_DIR}/pocketfft_hdronly.h")
 set(_stamp "${GMIC_SRC_DIR}/sources.stamp")
 set(_old_key "")
 if(EXISTS "${_stamp}")

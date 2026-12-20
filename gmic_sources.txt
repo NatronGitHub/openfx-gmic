@@ -25,16 +25,18 @@ GMICSRC_SHA256_4.1.1 = 75edac80b2ea682612fb59f746f27a699e63ea478a0ab4cc355489225
 # Local patches to CImg.h, extracted from the G'MIC sources (re-extracted when a patch changes):
 # - cimg-omp-rand.sh: the random numbers of rand, noise and the math parser in OpenMP loops do not
 #   depend on thread scheduling, so that most seeded filters give the same result at each render
-#   (https://github.com/NatronGitHub/openfx-gmic/issues/44)
+#   (https://github.com/NatronGitHub/openfx-gmic/issues/44; upstream
+#   https://github.com/GreycLab/CImg/issues/522)
 # - cimg-equalize-bins.sh: equalize looks each value up in the histogram bin it was counted in
 #   (one bin lower before: results too dark by up to one level), and leaves the values outside
 #   its range, and NaN values, unchanged (on ARM, the bug mapped NaN to a finite value)
-#   (https://github.com/GreycLab/CImg/issues/516)
+#   (https://github.com/GreycLab/CImg/issues/516, fixed after G'MIC 4.1.1)
 # - cimg-patchmatch-grid.sh: matchpatch (2D) can run in a fixed grid of tiles, so that its result
 #   is the same at each run, whatever the number of threads (its propagation read the matches and
 #   the penalties that other threads update); gmic-matchpatch-grid.sh below sets the grid through
 #   the hook cimg_matchpatch_grid() (0 by default: CImg's code)
-#   (https://github.com/NatronGitHub/openfx-gmic/issues/396)
+#   (https://github.com/NatronGitHub/openfx-gmic/issues/396; upstream
+#   https://github.com/GreycLab/CImg/issues/520)
 # - cimg-merge-ordered.sh: the threads merge the variables of the math parser's merge() (e.g. the
 #   sums of covariance_vectors, which Stylize uses) in thread order, not in the order in which
 #   they finish, so that it gives the same result at each run; and, when cimg_mp_chunks_on(mp)
@@ -42,9 +44,11 @@ GMICSRC_SHA256_4.1.1 = 75edac80b2ea682612fb59f746f27a699e63ea478a0ab4cc355489225
 #   chunks, merged in chunk order, so that its result does not depend on the number of threads,
 #   nor on whether the build has OpenMP (https://github.com/NatronGitHub/openfx-gmic/issues/405,
 #   https://github.com/NatronGitHub/openfx-gmic/issues/409,
-#   https://github.com/NatronGitHub/openfx-gmic/issues/425)
-# G'MIC 4.1.1 has the fix of cimg-run-realloc.sh (#243), and 4.1.0 those of the other patches that
-# 4.0.8 needed (#329).
+#   https://github.com/NatronGitHub/openfx-gmic/issues/425; upstream
+#   https://github.com/GreycLab/CImg/issues/519, https://github.com/GreycLab/CImg/issues/518)
+# G'MIC 4.1.1 has the fix of cimg-run-realloc.sh
+# (https://github.com/NatronGitHub/openfx-gmic/issues/243), and 4.1.0 those of the other patches
+# that 4.0.8 needed (https://github.com/NatronGitHub/openfx-gmic/issues/329).
 CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/cimg-patchmatch-grid.sh patches/cimg-merge-ordered.sh
 
 # The same for G'MIC's own sources, applied after CIMG_PATCHES: on gmic.cpp, or on gmic.h for an
@@ -54,7 +58,8 @@ CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/ci
 #   cimg-patchmatch-grid.sh with as many tiles per side (4 if unset; 0: CImg's code), and the chunks
 #   of cimg-merge-ordered.sh are used when it is not 0, since they cost a few percent in some
 #   filters (https://github.com/NatronGitHub/openfx-gmic/issues/396,
-#   https://github.com/NatronGitHub/openfx-gmic/issues/409)
+#   https://github.com/NatronGitHub/openfx-gmic/issues/409; removed with the CImg patches:
+#   https://github.com/GreycLab/CImg/issues/520, https://github.com/GreycLab/CImg/issues/518)
 # - gmic-run-parallel.sh: run() in a parallel math expression runs thread 0's pipeline on a copy of
 #   the interpreter, as the other threads', so that their run() still finds the expression's G'MIC
 #   run (it failed at random, "Cannot determine instance of the G'MIC interpreter"): thread 0's
@@ -62,7 +67,8 @@ CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/ci
 #   (same thread, same OpenMP level) runs on that thread's copy, so it sets the variables of the
 #   run() it is nested in, as with one thread
 #   (https://github.com/NatronGitHub/openfx-gmic/issues/413,
-#   https://github.com/NatronGitHub/openfx-gmic/issues/423)
+#   https://github.com/NatronGitHub/openfx-gmic/issues/423; upstream
+#   https://github.com/GreycLab/gmic/issues/245)
 # G'MIC 4.1.1 has the fix of gmic-msvc-omp-atomic-read.sh (gmic.h), and 4.1.0 those of the gmic.cpp
 # patches that 4.0.8 needed.
 GMIC_PATCHES = patches/gmic-matchpatch-grid.sh:gmic.h patches/gmic-run-parallel.sh

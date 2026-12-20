@@ -1533,11 +1533,11 @@ std::unique_ptr<GlobalData> pluginSetup(int pluginIndex, const PluginInfo& plugi
 	// fixed chunks; 0 when off: CImg's own parallel code (faster for some filters, e.g. Stylize,
 	// whose results then vary from render to render). The hint holds for either default.
 	globalDataP->param[p] = Parameter(kReproducibleParam, "", ParamType::Bool, 0, 1, kReproducibleDefault ? 1 : 0, 0, 0, 0, "");
-	globalDataP->param[p].hint = "On, the filters using patch matching (Resynthesize Texture [Patch-Based], Inpaint "
-		"[Multi-Scale], Stylize) give the same result at each render, whatever the number of threads (see Global "
-		"Random Seed), unless other G'MIC renders run at the same time. "
-		"Stylize is then up to about 8 % slower with several threads, and a few other filters (e.g. Denoise (CNN)) "
-		"a few percent. Off, their results change from render to render on a multi-core machine.";
+	globalDataP->param[p].hint = "On, the filters that use patch matching or combine results computed by several "
+		"threads (e.g. Stylize) give the same result at each render, whatever the number of threads (see Global "
+		"Random Seed), unless other G'MIC renders run at the same time; their renders are up to about 8 % slower. "
+		"Off, patch matching gives a different result at each render on a multi-core machine, and the filters that "
+		"combine results computed by several threads change with the number of threads.";
 	++p;
 	// (see verbosityLevel; the options are unchanged: strSplit drops the empty field that the
 	// text used to end with)
