@@ -253,7 +253,21 @@ def read_pfm(path):
 def stdlib_text(stdlib_header):
     """The text of the G'MIC standard library in stdlib_header (gmic_stdlib_community.h)."""
     with open(stdlib_header, encoding='latin-1') as f:
-        src = f.read()
+        return stdlib_text_of(f.read())
+
+
+def stdlib_text_of(src):
+    """The text of the G'MIC standard library that a gmic_stdlib_community.h embeds.
+
+    Args:
+        src: the text of the header, decoded as Latin-1. Its data_gmic array is a CImg-serialized
+            image of the library, zlib-compressed if its second line gives the compressed size,
+            followed by a null byte.
+
+    Returns:
+        The library's text (str), decoded as Latin-1 (encode it as Latin-1 to get its bytes back),
+        without the trailing null bytes.
+    """
     body = src[src.index('data_gmic[] = {') + len('data_gmic[] = {'):]
     data = bytes(int(v) for v in re.findall(r'\d+', body[:body.index('};')]))
     nl1 = data.index(b'\n')

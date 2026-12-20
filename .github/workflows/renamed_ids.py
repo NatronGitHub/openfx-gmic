@@ -60,10 +60,13 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import zlib
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _HELPERS = os.path.join(_HERE, '..', '..', 'Helpers')
+# render_plugins is in tests/functional, the render test's directory
+_FUNCTIONAL_TESTS = os.path.join(_HERE, '..', '..', 'tests', 'functional')
+sys.path.insert(0, _FUNCTIONAL_TESTS)
+import render_plugins  # pylint: disable=wrong-import-position
 
 Filter = collections.namedtuple('Filter', 'id group command preview params')
 
@@ -83,24 +86,6 @@ NATRON_RELEASES = {
 _AS_LATER_OLD = 'same identifier but for case as a later old identifier'
 
 
-def header_text(header):
-    """Returns the command file that a G'MIC header (gmic_stdlib_community.h) embeds.
-
-    Args:
-        header: the text of the header: a byte array, a CImg-serialized, zlib-compressed image of
-            the command file followed by a null byte (gmic_stdlib_header.py writes one).
-
-    Returns:
-        The bytes of the command file.
-    """
-    body = header[header.index('{') + 1:header.rindex('}')]
-    data = bytes(int(v) for v in re.findall(r'\d+', body))
-    # "1 uint8 little_endian\n" then "1 <size> 1 1 #<compressed size>\n" then the zlib stream
-    first = data.index(b'\n')
-    second = data.index(b'\n', first + 1)
-    return zlib.decompress(data[second + 1:]).rstrip(b'\0')
-
-
 def release_filters(tarball, version, lister, work):
     """Returns the filters of a G'MIC tarball, as today's plug-in reads them.
 
@@ -117,7 +102,8 @@ def release_filters(tarball, version, lister, work):
         names = tar.getnames()
         community = 'gmic-%s/src/gmic_stdlib_community.h' % version
         if community in names:
-            text = header_text(tar.extractfile(community).read().decode('latin-1'))
+            text = render_plugins.stdlib_text_of(
+                tar.extractfile(community).read().decode('latin-1')).encode('latin-1')
         else:
             text = tar.extractfile('gmic-%s/src/gmic_stdlib.gmic' % version).read()
     path = os.path.join(work, 'filters-%s.gmic' % version)
