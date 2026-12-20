@@ -41,10 +41,10 @@ name: Continuous Integration
 # FFT: all builds use the default, pocketfft (header-only, downloaded at configure time by
 # SupportExt's supportext_pocketfft(), at its pin), as Natron's builds do; each checks that its
 # bundle doesn't link FFTW (check_fft.sh), and every system renders FFT filters on a
-# non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through
-# bash). The debug variants don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1
-# whatever the build type, so their copy was the main build's interpreter again (G'MIC and CImg
-# have no assertions); the Linux and macOS C++20 variants keep it, and run fft_smoke.sh,
+# non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through bash).
+# The debug variants don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the
+# build type, so their copy was the main build's interpreter again (G'MIC and CImg have no
+# assertions); the C++20 variants (Linux, macOS, Windows x64) keep it, and run fft_smoke.sh,
 # gmic_fix_tests.sh and the user-filter suite on G'MIC compiled as C++20. The weekly and on-demand
 # runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux, check that it links FFTW, and
 # describe and render it (the pr subset, with the FFT filters).
@@ -1029,12 +1029,17 @@ jobs:
           cmake --build build-debug -j4
           # Debug builds link the release OpenMP runtime (vcomp140.dll, bundled), not vcomp140d.dll
           .github/workflows/check_win_imports.sh build-debug/Plugins/$GMIC_OFX.ofx.bundle/Contents/Win64/$GMIC_OFX.ofx
+      # (the tests as the release build's: fft_smoke.sh, gmic_fix_tests.sh and the user-filter suite,
+      # through Git for Windows' bash, on G'MIC compiled as C++20)
       - name: Build and describe (release, C++20)
         if: env.BUILD_VARIANTS == 'true'
         run: |
           cmake -S . -B build-cxx20 $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
           cmake --build build-cxx20 -j4
+          ctest -j"$(nproc)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
+          ctest -j"$(nproc)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j3 --test-dir build-cxx20/tests/user_filters --output-on-failure --no-tests=error
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
           export DESCRIBE_MSVC_CFLAGS="-I$(cygpath -m "$PWD/build/vcpkg_installed/$VCPKG_TRIPLET/include")"
           .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
