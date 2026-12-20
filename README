@@ -743,11 +743,14 @@ The tests are in tests/: tests/functional checks the contracts (OpenFX, G'MIC-Qt
 command line; the render test's checks name the past bugs that they also cover); tests/regression
 reproduces past bugs (each test named by its issue, or by what it checks) and checks the local
 fixes of upstream bugs; tests/user_filters, the user-filter suite, has its own functional/ and
-regression/. They can be run locally. In CI (ci.yml), every job runs the ctest tests (on Windows,
-the scripts through the bash of Git for Windows or MSYS2), describe_plugins.sh and
-render_plugins.py; the Linux job also renders on an OFX 1.4-only host, and every plug-in in the
-weekly runs. The tests that need Natron (the point handles in the viewer, the faves, the
-parameters a status shows or hides) are in Natron-Tests
+regression/. They can be run locally. In CI (ci.yml), the build job of each system and compiler
+runs the three ctest directories (on Windows, the scripts through the bash of Git for Windows or
+MSYS2), describe_plugins.sh and render_plugins.py; the Linux job also renders on an OFX 1.4-only
+host, and every plug-in in the weekly runs. The job that builds G'MIC's develop branch, and the
+variant builds that the weekly runs add (Linux and macOS: debug and C++20, which have no render
+test; Linux: FFTW and shared libraries; Windows: debug and C++20), run fewer of them (see ci.yml);
+a Linux build without OpenMP runs gmic_fix_tests.sh only. The tests that need Natron (the point handles in the
+viewer, the faves, the parameters a status shows or hides) are in Natron-Tests
 (https://github.com/NatronGitHub/Natron-Tests), in plugins/openfx-gmic, for Natron's CI to run on
 the plug-in bundled in Natron's packages and weekly builds; until it does, run them by hand as
 that directory's README explains.

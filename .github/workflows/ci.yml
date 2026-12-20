@@ -1134,6 +1134,10 @@ jobs:
       # tests/functional (ctest): as in the linux job, the scripts through MSYS2's bash
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
+      # tests/regression (ctest): gmic_fix_tests.sh, the local fixes of G'MIC and CImg, with MinGW
+      # GCC's gmic_cli.exe, through MSYS2's bash (see the windows job)
+      - name: Regression tests (ctest)
+        run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the windows job)
       - name: User-filter tests (ctest)
         run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
@@ -1247,6 +1251,14 @@ jobs:
         run: |
           for b in build-arm64 build-arm64x; do
             ctest --test-dir $b/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          done
+      # tests/regression (ctest): gmic_fix_tests.sh, the local fixes of G'MIC and CImg (the MSVC-only
+      # patches included), with each build's gmic_cli.exe, through bash (see the windows job), ARM64
+      # and Arm64EC
+      - name: Regression tests (ctest)
+        run: |
+          for b in build-arm64 build-arm64x; do
+            ctest --test-dir $b/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           done
       # tests/user_filters (ctest): the user-filter suite, on each build's build-tree bundle (see the
       # windows job), ARM64 and Arm64EC
