@@ -6,6 +6,8 @@
 # Usage: gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h>
 # GMIC_TIMEOUT=<command>: GNU timeout under another name (default timeout; e.g. gtimeout)
 # GMIC_PYTHON=<command>: Python 3 (default python3)
+# GMIC_EXPECT_OPENMP=1: <gmic> was built with OpenMP (CMakeLists.txt sets it from OFX_USE_OPENMP):
+# a probe that finds no OpenMP fails (#441), instead of skipping the threads_check groups
 # On Windows (bash of Git for Windows or MSYS2), <gmic> may be a Windows path (C:/...), and G'MIC's
 # output has CRLF line ends, which the checks drop.
 # Each check runs a repro of an openfx-gmic issue (or of the upstream issue, when there is no
@@ -76,6 +78,12 @@ probe() {
     "${GMIC_TIMEOUT:-timeout}" -s TERM 60 "$GMIC" -v -1 "$@" 2>&1 | tr -d '\r' | tail -n 1)
 }
 omp_probe=$(probe 1,1,1,4,"*t" e '{iM}')
+# with GMIC_EXPECT_OPENMP=1, an omp_probe that finds one thread is a failure (#441): every
+# threads_check group would skip, silently
+if [ "$omp_probe" = 0 ] && [ "${GMIC_EXPECT_OPENMP:-}" = 1 ]; then
+  echo "FAIL #441 the build has OpenMP (GMIC_EXPECT_OPENMP=1), but a parallel fill at 4 threads ran on one thread"
+  status=1
+fi
 # needs_openmp <issue> <description>: false, with a SKIP line, if the interpreter was built
 # without OpenMP (omp_probe), for the checks that need several threads
 needs_openmp() {
