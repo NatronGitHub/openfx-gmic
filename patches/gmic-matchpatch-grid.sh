@@ -4,6 +4,8 @@
 # and gives the same result at each run, whatever the number of OpenMP threads. Usage:
 # gmic-matchpatch-grid.sh <gmic.h>
 # https://github.com/NatronGitHub/openfx-gmic/issues/396
+# Upstream: the hooks go with the CImg patches (https://github.com/GreycLab/CImg/issues/520,
+# https://github.com/GreycLab/CImg/issues/518): remove this patch with them.
 #
 # This patch defines CImg's hook cimg_matchpatch_grid() as the value of G'MIC's variable
 # _matchpatch_grid, 4 if unset (the plug-in's kReproducibleGrid); 0 gives CImg's code (e.g.

@@ -6,6 +6,8 @@
 # https://github.com/NatronGitHub/openfx-gmic/issues/405
 # https://github.com/NatronGitHub/openfx-gmic/issues/409
 # https://github.com/NatronGitHub/openfx-gmic/issues/425
+# Upstream: https://github.com/GreycLab/CImg/issues/519 (thread order),
+# https://github.com/GreycLab/CImg/issues/518 (fixed chunks). Remove this patch once CImg has both.
 #
 # A parallel evaluation (fill, eval) gives each thread its own copy of the variables and its part
 # of the image (static schedule), and merges the copies into the first thread's at the end, in a

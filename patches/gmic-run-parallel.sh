@@ -5,6 +5,7 @@
 # gmic-run-parallel.sh <gmic.cpp>
 # https://github.com/NatronGitHub/openfx-gmic/issues/413,
 # https://github.com/NatronGitHub/openfx-gmic/issues/423
+# Upstream: https://github.com/GreycLab/gmic/issues/245. Remove this patch once G'MIC has the fix.
 #
 # In a non-critical parallel evaluation, gmic::mp_run() runs the pipeline of the threads other than
 # 0 on a copy of the interpreter, which registers a run of its own for the expression's image list,
