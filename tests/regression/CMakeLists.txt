@@ -22,6 +22,8 @@ endif()
 # interpreter that FindPython finds), and GNU coreutils' timeout (gtimeout on macOS with MacPorts'
 # or Homebrew's coreutils; on Windows, the one next to bash, not System32's timeout.exe). Not in
 # COMMERCIAL builds: some repros run community filters, which their standard library leaves out.
+# GMIC_EXPECT_OPENMP (1 with OFX_USE_OPENMP, which makes gmic_cli's OpenMP REQUIRED): the script
+# fails if its OpenMP probe finds one thread, instead of skipping the multi-thread checks (#441).
 if(TARGET gmic_cli AND NOT OFX_LICENSE STREQUAL "COMMERCIAL")
   find_package(Python 3 COMPONENTS Interpreter)
   set(_sh "")
@@ -37,7 +39,7 @@ if(TARGET gmic_cli AND NOT OFX_LICENSE STREQUAL "COMMERCIAL")
     add_test(NAME gmic_fix_tests COMMAND ${_sh} "${CMAKE_CURRENT_SOURCE_DIR}/gmic_fix_tests.sh"
       "$<TARGET_FILE:gmic_cli>" "${GMIC_SRC_DIR}/gmic_stdlib_community.h")
     set_tests_properties(gmic_fix_tests PROPERTIES TIMEOUT 1800
-      ENVIRONMENT "GMIC_TIMEOUT=${GMIC_TIMEOUT};GMIC_PYTHON=${Python_EXECUTABLE}")
+      ENVIRONMENT "GMIC_TIMEOUT=${GMIC_TIMEOUT};GMIC_PYTHON=${Python_EXECUTABLE};GMIC_EXPECT_OPENMP=$<BOOL:${OFX_USE_OPENMP}>")
   else()
     message(WARNING "gmic_fix_tests not registered: it needs Python 3 and timeout (or gtimeout)")
   endif()

@@ -6,6 +6,8 @@
 # Usage: gmic_fix_tests.sh <gmic> <gmic_stdlib_community.h>
 # GMIC_TIMEOUT=<command>: GNU timeout under another name (default timeout; e.g. gtimeout)
 # GMIC_PYTHON=<command>: Python 3 (default python3)
+# GMIC_EXPECT_OPENMP=1: <gmic> was built with OpenMP (CMakeLists.txt sets it from OFX_USE_OPENMP):
+# a probe that finds no OpenMP fails (#441), instead of skipping the threads_check groups
 # On Windows (bash of Git for Windows or MSYS2), <gmic> may be a Windows path (C:/...), and G'MIC's
 # output has CRLF line ends, which the checks drop.
 # Each check runs a repro of an openfx-gmic issue (or of the upstream issue, when there is no
@@ -61,13 +63,30 @@ check() {
     status=1
   fi
 }
-# needs_threads <issue> <description>: false, with a SKIP line, if the interpreter was built
-# without OpenMP, for the checks that can only pass with several threads (probed once: a parallel
-# fill of 4 pixels at 4 threads has a pixel with t>0 only with OpenMP)
-omp_probe=$(cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" APPDATA="$appdata" \
-  USERPROFILE="$appdata" OMP_NUM_THREADS=4 \
-  "${GMIC_TIMEOUT:-timeout}" -s TERM 60 "$GMIC" -v -1 4,1,1,1,"*t" e '{iM}' 2>&1 | tr -d '\r' | tail -n 1)
-needs_threads() {
+# The probe: a fill of 4 values at 4 threads, whose largest value is 0 if it ran on one thread.
+# Its image has 4 channels and is 1x1x1 otherwise: CImg's fill puts its smallest dimension in the
+# inner loop, and runs the other three in a parallel loop whose outer loop is over the channels
+# here, the others being shared only with collapse(), which CImg leaves out with MSVC (OpenMP 2.0).
+# In CImg.h of G'MIC 4.1.1 as released, before CIMG_PATCHES: cimg_openmp_collapse() (:2552-2557),
+# _fill's choice of the inner loop (:35200-35210) and _cimg_fill_openmp_scalar (:35321-35336). So
+# this fill runs on several threads with any OpenMP, MSVC's included; the repros below that need
+# a parallel fill use images with several channels for the same reason.
+# probe <G'MIC arguments>: the last line that they print, at 4 threads
+probe() {
+  (cd "$WORK" && env -u GMIC_PATH -u XDG_CONFIG_HOME HOME="$WORK/home" APPDATA="$appdata" \
+    USERPROFILE="$appdata" OMP_NUM_THREADS=4 \
+    "${GMIC_TIMEOUT:-timeout}" -s TERM 60 "$GMIC" -v -1 "$@" 2>&1 | tr -d '\r' | tail -n 1)
+}
+omp_probe=$(probe 1,1,1,4,"*t" e '{iM}')
+# with GMIC_EXPECT_OPENMP=1, an omp_probe that finds one thread is a failure (#441): every
+# threads_check group would skip, silently
+if [ "$omp_probe" = 0 ] && [ "${GMIC_EXPECT_OPENMP:-}" = 1 ]; then
+  echo "FAIL #441 the build has OpenMP (GMIC_EXPECT_OPENMP=1), but a parallel fill at 4 threads ran on one thread"
+  status=1
+fi
+# needs_openmp <issue> <description>: false, with a SKIP line, if the interpreter was built
+# without OpenMP (omp_probe), for the checks that need several threads
+needs_openmp() {
   [ "$omp_probe" != 0 ] && return 0
   echo "SKIP $1 $2 (needs several threads: the interpreter has no OpenMP)"
   return 1
@@ -89,10 +108,14 @@ check CImg#516 "equalize leaves NaN values unchanged" "0.5,nan,1" \
   '(0,nan,1)' equalize 2,0,1 e '{i(0)},{i(1)},{i(2)}'
 # threads_check <issue> <description> <gmic arguments>...: <issue> as in check; image [0], as
 # the arguments leave it (after 'srand 1': G'MIC seeds its generator from the time at startup), is
-# the same with 2, 4, 8 and 16 OpenMP threads as with 1. Without OpenMP, these checks cannot fail.
+# the same with 2, 4, 8 and 16 OpenMP threads as with 1. Without OpenMP, these checks cannot fail:
+# one SKIP line instead (needs_openmp). Only these groups and the checks that can only pass with
+# several threads are gated: some of the other checks run at several threads can't fail without
+# OpenMP either, and print OK there.
 threads_check() {
   local issue=$1 what=$2 n
   shift 2
+  needs_openmp "$issue" "$what" || return 0
   rm -f "$WORK/threads1.cimg"
   OMP_NUM_THREADS=1 check "$issue" "$what, 1 thread" "ok" srand 1 "$@" o[0] threads1.cimg e ok
   for n in 2 4 8 16; do
@@ -141,17 +164,19 @@ OMP_NUM_THREADS=8 check '#409' "merge() fills in ranges of pixels (scalar and ve
   1001,3,1,3,'x+1001*(y+3*c)' 1001,3,1,3,'[x,y,x+y]' -[0] [2] -[1] [3] abs[0,1] e '{0,iM},{1,iM},${s},${v}'
 # The chunks run with _matchpatch_grid unset or not 0 (the plug-in's Reproducible Results), and
 # begin_t() once per chunk (64 here); with _matchpatch_grid=0, once per thread, as in CImg.
-needs_threads '#409' "merge() in chunks only with _matchpatch_grid unset or not 0" &&
+# (4 channels: a parallel fill on MSVC too, see the probe)
+needs_openmp '#409' "merge() in chunks only with _matchpatch_grid unset or not 0" &&
 OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid unset or not 0" "64,64,4" \
-  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b1',b));0" _matchpatch_grid=4 \
-  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b2',b));0" _matchpatch_grid=0 \
-  1,1,1000,1,":begin(b=0);begin_t(++b);end(merge(b,+);set('b3',b));0" e '${b1},${b2},${b3}'
+  1,1,1000,4,":begin(b=0);begin_t(++b);end(merge(b,+);set('b1',b));0" _matchpatch_grid=4 \
+  1,1,1000,4,":begin(b=0);begin_t(++b);end(merge(b,+);set('b2',b));0" _matchpatch_grid=0 \
+  1,1,1000,4,":begin(b=0);begin_t(++b);end(merge(b,+);set('b3',b));0" e '${b1},${b2},${b3}'
 # The same switch for a merge() fill in a run() on worker threads (in critical(): no G'MIC run of
 # their own), whose G'MIC run is found by its image list: 4 runs of one begin_t() each with
 # _matchpatch_grid=0 (found by thread alone, the workers' fills ran in 64 chunks). ([95,98] is the variable name '_b'.)
+# (4 channels: a parallel fill on MSVC too, see the probe)
 OMP_NUM_THREADS=4 check '#409' "merge() in chunks only with _matchpatch_grid not 0, in run()" "4" \
   _matchpatch_grid=0 _b=0 \
-  4,1,1,1,"*critical(run('1,1,1000,1,:begin(b=0);begin_t(++b);end(merge(b,+);set([95,98],get([95,98])+b));0 rm'))" \
+  1,1,1,4,"*critical(run('1,1,1000,1,:begin(b=0);begin_t(++b);end(merge(b,+);set([95,98],get([95,98])+b));0 rm'))" \
   rm e '${_b}'
 # A build without OpenMP runs the same chunks, one after the other (with the bug, it evaluated
 # such fills as one thread: 1,1,1,1, and float sums merged otherwise): a start value counts once
@@ -179,36 +204,52 @@ for n in 1 4; do
   OMP_NUM_THREADS=$n check '#425' "merge(), '=' keeps the last chunk's value, $n thread(s)" "1632960" \
     720,576,1,4,"*begin(F=-1);if(F<0,F=x+w*(y+h*c));end(merge(F,=);i(0,0,0,0)=F);i" e '{i(0)}'
 done
-# run() of a custom command in a parallel fill, from all the threads, thread 0 included: 30 fills
+# run() of a custom command in a parallel fill, from all the threads, thread 0 included: 200 fills
 # without an error (with the bug, about 1 fill in 5 failed at 4 threads, "Cannot determine instance
 # of the G'MIC interpreter": thread 0 ran the command on the interpreter itself, whose run then
 # pointed to the command's images, and the other threads found no run for the fill's images).
 # https://github.com/NatronGitHub/openfx-gmic/issues/413: patches/gmic-run-parallel.sh
 printf '%s\n' '_r413_inner :' \
   "  1,1,1000,1,\":begin(b=0);begin_t(++b);end(merge(b,+);set('_r413b',b));0\" rm" > "$WORK/r413.gmic"
-OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a parallel fill" "30" \
-  m r413.gmic n=0 repeat 30 { 4,1,1,1,"*run('_r413_inner')" rm n+=1 } e '$n'
+# (a fill of 4 channels, which runs on several threads with MSVC too: see the probe; the bug is a
+# race, so the fill runs 200 times: without the fix, 30 runs crashed in 2 to 5 of 10 processes,
+# 200 in all 10, on a loaded 4-core Linux machine)
+OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a parallel fill" "200" \
+  m r413.gmic n=0 repeat 200 { 1,1,1,4,"*run('_r413_inner')" rm n+=1 } e '$n'
 # A run() in a sequential fill nested in a thread's run() runs on that thread's copy, so it sets the
 # variables of the run() it is nested in, on every thread, as with one thread: all 16 pixels see
 # '_y=1' at 4 threads and at 1 (with the bug, none at 4 threads: it ran on a copy of the copy; in
-# G'MIC 4.1.1, the 4 pixels of thread 0). And with nested parallel regions on, a parallel fill
+# G'MIC 4.1.1, the 4 pixels of thread 0), in a fill of 16 channels, which runs on several threads
+# with MSVC too (see the probe). And with nested parallel regions on, a parallel fill
 # nested in a thread's run() is one OpenMP level deeper: its threads make copies again, and the
 # runs nested in theirs see their variables (4 per pixel of the outer fill: 64). Each inner fill
 # also checks that it really ran on more than one thread (a pixel with t>0), else it gives -1, so
 # that the check fails where nested regions are not active (with the bug: 0, or the run aborts).
 # https://github.com/NatronGitHub/openfx-gmic/issues/423: patches/gmic-run-parallel.sh
 printf '%s\n' '_r423_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" '_r423_parallel :' \
-  "  4,1,1,1,\"*run('_r423_nested')+1000*(t>0)\" s={sum(crop())} rm u {\$s>=1000?\$s%1000:-1}" \
+  "  1,1,1,4,\"*run('_r423_nested')+1000*(t>0)\" s={sum(crop())} rm u {\$s>=1000?\$s%1000:-1}" \
   > "$WORK/r423.gmic"
 for n in 4 1; do
   OMP_NUM_THREADS=$n check '#423' \
     "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=$n" "16" \
-    m r423.gmic 16,1,1,1,"*run('_r423_nested')" e '{sum(crop())}'
+    m r423.gmic 1,1,1,16,"*run('_r423_nested')" e '{sum(crop())}'
 done
-needs_threads '#423' "the same in a parallel fill nested in a parallel one" &&
-OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=2 OMP_NUM_THREADS=4 check '#423' \
-  "the same in a parallel fill nested in a parallel one" "64" \
-  m r423.gmic 16,1,1,1,"*run('_r423_parallel')" e '{sum(crop())}'
+# The nesting probe: the probe fill nested in a parallel fill, with nested regions on but at most
+# one active level (OMP_MAX_ACTIVE_LEVELS=1). It prints the largest t of the inner fills: 0 when
+# every inner fill ran on one thread, as with a runtime that has levels (OpenMP 3.0 and later;
+# measured with GCC's libgomp). OpenMP 2.0 (MSVC's vcomp) has no levels and doesn't read
+# OMP_MAX_ACTIVE_LEVELS, so the inner fill runs on several threads there. Built for OpenMP 2.0
+# (_OPENMP<200805), gmic-run-parallel.sh reuses no copy while nested regions are on (as it
+# documents), so a run() nested in a thread's run() loses its variables: that case is skipped.
+# Only a positive result skips; an error or any other output runs the check, which then fails.
+nest_probe=$(OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=1 probe 1,1,1,4,"*run('1,1,1,4,\"*t\" s={iM} rm u \$s')" e '{iM}')
+needs_openmp '#423' "the same in a parallel fill nested in a parallel one" &&
+case $nest_probe in
+  [1-9]*) echo "SKIP #423 the same in a parallel fill nested in a parallel one (this OpenMP runtime has no nesting levels: gmic-run-parallel.sh, built for OpenMP 2.0, loses a nested run()'s variables while nested regions are on)" ;;
+  *) OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=2 OMP_NUM_THREADS=4 check '#423' \
+       "the same in a parallel fill nested in a parallel one" "64" \
+       m r423.gmic 1,1,1,16,"*run('_r423_parallel')" e '{sum(crop())}' ;;
+esac
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads
