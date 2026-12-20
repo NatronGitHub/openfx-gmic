@@ -55,8 +55,11 @@ name: Continuous Integration
 # subset with hostDemo --ofx14 (an OFX 1.4-only host: the plug-ins must work in OFX 1.4 hosts).
 #
 # Natron tests: the tests that need Natron (see Natron-Tests' plugins/openfx-gmic/README.md) are
-# in Natron-Tests, for Natron's CI to run on the plug-in bundled in its packages and weekly
-# builds (until it does, no CI runs them); this workflow runs no Natron.
+# in Natron-Tests; Natron's package workflows run them (plugins/*/run_tests.sh) on the plug-in
+# bundled in Natron's packages: build_installer.yml (Windows: weekly, on demand and for every v*
+# tag), linux_packages.yml, macos_arm64.yml and macos_x86_64.yml (the last two through
+# macos_dmg_tests.yml; weekly, on demand and for pre-release tags: v*-alpha*, -beta*, -rc*);
+# this workflow runs no Natron.
 #
 # Linux dependencies: GMICn.ofx may need only system libraries (glibc's, libstdc++, libgcc_s,
 # libgomp): no libcurl, static zlib and libpng (see CMakeLists.txt). Each Linux build checks it
