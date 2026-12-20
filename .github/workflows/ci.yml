@@ -1554,8 +1554,7 @@ jobs:
           [ "$pins" = "$NATRON_CI" ] || { echo "FAIL: the Natron pins of weekly-key and weekly-publish ($pins) are not NATRON_CI ($NATRON_CI)"; exit 1; }
           pin=$(SDK_BRANCH=RB-2.6 natron-ci/.github/workflows/macos_sdk.sh pin arm64)
           read -r macos_sdk _ <<< "$pin"
-          gmicver=$(sed -n 's/^GMICVER *= *//p' gmic_sources.txt)
-          [ -n "$gmicver" ] || { echo "FAIL: no GMICVER in gmic_sources.txt"; exit 1; }
+          gmicver=$(.github/workflows/gmic_version.sh gmic_sources.txt)
           inputs="self=$(git rev-parse HEAD)
           submodule.openfx=$(git rev-parse HEAD:openfx)
           submodule.SupportExt=$(git rev-parse HEAD:SupportExt)
