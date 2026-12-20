@@ -474,9 +474,12 @@ jobs:
       # with a small file and with a copy of the standard library; the status after clip changes,
       # on the ofxh module (#304; built for /usr/bin/python3, see the build step); the same file as
       # G'MIC's filter update file (update<major><minor><patch>.gmic, read with
-      # OFX_GMIC_UPDATE_FILE=1, #180) and as the user source (~/.gmic, #206)
+      # OFX_GMIC_UPDATE_FILE=1, #180) and as the user source (~/.gmic, #206). -j3, in every job: its
+      # three tests run side by side, each in its own temporary HOME, each render with
+      # OMP_NUM_THREADS=2 (harness.py); so the render times it prints are taken under that load,
+      # for information only (no check reads them)
       - name: User-filter tests (ctest)
-        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
+        run: ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
       # no libcurl: G'MIC downloads with the curl command, here without any fallback (see
       # check_download.sh)
       - name: Download filter data with the curl command (Add Grain)
@@ -657,7 +660,7 @@ jobs:
           cmake --build build -j4
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
-          ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
           openfx/Support/include/linuxCheckBundle.sh install/OFX/Plugins
@@ -799,7 +802,7 @@ jobs:
           cmake --build build -j4
           ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
-          ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+          ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           cmake --install build --prefix install
           codesign --verify --strict install/OFX/Plugins/$GMIC_OFX.ofx.bundle
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -960,7 +963,7 @@ jobs:
         run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the linux job)
       - name: User-filter tests (ctest)
-        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+        run: ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
       - name: Describe all plug-ins
         run: |
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
@@ -1143,7 +1146,7 @@ jobs:
         run: ctest --test-dir build/tests/regression --output-on-failure --no-tests=error -V
       # tests/user_filters (ctest): the user-filter suite, on the build-tree bundle (see the windows job)
       - name: User-filter tests (ctest)
-        run: ctest --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
+        run: ctest -j3 --test-dir build/tests/user_filters --output-on-failure --no-tests=error -V
       - name: Describe all plug-ins
         run: |
           set -eo pipefail
@@ -1268,7 +1271,7 @@ jobs:
       - name: User-filter tests (ctest)
         run: |
           for b in build-arm64 build-arm64x; do
-            ctest --test-dir $b/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+            ctest -j3 --test-dir $b/tests/user_filters --output-on-failure --no-tests=error -V 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
           done
       - name: Crash dumps of hostDemo.exe (WER LocalDumps)
         shell: pwsh
