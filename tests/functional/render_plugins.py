@@ -17,8 +17,7 @@ than --min-rendered plug-ins rendered (default: 100 with --subset pr, 700 with -
 warns when a listed plug-in, or a filter that uses the FFT, is not in the list of plug-ins, except
 for COMMERCIAL builds (--stdlib is their standard library), which leave many out. A plug-in whose
 result's size was not predicted (#228) is listed in a note, with a warning unless its prediction
-timed out (the time depends on the runner's speed), and one in KNOWN_UNPREDICTED that was
-predicted gets a note too: warnings and notes, not failures.
+timed out (the time depends on the runner's speed): warnings and notes, not failures.
 
 usage: render_plugins.py --host <hostDemo, or the CMake build directory> [--config <config>]
                          --plugins <dir with GMICn.ofx.bundle>
@@ -187,21 +186,11 @@ NONFINITE_LOG = re.compile(r'^openfx-gmic: .*: at frame \S+: (\d+) values of the
 GEOMETRY_UNPREDICTED = 'Its size could not be predicted'
 PREDICTION_TIMED_OUT = "measuring the result's size took more than"
 PREDICTION_FAILED = "the run that measures the result's size failed"
-TIMED_OUT = 'timed out'  # (the reason of a render whose log has PREDICTION_TIMED_OUT)
-# Plug-ins whose result's size is not predicted with their default parameters on the test's
-# 160x120 input (#228) on any runner, with the reason: filters whose result has a fixed size,
-# measured with a full render, which takes longer than the plug-in's 10 s budget in an interactive
-# host (hostDemo). A prediction that timed out is only listed in the run's NOTE line, listed or
-# not: its time depends on the runner's speed and load (#375). One that failed, or wasn't made,
-# gets a warning, listed or not. A listed plug-in that is predicted gets a note (on a fast runner;
-# remove it if it is predicted everywhere). Warnings and notes, not failures.
-KNOWN_UNPREDICTED = {
-    'eu.gmic.FloconSnowflakeLaser': 'timed out: a 1400x1400 generator, slower than the 10 s budget on a runner',
-    'eu.gmic.Iris': 'timed out: a 2048x2048 generator, about 40 s on a Linux runner',
-    'eu.gmic.Irisold': 'timed out: an 800x800 generator (2x internal upscale), slower than the 10 s budget on a '
-                       'runner (G\'MIC 4.0.8\'s Iris, renamed by 4.1.0)',
-    'eu.gmic.NonscapeWoods': 'timed out: a 1920x1080 generator, about 3 minutes',
-}
+# The reason of a render whose log has PREDICTION_TIMED_OUT. Such a prediction is a full render of
+# a filter whose result has a fixed size (a large generator), which can take longer than the
+# plug-in's 10 s budget in an interactive host: the render is only listed in the run's NOTE line,
+# since its time depends on the runner's speed and load (#375). Any other reason also warns.
+TIMED_OUT = 'timed out'
 ERROR_LINE = re.compile(r'\*\*\* Error|\bOfxMessageError\b|\bError\b|\berror:')
 COMMERCIAL_MARKER = ' #  openfx-gmic : COMMERCIAL standard library'
 FFT_COMMANDS = re.compile(r'(?<![A-Za-z0-9_])(fft|ifft|deconvolve|deconvolve_fft|convolve_fft|bandpass|watermark_fourier)(?![A-Za-z0-9_])')
@@ -696,9 +685,9 @@ def main():
             elif fields[0] and not fields[0].startswith('#'):
                 listed[fields[0]] = (fields[0], fields[1] if len(fields) > 1 else 'filter', fields[2:])
     ids = sorted(listed)
-    for pid in sorted(set(SKIP) | set(EXPECTED_FAIL) | set(TIMEOUT) | set(KNOWN_NAN) | set(KNOWN_UNPREDICTED)):
+    for pid in sorted(set(SKIP) | set(EXPECTED_FAIL) | set(TIMEOUT) | set(KNOWN_NAN)):
         if pid not in listed and not commercial:
-            print('WARNING: %s is in the skip, expected-failure, timeout, NaN or unpredicted list, but is not a '
+            print('WARNING: %s is in the skip, expected-failure, timeout or NaN list, but is not a '
                   'plug-in' % pid)
     if args.only:
         selected = sorted(set(args.only.split(',')))
@@ -813,11 +802,6 @@ def main():
     for pid, name, why in sorted(unpredicted):
         if why != TIMED_OUT:
             print('WARNING: %s: its result\'s size was not predicted (%s)' % (name, why))
-    unpredicted_ids = {pid for pid, _, _ in unpredicted}
-    for pid in sorted(rendered_ids - unpredicted_ids):
-        if pid in KNOWN_UNPREDICTED:
-            print('NOTE: %s: its result\'s size was predicted here, although it is in KNOWN_UNPREDICTED (%s)'
-                  % (pid, KNOWN_UNPREDICTED[pid]))
     if warned:
         print('WARNING: %d frame-after-sequence checks only warned (a measurement timed out, #397): %s'
               % (len(warned), ' '.join(sorted(warned))))
