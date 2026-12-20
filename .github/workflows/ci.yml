@@ -39,15 +39,15 @@ name: Continuous Integration
 # gmic_sources.txt, hence the cache keys on hashFiles('gmic_sources.txt').
 #
 # FFT: all builds use the default, pocketfft (header-only, downloaded at configure time by
-# SupportExt's supportext_pocketfft(), at its pin), as Natron's builds do; each
-# checks that its bundle doesn't link FFTW (check_fft.sh), and every system renders FFT filters
-# on a non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through
-# bash). The debug variants
-# don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1 whatever the build type, so their
-# copy was the main build's interpreter again (G'MIC and CImg have no assertions); the C++20
-# variants keep it, and run fft_smoke.sh and gmic_fix_tests.sh on G'MIC compiled as C++20. The
-# weekly and on-demand runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux, check that
-# it links FFTW, and describe and render it (the pr subset, with the FFT filters).
+# SupportExt's supportext_pocketfft(), at its pin), as Natron's builds do; each checks that its
+# bundle doesn't link FFTW (check_fft.sh), and every system renders FFT filters on a
+# non-power-of-two image (fft_smoke.sh, a ctest test of tests/functional; on Windows, through
+# bash). The debug variants don't build gmic_cli (-DGMIC_BUILD_CLI=OFF): it is built at -O1
+# whatever the build type, so their copy was the main build's interpreter again (G'MIC and CImg
+# have no assertions); the Linux and macOS C++20 variants keep it, and run fft_smoke.sh,
+# gmic_fix_tests.sh and the user-filter suite on G'MIC compiled as C++20. The weekly and on-demand
+# runs also build FFT=fftw3 (FFTW, opt-in for GPL builds) on Linux, check that it links FFTW, and
+# describe and render it (the pr subset, with the FFT filters).
 #
 # Render test (render_plugins.py, with openfx's hostDemo: GMIC_BUILD_TESTS=ON): per PR, a
 # representative subset of the plug-ins (the FFT and multi-layer filters, every 30th plug-in) on
@@ -512,7 +512,8 @@ jobs:
           readelf -d install-shared/OFX/Plugins/$GMIC_OFX.ofx.bundle/Contents/Linux-x86-64/$GMIC_OFX.ofx | grep -q 'NEEDED.*libpng16\.so' ||
             { echo "FAIL: GMIC_STATIC_DEPS=OFF does not link the shared libpng"; exit 1; }
           .github/workflows/describe_plugins.sh install-shared/OFX/Plugins $GMIC_PLUGIN_COUNT
-      # debug build (CMAKE_BUILD_TYPE=Debug), described
+      # debug build (CMAKE_BUILD_TYPE=Debug), described; no user-filter suite: unoptimized G'MIC
+      # may exceed its prediction budgets (https://github.com/NatronGitHub/openfx-gmic/issues/435)
       - name: Build and describe (debug)
         if: env.BUILD_VARIANTS == 'true'
         run: |
@@ -534,10 +535,12 @@ jobs:
       - name: Build and describe (release, C++20)
         if: env.BUILD_VARIANTS == 'true'
         run: |
+          # (with the ofxh module, as the release build: the user-filter suite's clip-change checks)
           .github/workflows/linux_variant.sh cxx20 -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=20 \
-            -DGMIC_BUILD_TESTS=ON
+            -DGMIC_BUILD_TESTS=ON -DOFX_PYTHON_BINDINGS=ON -DPython_EXECUTABLE=/usr/bin/python3
           ctest -j"$(nproc)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(nproc)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j3 --test-dir build-cxx20/tests/user_filters --output-on-failure --no-tests=error
           .github/workflows/describe_plugins.sh install-cxx20/OFX/Plugins $GMIC_PLUGIN_COUNT
       # The cache budget (10 GB per repository, shared with the other caches): each saved entry
       # keeps only what its run used (--evict-older-than: longer than the job's timeout), and a
@@ -826,6 +829,8 @@ jobs:
       - name: Download filter data with the curl command (Add Grain)
         if: env.BUILD_VARIANTS == 'true'
         run: .github/workflows/check_download.sh build install/OFX/Plugins plugins.txt
+      # no user-filter suite: unoptimized G'MIC may exceed its prediction budgets
+      # (https://github.com/NatronGitHub/openfx-gmic/issues/435)
       - name: Build (debug)
         if: env.BUILD_VARIANTS == 'true'
         run: |
@@ -868,6 +873,7 @@ jobs:
           cmake --build build-cxx20 -j4
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-cxx20/tests/functional --output-on-failure --no-tests=error
           ctest -j"$(sysctl -n hw.ncpu)" --test-dir build-cxx20/tests/regression --output-on-failure --no-tests=error
+          ctest -j3 --test-dir build-cxx20/tests/user_filters --output-on-failure --no-tests=error
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
