@@ -379,8 +379,7 @@ jobs:
           # (Ubuntu 24.04's GCC defaults to x86-64, v1; Rocky Linux 9's, in linux-rocky9, to v2).
           # Every compile command of the plug-in (its sources, SupportExt's and openfx::Support's) has
           # the flag
-          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
-            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
+          .github/workflows/check_compile_flag.sh build GMIC -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle pocketfft
@@ -921,8 +920,7 @@ jobs:
           cmake -S . -B build $CMAKE_ARGS -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DVCPKG_TARGET_TRIPLET=$VCPKG_TRIPLET -DGMIC_BUILD_TESTS=ON
           # (every compile command of the plug-in has OFX_X86_64_V2's flag, as in the linux job)
-          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=/arch:SSE4.2 '{ n++; m += index($0, " " f " ") > 0 }
-            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
+          .github/workflows/check_compile_flag.sh build GMIC /arch:SSE4.2
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
@@ -1113,8 +1111,7 @@ jobs:
           # hostDemo) for an x86-64 processor with SSE4.2 (x86-64-v2), as the packages (GCC's default here is
           # nocona); MSYS2's zlib, libpng and libgomp DLLs stay as MSYS2 builds them. Every compile
           # command of the plug-in has the flag, as in the linux job
-          ninja -C build -t commands GMIC | grep -e ' -c ' | awk -v f=-march=x86-64-v2 '{ n++; m += index($0, " " f " ") > 0 }
-            END { print m + 0 " of the " n + 0 " compile commands of GMIC have " f; exit !(n && m == n) }'
+          .github/workflows/check_compile_flag.sh build GMIC -march=x86-64-v2
           cmake --build build -j4
           cmake --install build --prefix install
           .github/workflows/check_fft.sh build/Plugins/$GMIC_OFX.ofx.bundle pocketfft
