@@ -77,7 +77,9 @@ find_package(Threads REQUIRED)
 add_executable(gmic_cli "${GMIC_SRC_DIR}/gmic.cpp" "${_cli_dir}/gmic-${GMICVER}/src/gmic_cli.cpp")
 set_source_files_properties("${GMIC_SRC_DIR}/gmic.cpp" PROPERTIES
   COMPILE_DEFINITIONS "gmic_core;cimg_use_zlib;cimg_use_pocketfft")
-target_compile_definitions(gmic_cli PRIVATE cimg_display=0)
+# (cimg_use_abort, as for the plug-in and G'MIC's own builds: without it, CImg has no catch in its
+# parallel loops, so an error in a run() of a parallel fill ended the process with std::terminate)
+target_compile_definitions(gmic_cli PRIVATE cimg_display=0 cimg_use_abort)
 set_target_properties(gmic_cli PROPERTIES CXX_STANDARD ${OFX_CXX_STANDARD} CXX_STANDARD_REQUIRED ON)
 target_include_directories(gmic_cli PRIVATE "${GMIC_SRC_DIR}")
 # pocketfft_hdronly.h as for the plug-in (CMakeLists.txt)

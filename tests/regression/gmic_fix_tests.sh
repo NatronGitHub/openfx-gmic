@@ -216,6 +216,42 @@ printf '%s\n' '_r413_inner :' \
 # 200 in all 10, on a loaded 4-core Linux machine)
 OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a parallel fill" "200" \
   m r413.gmic n=0 repeat 200 { 1,1,1,4,"*run('_r413_inner')" rm n+=1 } e '$n'
+# Each thread's run() runs on a copy of the fill's interpreter, not on a copy of another thread's
+# copy, whose run has the fill's image list too: '_s+=1' in each run() of a fill of 64 channels at
+# 4 threads (a parallel fill with MSVC too: see the probe) gives 1, in 30 fills. With the bug, a
+# thread copied another thread's copy while it ran, or after it was deleted, and the process
+# aborted at random (std::bad_alloc, or "Specified size (3558781040,30911,1,1) exceeds maximum
+# allowed buffer size"): 18 of 20 runs of 20 fills on a loaded 8-core Linux host.
+# ('100,100,1,1,x rm' only makes each run() last long enough for the threads to overlap.)
+# The same with get() written in the run() string itself, which reads the variables of the thread's
+# copy on the fill's image list: 1 in 30 fills ('repeat 300 { }' only makes each run() last longer;
+# with the first fix of #439, the search often found the fill's interpreter before the copy: the
+# check gave 0 in 19 of 20 runs on an 8-core Linux host). And with set() of new variables of the
+# fill's interpreter by every channel while the threads copy it, which is now done under the lock
+# that set() holds ('_wBCA' is channel 53's value).
+# https://github.com/NatronGitHub/openfx-gmic/issues/439: patches/gmic-run-parallel.sh
+cat > "$WORK/r439.gmic" <<'EOF'
+_r439_inc :
+  _s+=1 100,100,1,1,x rm u $_s
+_r439_get :
+  m=1 repeat 30 { _v=0 1,1,1,64,"*run('_v=1 repeat 300 { } u {get([95,118])}')" m={min($m,im)} rm } u $m
+_r439_set :
+  M=0 repeat 30 { _s=0 1,1,1,64,"*set([95,119,65+c%26,65+int(c/26),65+$>%26],c);run('_r439_inc')" M={max($M,iM)} rm } u $M,${_wBCA}
+EOF
+if needs_openmp '#439' "run() from every thread of a parallel fill copies the fill's interpreter"; then
+  OMP_NUM_THREADS=4 check '#439' "run() from every thread of a parallel fill copies the fill's interpreter" "1" \
+    m r439.gmic M=0 repeat 30 { _s=0 1,1,1,64,"*run('_r439_inc')" 'M={max($M,iM)}' rm } e '$M'
+  OMP_NUM_THREADS=4 check '#439' "get() in a thread's run() string reads its copy" "1" m r439.gmic _r439_get e '${}'
+  OMP_NUM_THREADS=4 check '#439' "set() in a parallel fill while its threads copy the interpreter" "1,53" \
+    m r439.gmic _r439_set e '${}'
+fi
+# An error in a run() of a parallel fill is a G'MIC error that 'onfail' catches, as in a sequential
+# fill, at 1 and 4 threads (with a gmic_cli built without cimg_use_abort, unlike the plug-in, CImg's
+# parallel fill had no catch: std::terminate, exit status 134).
+for n in 1 4; do
+  OMP_NUM_THREADS=$n check '#439' "an error in a run() of a parallel fill is reported, OMP_NUM_THREADS=$n" \
+    "caught" l 1,1,1,4,"*run('error 439')" onfail e caught done
+done
 # A run() in a sequential fill nested in a thread's run() runs on that thread's copy, so it sets the
 # variables of the run() it is nested in, on every thread, as with one thread: all 16 pixels see
 # '_y=1' at 4 threads and at 1 (with the bug, none at 4 threads: it ran on a copy of the copy; in
@@ -228,7 +264,7 @@ OMP_NUM_THREADS=4 check '#413' "run() of a custom command from every thread of a
 # https://github.com/NatronGitHub/openfx-gmic/issues/423: patches/gmic-run-parallel.sh
 printf '%s\n' '_r423_nested :' "  _y=0 1,1,1,1,\">run('_y=1')\" rm u \$_y" '_r423_parallel :' \
   "  1,1,1,4,\"*run('_r423_nested')+1000*(t>0)\" s={sum(crop())} rm u {\$s>=1000?\$s%1000:-1}" \
-  > "$WORK/r423.gmic"
+  '_r423_team1 :' "  _y=0 1,1,1,64,\"*run('_y=1')\" rm u \$_y" > "$WORK/r423.gmic"
 for n in 4 1; do
   OMP_NUM_THREADS=$n check '#423' \
     "run() in a sequential fill nested in a parallel one, OMP_NUM_THREADS=$n" "16" \
@@ -241,15 +277,25 @@ done
 # OMP_MAX_ACTIVE_LEVELS, so the inner fill runs on several threads there. Built for OpenMP 2.0
 # (_OPENMP<200805), gmic-run-parallel.sh reuses no copy while nested regions are on (as it
 # documents), so a run() nested in a thread's run() loses its variables: that case is skipped.
-# Only a positive result skips; an error or any other output runs the check, which then fails.
-nest_probe=$(OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=1 probe 1,1,1,4,"*run('1,1,1,4,\"*t\" s={iM} rm u \$s')" e '{iM}')
+# Only 1, 2 or 3 (the largest t of 4 threads) skips; an error or any other output runs the check,
+# which then fails. The inner fill is in 'l[] ... done', a local list of its own. The pipeline of a
+# run() works on the fill's image list, which its threads share, and their inserts and removals
+# raced there. So the probe printed nothing, or garbage, in 3 to 8 of 10 runs (more often since
+# gmic_cli has cimg_use_abort).
+nest_probe=$(OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=1 probe 1,1,1,4,"*run('l[] 1,1,1,4,\"*t\" s={iM} rm done u \$s')" e '{iM}')
 needs_openmp '#423' "the same in a parallel fill nested in a parallel one" &&
 case $nest_probe in
-  [1-9]*) echo "SKIP #423 the same in a parallel fill nested in a parallel one (this OpenMP runtime has no nesting levels: gmic-run-parallel.sh, built for OpenMP 2.0, loses a nested run()'s variables while nested regions are on)" ;;
+  [1-3]) echo "SKIP #423 the same in a parallel fill nested in a parallel one (this OpenMP runtime has no nesting levels: gmic-run-parallel.sh, built for OpenMP 2.0, loses a nested run()'s variables while nested regions are on)" ;;
   *) OMP_NESTED=true OMP_MAX_ACTIVE_LEVELS=2 OMP_NUM_THREADS=4 check '#423' \
        "the same in a parallel fill nested in a parallel one" "64" \
        m r423.gmic 1,1,1,16,"*run('_r423_parallel')" e '{sum(crop())}' ;;
 esac
+# And where nested parallel regions are inactive (set here, as is the default; with OpenMP 2.0 and
+# nesting off, all at level 0), a parallel fill nested in a thread's run() runs as a team of one
+# thread, one level deeper: its run() runs on the thread's copy, whose variables it sets (64). (Its
+# image list is the command's own, so this passed before the fix too: it pins the behaviour.)
+OMP_NESTED=false OMP_MAX_ACTIVE_LEVELS=1 OMP_NUM_THREADS=4 check '#423' "the same in a parallel fill nested in a parallel one, nesting inactive" "64" \
+  m r423.gmic 1,1,1,64,"*run('_r423_team1')" e '{sum(crop())}'
 
 # filters of the standard library and of gmic-community (hot fixes, gmic_hotfixes.gmic)
 # warp_patch in its parallel mode (fast_approximation=1) is the same with any number of threads

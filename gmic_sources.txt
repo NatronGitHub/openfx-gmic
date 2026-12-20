@@ -65,9 +65,13 @@ CIMG_PATCHES = patches/cimg-omp-rand.sh patches/cimg-equalize-bins.sh patches/ci
 #   run (it failed at random, "Cannot determine instance of the G'MIC interpreter"): thread 0's
 #   run() no longer changes the caller's '_name' variables; and a run() nested in a thread's run()
 #   (same thread, same OpenMP level) runs on that thread's copy, so it sets the variables of the
-#   run() it is nested in, as with one thread
+#   run() it is nested in, as with one thread; and the search for the run of an image list takes the
+#   calling thread's own copy first, and skips the copies that other threads run at the same OpenMP
+#   level or deeper, so that a thread no longer copies another thread's copy while it runs (the
+#   process aborted at random); the copy is made under mutex 24, which set() holds
 #   (https://github.com/NatronGitHub/openfx-gmic/issues/413,
-#   https://github.com/NatronGitHub/openfx-gmic/issues/423; upstream
+#   https://github.com/NatronGitHub/openfx-gmic/issues/423,
+#   https://github.com/NatronGitHub/openfx-gmic/issues/439; upstream
 #   https://github.com/GreycLab/gmic/issues/245)
 # G'MIC 4.1.1 has the fix of gmic-msvc-omp-atomic-read.sh (gmic.h), and 4.1.0 those of the gmic.cpp
 # patches that 4.0.8 needed.
