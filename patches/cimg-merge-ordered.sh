@@ -105,6 +105,14 @@ cat > "$f.chunks" <<'CHUNKS'
 #define cimg_mp_chunks_on(mp) true
 #endif
 #define _cimg_mp_chunks_none
+    // Thread 0 merges the chunks: an explicit test, as 'omp master' is deprecated since OpenMP 5.1
+    // and its replacement 'masked' is not in MSVC's OpenMP 2.0. It must be thread 0 ('single'
+    // could pick another one): the parser copy '_acc(mp)' takes the number of its thread.
+#if cimg_use_openmp!=0
+#define _cimg_mp_thread0 (omp_get_thread_num()==0)
+#else
+#define _cimg_mp_thread0 true
+#endif
 #define _cimg_mp_chunks_begin(_n,_try) \
   const cimg_uint64 _cn = (cimg_uint64)(_n); \
   unsigned int _nm = 0; \
@@ -139,7 +147,7 @@ cat > "$f.chunks" <<'CHUNKS'
     } \
     if (!_k) { std::memcpy(_cimg_mp_cmem._data,lmp.mem._data,_cimg_mp_cmem.size()*sizeof(double)); _cimg_mp_crng = lmp.rng; } \
   } _catch \
-  cimg_pragma_openmp(master) { \
+  if (_cimg_mp_thread0) { \
     std::memcpy(mp.mem._data,_cimg_mp_cmem._data,_cimg_mp_cmem.size()*sizeof(double)); \
     mp.rng = _cimg_mp_crng; \
     if ((_ok) && _nc>1) { \
