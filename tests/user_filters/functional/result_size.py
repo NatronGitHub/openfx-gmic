@@ -42,6 +42,13 @@ warning (about 15 s). With its Size Prediction Limit at 100 s, far above the 11 
 (the automatic 10 s is below them; a slow host doesn't reach 100 s, #398), User File Probe Slow
 must be predicted: twice Source's size from the first render, without a timeout or a warning
 (about 12 s).
+User File Probe Stuck is stuck for 30 s on the probes, where G'MIC sees that it was stopped only at
+the end: the plug-in must give up about 2 s after its 10 s budget (its timeout line within
+STUCK_BOUND of hostDemo's start, not after 30 s), its first render keep Source's size, and
+hostDemo exit cleanly, its unload waiting for the run that goes on (STUCK_JOINED: about 30 s); the
+same on the large Source, where its timed-out small probe sends the prediction to the fallback at
+full size: that fallback is a plain timeout (the render's warning tells to raise Size Prediction
+Limit), not one capped by the prediction's own run still going (STILL_GOING_NOTE).
 On an input that hostDemo says is opaque, User File Probe Slow must time out once: the run that
 finds whether the output is opaque is the size prediction's first probe (about 12 s).
 User File Larger and User File Smaller are also rendered on hostDemo --ofx11 (#259), a host that
@@ -180,6 +187,15 @@ UNPREDICTED_COLOR = (1.0, 128 / 255.0, 0.0, 1.0)
 # (#398); the automatic limit, 10 s, is below User File Probe Slow's probes
 LIMIT_ARGS = ['-s', 'Size Prediction Limit (s)=100']
 UNPREDICTED_WARNING = 'Its size could not be predicted'
+STUCK_PLUGIN = 'eu.gmic.UserFileProbeStuck'
+# seconds from hostDemo's start to the plug-in's timeout line: the 10 s budget, the plug-in's 2 s
+# grace, and the start, far below the probe's 30 s. Only the plug-in's log lines (gmicLog: stderr,
+# flushed) are timed when written: hostDemo's own lines (stdout, buffered on a pipe) are not.
+STUCK_BOUND = 24.0
+# the least run time of hostDemo: its unload waits for the stuck probe's 30 s
+STUCK_JOINED = 28.0
+# a probe that didn't run because an earlier run of the filter was still going
+STILL_GOING_NOTE = 'is still going past its limit'
 PERCENT_PLUGIN = 'eu.gmic.UserFilePercent'
 # not exact fractions of the input's size: refined with a margin, never a warning
 PERCENTS = (10.0, 70.0)
@@ -527,6 +543,56 @@ def check_prediction_limit(host, plugins, work):
     return ['%s: %s' % (name, p) for p in problems]
 
 
+def check_stuck_probe(host, plugins, work):
+    """Renders STUCK_PLUGIN: the prediction gives up at its limit, even though G'MIC hasn't stopped.
+
+    On the test's Source (probed at its own size) and on LARGE_SOURCE (a small probe, then the
+    fallback at full size).
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMICn.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if, on each Source, the prediction timed out within STUCK_BOUND
+        of hostDemo's start and not as capped by its own run, the render kept Source's size with
+        the warning that tells to raise Size Prediction Limit (LIMIT_HINT), and hostDemo exited
+        cleanly after STUCK_JOINED at least (the unload joined the probe's run).
+    """
+    problems = []
+    for what, args, clips in (('', [], ['Source']), (' on the large Source', harness.LARGE_SOURCE_ARGS, [])):
+        result = render_plugins.render(host, args, plugins, work, harness.TIMEOUT,
+                                       (STUCK_PLUGIN, harness.CONTEXT, clips), timed_lines=True)
+        name = STUCK_PLUGIN + what
+        if result.problem:
+            problems.append('%s: %s %s' % (name, result.problem, ' '.join(result.errors)))
+            continue
+        times = [t for t, line in result.line_times if TIMEOUT_NOTE in line]
+        if not times:
+            problems.append('%s: the prediction did not time out' % name)
+        elif times[0] > STUCK_BOUND:
+            problems.append('%s: the prediction gave up %.1f s after the start, expected at most %g s'
+                            % (name, times[0], STUCK_BOUND))
+        if STILL_GOING_NOTE in result.log:
+            problems.append("%s: the prediction was capped by its own run (\"%s\")" % (name, STILL_GOING_NOTE))
+        first = harness.first_render(result.report)
+        output = first.get('output') or {}
+        src = harness.source_rod(first)
+        par = harness.source_par(result.report)
+        size = ((round((src[2] - src[0]) / par), round(src[3] - src[1])) if len(src) == 4
+                else (render_plugins.INPUT_WIDTH, render_plugins.INPUT_HEIGHT))
+        if (output.get('w'), output.get('h')) != size:
+            problems.append("%s: the output is %sx%s, not Source's size (%dx%d)"
+                            % (name, output.get('w'), output.get('h'), size[0], size[1]))
+        if LIMIT_HINT not in result.log:
+            problems.append('%s: the warning does not tell to raise Size Prediction Limit' % name)
+        if result.seconds < STUCK_JOINED:
+            problems.append('%s: hostDemo exited after %.1f s: its unload did not wait for the probe (%g s at least)'
+                            % (name, result.seconds, STUCK_JOINED))
+    return problems
+
+
 def check_opaque_timeout(host, plugins, work):
     """Checks that a timeout of the channel probe on an opaque Source is the prediction's too.
 
@@ -694,4 +760,5 @@ def run(ctx):
     problems += check_timeout(ctx.host, ctx.plugins, ctx.work)
     problems += check_unpredicted(ctx.host, ctx.plugins, ctx.work)
     problems += check_prediction_limit(ctx.host, ctx.plugins, ctx.work)
+    problems += check_stuck_probe(ctx.host, ctx.plugins, ctx.work)
     return problems + check_opaque_timeout(ctx.host, ctx.plugins, ctx.work)
