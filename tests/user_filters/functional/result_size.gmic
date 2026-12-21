@@ -44,6 +44,15 @@ fx_userfile_probe_slow :
   if !i(0,0,0,2) repeat 110 { wait 100 } fi
   r 200%,200%,1,100%,0 fill_color 255,128,0,255
 
+# the same, stuck on the probe images less than 1000 pixels wide (all of them on the small Source,
+# the small ones on the large Source): one 30 s wait, at whose end only G'MIC sees that it was
+# stopped (as a long step that doesn't check the abort flag, on a loaded host). The prediction
+# must give up about 2 s after the plug-in's 10 s budget, not wait for G'MIC to stop
+#@gui User File Probe Stuck : fx_userfile_probe_stuck, fx_userfile_probe_stuck
+fx_userfile_probe_stuck :
+  if !i(0,0,0,2)&&w<1000 wait 30000 fi
+  r 200%,200%,1,100%,0 fill_color 255,128,0,255
+
 # slow on the probe images whatever their size (as a generator), quick on other inputs: 4 s on
 # the probes at most 64 pixels wide (kProbeSizes[0] in gmic_plugin.cpp; on a landscape Source, the
 # first small probe and the thin one of kThinSize, 48 pixels), 2 s on the others, so that the

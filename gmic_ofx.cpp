@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -2522,7 +2523,7 @@ public:
 	GMICPluginFactory(int pluginIndex, OfxPluginEntryPoint* mainEntry, const std::string& oldId = std::string());
 
 	void load() override;
-	void unload() override { _globalData.reset(); }
+	void unload() override;
 	void describe(OFX::ImageEffectDescriptor& desc) override;
 	void describeInContext(OFX::ImageEffectDescriptor& desc, OFX::ContextEnum context) override;
 	OFX::ImageEffect* createInstance(OfxImageEffectHandle handle, OFX::ContextEnum context) override;
@@ -2542,7 +2543,13 @@ private:
 	std::string _uid; // the key of the Support library's plug-in map
 	OfxPluginEntryPoint* const _mainEntry;
 	std::unique_ptr<GlobalData> _globalData;
+	bool _loaded = false; // counted in gLoadedPlugins
 };
+
+// The plug-ins of the binary between kOfxActionLoad and kOfxActionUnload: the host may unload the
+// binary once the last one is unloaded (kOfxActionUnload is "the last action passed to the plug-in
+// before the binary containing the plug-in is unloaded"; the others may still have instances)
+static std::atomic<int> gLoadedPlugins{ 0 };
 
 // info, with the identifier id if not empty (an old identifier, see GMICPluginFactory)
 static PluginInfo withIdentifier(PluginInfo info, const std::string& id)
@@ -2564,6 +2571,20 @@ GMICPluginFactory::GMICPluginFactory(int pluginIndex, OfxPluginEntryPoint* mainE
 void GMICPluginFactory::load()
 {
 	_globalData = pluginSetup(_pluginIndex, _info);
+	if (!_loaded) {
+		_loaded = true;
+		++gLoadedPlugins;
+	}
+}
+
+void GMICPluginFactory::unload()
+{
+	// the binary's last plug-in: wait for the runs that go on in its code
+	if (_loaded) {
+		_loaded = false;
+		if (--gLoadedPlugins == 0) pluginJoinAbandonedRuns();
+	}
+	_globalData.reset();
 }
 
 const GlobalData& GMICPluginFactory::globalData() const

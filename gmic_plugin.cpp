@@ -2592,8 +2592,15 @@ struct GmicWorker
 #else
 	HANDLE thread = NULL;
 #endif
+#ifndef _WIN32
+	using Entry = void* (*)(void*);
+#else
+	using Entry = LPTHREAD_START_ROUTINE;
+#endif
 	// starts the run of d on the thread; false if no thread could be started
-	bool start(GmicCallData& d)
+	bool start(GmicCallData& d) { return start(gmicCallThread, &d); }
+	// starts entry(arg) on the thread; false if no thread could be started
+	bool start(Entry entry, void* arg)
 	{
 #ifndef _WIN32
 		// a large stack, like G'MIC's own threads (the default size of a secondary thread is 512
@@ -2602,7 +2609,7 @@ struct GmicWorker
 		pthread_attr_t attr;
 		if (pthread_attr_init(&attr) == 0) {
 			pthread_attr_setstacksize(&attr, (size_t)8 * 1024 * 1024);
-			started = (pthread_create(&thread, &attr, gmicCallThread, &d) == 0);
+			started = (pthread_create(&thread, &attr, entry, arg) == 0);
 			pthread_attr_destroy(&attr);
 		}
 		return started;
@@ -2610,7 +2617,7 @@ struct GmicWorker
 		// the same 8 MiB, reserved (committed on demand): std::thread can't set the stack size,
 		// and its default is the host executable's reserve (1 MiB with MSVC's linker, 2 MiB with
 		// MinGW's)
-		thread = CreateThread(NULL, (SIZE_T)8 * 1024 * 1024, gmicCallThread, &d, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+		thread = CreateThread(NULL, (SIZE_T)8 * 1024 * 1024, entry, arg, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
 		return thread != NULL;
 #endif
 	}
@@ -3558,12 +3565,141 @@ struct PredictionRun
 	Deadline deadline;
 	bool transient = false;
 	bool timedOut = false;
+	bool capped = false; // timed out because an earlier run of the plug-in was still going (abandonedRunGoing)
 };
 
+// How long a probe's caller waits past its deadline: for G'MIC to stop (gmicCallTimed), or for
+// another caller's probe of the same key (geometryCacheFind). G'MIC stops at its next check of
+// the abort flag, which some commands make only after a long step (seconds, or minutes on a loaded
+// host). Past it, the caller goes on as on a timeout, so that the host's thread (its main thread,
+// for a region of definition) is never held much longer than the prediction's limit.
+static const std::chrono::seconds kStopGrace(2);
+
+// A run of gmicCallTimed, shared by the caller and its worker thread (C++ Core Guidelines CP.24,
+// CP.32: a thread that may outlive its caller's frame uses only what it shares the ownership of):
+// its state, G'MIC's abort flag, and owner, which owns what the run's GmicCall points to (images,
+// options, command lines), so that a run whose caller stopped waiting finishes with them
+struct TimedCall
+{
+	GmicCallData d;
+	// G'MIC's abort flag, written by the caller and read by G'MIC's threads: a plain bool, since
+	// G'MIC's API takes a bool* (C++ Core Guidelines CP.2: the same upstream design as in
+	// gmicCallAbortable, which gmic-qt shares; a stale value only delays the stop by one of G'MIC's
+	// checks)
+	bool isAbort = false;
+	std::shared_ptr<const void> owner;
+	const void* plugin = nullptr; // the plug-in that the run is for (only compared: abandonedRunGoing)
+};
+
+#ifndef _WIN32
+static void* gmicTimedCallThread(void* arg)
+#else
+static DWORD WINAPI gmicTimedCallThread(LPVOID arg)
+#endif
+{
+	// (the worker's share of the run, released when the run is done)
+	const std::unique_ptr<std::shared_ptr<TimedCall>> t(static_cast<std::shared_ptr<TimedCall>*>(arg));
+	gmicCallRun(&(*t)->d);
+	return 0;
+}
+
+// The runs of gmicCallTimed whose callers stopped waiting: each stops at G'MIC's next check of its
+// abort flag. While one of a plug-in's runs goes on, the plug-in's next probes don't start
+// (abandonedRunGoing): on a host that G'MIC's runs already overload, a drag would otherwise start
+// one more run at each step, each holding the host for the whole limit. Each probe joins those
+// that are done, and sets the flag of the others again (G'MIC resets it when its interpreter
+// starts); the binary's last unload joins them all (pluginJoinAbandonedRuns), before the host
+// unloads the binary whose code they run. Never destroyed: at exit, the runs' data would be freed
+// after the static data that it uses. (A list: its entries move out with splice, which doesn't
+// throw.)
+using AbandonedRunList = std::list<std::pair<GmicWorker, std::shared_ptr<TimedCall>>>;
+struct AbandonedRuns
+{
+	std::mutex mutex;
+	AbandonedRunList runs;
+};
+
+static AbandonedRuns& abandonedRuns()
+{
+	static AbandonedRuns* const runs = new AbandonedRuns;
+	return *runs;
+}
+
+// joins the abandoned runs that are done (their threads are returning), or all of them if all,
+// setting the abort flag of the others: outside the registry's lock (C++ Core Guidelines CP.43),
+// which the probes of other threads take. With all, sets each run's flag again every 50 ms until
+// it is done (G'MIC resets the flag when its interpreter starts).
+static void joinAbandonedRuns(bool all) noexcept
+{
+	AbandonedRunList ended;
+	{
+		AbandonedRuns& a = abandonedRuns();
+		std::lock_guard<std::mutex> lock(a.mutex);
+		for (auto it = a.runs.begin(); it != a.runs.end();) {
+			bool done;
+			{
+				std::lock_guard<std::mutex> runLock(it->second->d.mutex);
+				done = it->second->d.done;
+				if (!done) it->second->isAbort = true;
+			}
+			const auto next = std::next(it);
+			if (done || all) ended.splice(ended.end(), a.runs, it);
+			it = next;
+		}
+	}
+	for (auto& r : ended) {
+		TimedCall& t = *r.second;
+		try {
+			std::unique_lock<std::mutex> lock(t.d.mutex);
+			while (!t.d.cond.wait_for(lock, std::chrono::milliseconds(50), [&t] { return t.d.done; })) {
+				t.isAbort = true;
+			}
+		} catch (...) {
+			// (waiting failed, e.g. std::system_error from the mutex: the join waits)
+		}
+		r.first.join();
+	}
+	// (ended frees the runs' data here, owner included, outside the lock)
+}
+
+// true if a run of plugin whose caller stopped waiting is still going (after joining those that
+// are done)
+static bool abandonedRunGoing(const void* plugin) noexcept
+{
+	joinAbandonedRuns(false);
+	AbandonedRuns& a = abandonedRuns();
+	std::lock_guard<std::mutex> lock(a.mutex);
+	return std::any_of(a.runs.begin(), a.runs.end(), [plugin](const AbandonedRunList::value_type& r) { return r.second->plugin == plugin; });
+}
+
+void pluginJoinAbandonedRuns() noexcept
+{
+	joinAbandonedRuns(true);
+}
+
+// the worker of t runs on, unjoined (see AbandonedRuns); if it can't be registered (out of
+// memory), waits for it
+static void abandonRun(GmicWorker worker, std::shared_ptr<TimedCall> t) noexcept
+{
+	try {
+		AbandonedRuns& a = abandonedRuns();
+		std::lock_guard<std::mutex> lock(a.mutex);
+		a.runs.emplace_back(worker, std::move(t));
+		return;
+	} catch (...) {
+	}
+	worker.join();
+}
+
 // gmic_plugin_call() on a worker thread (GmicWorker), as a render's runs: stopped at deadline, then
-// *timedOut is true (G'MIC's result, which it returns, is then incomplete: discard it). Without a
-// thread, it runs here.
-static int gmicCallTimed(const GmicCall& call, Deadline deadline, bool* timedOut)
+// *timedOut is true (G'MIC's result, which it returns, is then incomplete: discard it). It returns
+// at most kStopGrace after the deadline: if G'MIC has not stopped by then, it returns -1 with
+// *timedOut, and the run finishes in the background, which must not touch the caller's frame:
+// owner must own all that call points to (the images, *call.options, the command line...), which
+// the caller then leaves alone; plugin is the plug-in that the run is for (abandonedRunGoing).
+// Throws std::system_error if no thread can be started (the caller's thread would have no bound).
+static int gmicCallTimed(const GmicCall& call, Deadline deadline, bool* timedOut, std::shared_ptr<const void> owner,
+	const void* plugin)
 {
 	*timedOut = false;
 	if (std::chrono::steady_clock::now() >= deadline) {
@@ -3571,41 +3707,48 @@ static int gmicCallTimed(const GmicCall& call, Deadline deadline, bool* timedOut
 		return -1;
 	}
 	gmic_interface_options* const options = call.options;
-	// G'MIC's abort flag, written here and read by G'MIC's threads: a plain bool, since G'MIC's API
-	// takes a bool* (C++ Core Guidelines CP.2: the same upstream design as in gmicCallAbortable,
-	// which gmic-qt shares; a stale value only delays the stop by one of G'MIC's checks)
-	bool isAbort = false;
-	GmicCallData d;
-	d.call = call;
-	d.result = -1;
-	d.done = false;
-	options->p_is_abort = &isAbort;
+	const auto t = std::make_shared<TimedCall>();
+	t->d.call = call;
+	t->d.result = -1;
+	t->d.done = false;
+	t->owner = std::move(owner);
+	t->plugin = plugin;
+	options->p_is_abort = &t->isAbort;
 	options->p_progress = NULL;
-	struct ResetAbort {
-		gmic_interface_options* options;
-		~ResetAbort() { options->p_is_abort = NULL; }
-	} resetAbort{ options };
 	GmicWorker worker;
-	if (!worker.start(d)) {
+	auto workerShare = std::make_unique<std::shared_ptr<TimedCall>>(t);
+	if (!worker.start(gmicTimedCallThread, workerShare.get())) {
 		options->p_is_abort = NULL;
-		return gmic_plugin_call(call);
+		throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "no thread could be started");
 	}
+	workerShare.release(); // (the worker's now: gmicTimedCallThread)
+	bool done = false;
 	try {
-		std::unique_lock<std::mutex> lock(d.mutex);
-		while (!d.cond.wait_for(lock, std::chrono::milliseconds(50), [&d] { return d.done; })) {
-			if (std::chrono::steady_clock::now() >= deadline) {
+		std::unique_lock<std::mutex> lock(t->d.mutex);
+		while (!t->d.cond.wait_for(lock, std::chrono::milliseconds(50), [&t] { return t->d.done; })) {
+			const auto now = std::chrono::steady_clock::now();
+			if (now >= deadline) {
 				*timedOut = true;
-				isAbort = true; // (on every poll: G'MIC resets the flag when its interpreter starts)
+				t->isAbort = true; // (on every poll: G'MIC resets the flag when its interpreter starts)
+				if (now >= deadline + kStopGrace) break;
 			}
 		}
+		done = t->d.done;
 	} catch (...) {
-		isAbort = true;
+		t->isAbort = true;
 		worker.join();
+		options->p_is_abort = NULL;
 		throw;
 	}
+	if (!done) {
+		// (options->p_is_abort stays set: the worker may not have read it yet)
+		abandonRun(worker, t);
+		return -1;
+	}
 	worker.join();
-	if (d.exception) std::rethrow_exception(d.exception);
-	return d.result;
+	options->p_is_abort = NULL;
+	if (t->d.exception) std::rethrow_exception(t->d.exception);
+	return t->d.result;
 }
 
 // The result images of a run, freed on destruction (C++ Core Guidelines R.1), except the inputs'
@@ -3663,9 +3806,17 @@ static GeometryCache& geometryCache()
 	return cache;
 }
 
-// the done entry of key (and true), after waiting for its running probe; or, if there is none, a
-// new running entry, which the caller must finish with geometryCacheStore (and false)
-static bool geometryCacheFind(const string& key, ProbeResult& result)
+// What geometryCacheFind found
+enum class GeometryFind
+{
+	kDone, // the done entry
+	kClaimed, // no entry: a new running one, which the caller must finish with geometryCacheStore
+	kBusy, // an entry whose probe was still running at the end of the wait
+};
+
+// the done entry of key (in result), after waiting for its running probe until until; or, if there
+// is none, a new running entry
+static GeometryFind geometryCacheFind(const string& key, ProbeResult& result, Deadline until)
 {
 	GeometryCache& c = geometryCache();
 	std::unique_lock<std::mutex> lock(c.mutex);
@@ -3673,14 +3824,15 @@ static bool geometryCacheFind(const string& key, ProbeResult& result)
 		const auto it = c.entries.find(key);
 		if (it == c.entries.end()) {
 			c.entries.emplace(key, GeometryEntry());
-			return false;
+			return GeometryFind::kClaimed;
 		}
 		if (it->second.done) {
 			c.lru.splice(c.lru.end(), c.lru, it->second.lru);
 			result = it->second.result;
-			return true;
+			return GeometryFind::kDone;
 		}
-		c.cond.wait(lock);
+		if (std::chrono::steady_clock::now() >= until) return GeometryFind::kBusy;
+		c.cond.wait_until(lock, until);
 	}
 }
 
@@ -3777,14 +3929,45 @@ static void geometryCachePurge()
 	}
 }
 
+// What the G'MIC runs of a probe use (see gmicCallTimed: a run that doesn't stop in time keeps it
+// until it is done): the images, the inputs' buffers, the options (its own: a render of the same
+// instance may run at the same time; after customCommands, which they point into), the command
+// lines, and what the preview command left. Not the copies of the folder parameters
+// (ScratchFolders), removed when the probe returns: a run that is still going then fails to read
+// or write them, with a G'MIC error that nobody reads (on Windows, a file that it has open there
+// keeps the temporary folder, whose removal fails, logged).
+struct ProbeData
+{
+	std::vector<std::vector<float>> buffers;
+	GmicResultImages out;
+	string customCommands;
+	GmicInstanceData instance;
+	string previewCmd;
+	string cmd;
+	GmicRunState state;
+	ProbeData(unsigned int nofImages, size_t maxImages) : buffers(nofImages), out(maxImages) {}
+};
+
 // One probe (see pluginResultGeometry): the filter's command line cmd (without the thread count),
 // then suffix, on opaque gradient images of the inputs' sizes, as the render runs it (the preview
-// command first if the filter needs its state). key: its entry in the cache.
+// command first if the filter needs its state). key: its entry in the cache. Returns at most
+// kStopGrace after run's deadline, also when another caller's probe of key is running.
 static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, unsigned int nofImages, const string& key,
 	const string& suffix, PredictionRun& run)
 {
 	ProbeResult result;
-	if (geometryCacheFind(key, result)) return result;
+	const EffectData& effectData = effectDataOf(globalDataP);
+	switch (geometryCacheFind(key, result, run.deadline + kStopGrace)) {
+	case GeometryFind::kDone:
+		return result;
+	case GeometryFind::kBusy:
+		run.transient = run.timedOut = true;
+		gmicLog("G'MIC: %s: another run that measures the result's size was still going at the end of this one's limit "
+		        "(%g s): the output keeps Source's size\n", effectData.name.c_str(), run.limit);
+		return result;
+	case GeometryFind::kClaimed:
+		break;
+	}
 	// the entry is running: finish it on every path, so that the lookups waiting for it go on.
 	// Only G'MIC's own results are kept, errors included; not a timeout, out of memory or another
 	// exception, so that one slow run doesn't keep Source's size for the key
@@ -3794,8 +3977,23 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 		bool keep = false;
 		~Store() { geometryCacheStore(key, result, keep); }
 	} store{ key, result };
+	if (run.timedOut || std::chrono::steady_clock::now() >= run.deadline) {
+		// this prediction is out of time (e.g. the fallback at full size after its timed-out probe,
+		// whose run may still go on): a plain timeout, never capped by its own run
+		if (!run.timedOut) {
+			gmicLog("G'MIC: %s: measuring the result's size took more than %g s: stopped, the output keeps Source's size\n",
+			        effectData.name.c_str(), run.limit);
+		}
+		run.transient = run.timedOut = true;
+		return result;
+	}
+	if (abandonedRunGoing(&effectData)) {
+		run.transient = run.timedOut = run.capped = true;
+		gmicLog("G'MIC: %s: an earlier run that measures the result's size is still going past its limit: the output "
+		        "keeps Source's size\n", effectData.name.c_str());
+		return result;
+	}
 	SequenceData* const sequenceDataP = &probe;
-	const EffectData& effectData = effectDataOf(globalDataP);
 	// (after the key, made with the user's folders: the probe's own)
 	const ScratchFolders scratch(probe, globalDataP);
 	if (scratch.tooLarge()) {
@@ -3806,14 +4004,14 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 	try {
 		// opaque, not uniform: filters that crop a uniform border (autocrop) or the transparent
 		// parts would find no or a smaller image on blank or transparent inputs
-		std::vector<std::vector<float>> buffers(nofImages);
-		GmicResultImages out((size_t)maxResultsOf(sequenceDataP, globalDataP));
+		const auto data = std::make_shared<ProbeData>(nofImages, (size_t)maxResultsOf(sequenceDataP, globalDataP));
+		GmicResultImages& out = data->out;
 		gmic_interface_image* const images = out.images.data();
 		for (unsigned int i = 0; i < nofImages; i++) {
 			World& in = sequenceDataP->inWorld[i];
 			const size_t plane = (size_t)in.width * (size_t)in.height;
-			buffers[i].resize(plane * 4);
-			float* const p = buffers[i].data();
+			data->buffers[i].resize(plane * 4);
+			float* const p = data->buffers[i].data();
 			for (int y = 0; y < in.height; y++) {
 				for (int x = 0; x < in.width; x++) {
 					const size_t k = (size_t)y * (size_t)in.width + (size_t)x;
@@ -3834,18 +4032,13 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 			images[i].is_interleaved = false;
 		}
 		nameInputImages(sequenceDataP, globalDataP, nofImages, images);
-		// its own G'MIC options: a render of the same instance may run at the same time
-		GmicInstanceData instance;
+		// (both runs: in, the number of inputs; out, of results, freed with data)
+		out.nofImages = nofImages;
+		GmicInstanceData& instance = data->instance;
 		instance.options().no_inplace_processing = true;
-		string customCommands;
-		struct ResetCustomCommands {
-			gmic_interface_options& options;
-			~ResetCustomCommands() { options.custom_commands = NULL; }
-		} resetCustomCommands{ instance.options() };
 		const bool preview = effectData.previewOnly || sequenceDataP->floatValue[PARAM_PREVIEW][0] > 0;
 		const bool previewFirst = !preview && effectData.previewFirst;
 		const string threads = gmicThreadsPrefix();
-		GmicRunState state;
 		bool previewDone = false;
 		bool timedOut = false;
 		const auto runDone = [&](int status) {
@@ -3859,31 +4052,30 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 		if (previewFirst) {
 			// as pluginProcess: the preview command first, for the _persistent and the status that
 			// the main command may need (they may change the result's size)
-			const string previewCmd = threads + fullCommand(sequenceDataP, globalDataP, &instance, nofImages, GmicRun::kPreviewState, customCommands);
-			unsigned int n = nofImages;
+			data->previewCmd = threads + fullCommand(sequenceDataP, globalDataP, &instance, nofImages, GmicRun::kPreviewState, data->customCommands);
 			GmicCall call;
-			call.cmd = previewCmd.c_str();
-			call.nofImages = &n;
+			call.cmd = data->previewCmd.c_str();
+			call.nofImages = &out.nofImages;
 			call.images = images;
 			call.maxImages = (unsigned int)out.images.size();
 			call.options = &instance.options();
-			call.stateOut = &state;
+			call.stateOut = &data->state;
 			call.results = GmicResults::kDiscard;
-			previewDone = runDone(gmicCallTimed(call, run.deadline, &timedOut));
-			if (timedOut) return result;
+			previewDone = runDone(gmicCallTimed(call, run.deadline, &timedOut, data, &effectData));
+			if (timedOut) return result; // (data is the run's, if it goes on)
 		}
-		const string cmd = threads + fullCommand(sequenceDataP, globalDataP, &instance, nofImages, preview ? GmicRun::kPreview : GmicRun::kMain,
-			customCommands, previewDone ? &state.status : nullptr) + suffix;
-		unsigned int n = nofImages;
+		data->cmd = threads + fullCommand(sequenceDataP, globalDataP, &instance, nofImages, preview ? GmicRun::kPreview : GmicRun::kMain,
+			data->customCommands, previewDone ? &data->state.status : nullptr) + suffix;
 		GmicCall call;
-		call.cmd = cmd.c_str();
-		call.nofImages = &n;
+		call.cmd = data->cmd.c_str();
+		call.nofImages = &out.nofImages;
 		call.images = images;
 		call.maxImages = (unsigned int)out.images.size();
 		call.options = &instance.options();
-		if (previewDone) call.persistentIn = std::make_shared<const string>(std::move(state.persistent));
-		const int status = gmicCallTimed(call, run.deadline, &timedOut);
-		if (status == 0) out.nofImages = n; // (freed on return, also if discarded)
+		if (previewDone) call.persistentIn = std::make_shared<const string>(std::move(data->state.persistent));
+		const int status = gmicCallTimed(call, run.deadline, &timedOut, data, &effectData);
+		// (timedOut: data is the run's, if it goes on; else, with status 0, the results, freed with
+		// data, also if discarded)
 		if (!runDone(status)) {
 			if (!timedOut) {
 				store.keep = true; // (G'MIC's own error: the same on the next lookup)
@@ -3892,6 +4084,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 			}
 			return result;
 		}
+		const unsigned int n = out.nofImages;
 		result.selected = outputIsFrame(sequenceDataP, globalDataP) && isFrameSelected(images, n);
 		result.outside = result.selected && isFrameOutside(images, n);
 		const bool layout = runIsLayout(images, n);
@@ -4301,7 +4494,8 @@ static string predictionKey(const SequenceData& sequenceData, const GlobalData* 
 // limit tries.
 // Also, without expiry, the keys of the timeouts that no render has measured yet (unmeasured: a
 // slow filter's render may end long after kTimeoutMemory; see RenderPrediction). Each holds at
-// most kMaxTimeouts keys, the oldest dropped first.
+// most kMaxTimeouts keys, the oldest dropped first; capped: those of unmeasured whose prediction
+// didn't run because an earlier run of the plug-in was still going (PredictionRun::capped).
 static const double kTimeoutMemory = 30.;
 static const size_t kMaxTimeouts = 64;
 struct TimeoutMemory
@@ -4309,6 +4503,7 @@ struct TimeoutMemory
 	std::mutex mutex;
 	std::map<string, Deadline> until; // retryKey -> when it may be tried again
 	std::list<string> unmeasured; // oldest first
+	std::set<string> capped;
 };
 
 static TimeoutMemory& timeoutMemory()
@@ -4336,7 +4531,7 @@ static bool timedOutRecently(const string& key, double limit)
 	return false;
 }
 
-static void rememberTimeout(const string& key, double limit) noexcept
+static void rememberTimeout(const string& key, double limit, bool capped) noexcept
 {
 	try {
 		const string retry = retryKey(key, limit);
@@ -4347,8 +4542,13 @@ static void rememberTimeout(const string& key, double limit) noexcept
 		if (m.until.size() >= kMaxTimeouts) m.until.erase(m.until.begin());
 		m.until[retry] = now + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(kTimeoutMemory));
 		m.unmeasured.remove(key);
-		if (m.unmeasured.size() >= kMaxTimeouts) m.unmeasured.pop_front();
+		m.capped.erase(key);
+		if (m.unmeasured.size() >= kMaxTimeouts) {
+			m.capped.erase(m.unmeasured.front());
+			m.unmeasured.pop_front();
+		}
 		m.unmeasured.push_back(key);
+		if (capped) m.capped.insert(key);
 	} catch (...) {
 	}
 }
@@ -4361,6 +4561,14 @@ static bool timedOutUnmeasured(const string& key)
 	return std::find(m.unmeasured.begin(), m.unmeasured.end(), key) != m.unmeasured.end();
 }
 
+// did key's unmeasured timeout come from PredictionRun::capped?
+static bool timedOutCapped(const string& key)
+{
+	TimeoutMemory& m = timeoutMemory();
+	std::lock_guard<std::mutex> lock(m.mutex);
+	return m.capped.count(key) != 0;
+}
+
 // key's prediction has a result now (predicted, or measured by a render)
 static void forgetUnmeasured(const string& key) noexcept
 {
@@ -4368,6 +4576,7 @@ static void forgetUnmeasured(const string& key) noexcept
 		TimeoutMemory& m = timeoutMemory();
 		std::lock_guard<std::mutex> lock(m.mutex);
 		m.unmeasured.remove(key);
+		m.capped.erase(key);
 	} catch (...) {
 	}
 }
@@ -4397,7 +4606,7 @@ std::optional<ResultGeometry> pluginResultGeometry(const SequenceData& sequenceD
 		const std::optional<ResultGeometry> g = resultGeometry(sequenceData, globalData, run);
 		// kept, unless a run failed for a reason that may not happen again (a timeout, out of
 		// memory, an exception: Source's size, tried again later; a timeout after kTimeoutMemory)
-		if (run.timedOut) rememberTimeout(key, limit);
+		if (run.timedOut) rememberTimeout(key, limit, run.capped);
 		if (!run.transient) {
 			ProbeResult r;
 			if (g) r.results.push_back(*g);
@@ -4446,7 +4655,7 @@ std::optional<bool> pluginResultIsOpaque(const SequenceData& sequenceData, const
 		run.deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
 			std::chrono::duration<double>(limit));
 		const ProbeResult r = probeRun(probe, globalDataP, nofImages, key, string(), run);
-		if (run.timedOut) rememberTimeout(timeoutKey, limit);
+		if (run.timedOut) rememberTimeout(timeoutKey, limit, run.capped);
 		if (r.results.empty()) return std::nullopt;
 		// (and every result at Source's place and size: a smaller or moved one, or a margin, leaves
 		// parts of the output transparent, as on a host's layer around a smaller result)
@@ -4504,7 +4713,7 @@ std::optional<unsigned int> pluginSequenceLength(const SequenceData& sequenceDat
 		run.deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
 			std::chrono::duration<double>(limit));
 		const ProbeResult r = probeRun(probe, globalDataP, nofImages, key, " -_openfx_gmic_frame_count", run);
-		if (run.timedOut) rememberTimeout(key, limit);
+		if (run.timedOut) rememberTimeout(key, limit, run.capped);
 		return lengthOf(r);
 	} catch (const std::bad_alloc&) {
 		gmicLog("G'MIC: %s: not enough memory to measure the sequence's length: the frame range is Source's\n", effectData.name.c_str());
@@ -4524,6 +4733,7 @@ struct RenderPrediction
 	// definition was then Source's (issue #228)
 	bool failed = false;
 	bool timedOut = false; // failed, because the prediction ran out of time
+	bool capped = false; // timedOut, because an earlier run of the plug-in was still going
 };
 
 // the render's RenderPrediction (never a new prediction)
@@ -4540,6 +4750,7 @@ static RenderPrediction renderPrediction(const SequenceData& sequenceData, const
 			else p.failed = true;
 		} else {
 			p.timedOut = timedOutUnmeasured(p.key);
+			p.capped = p.timedOut && timedOutCapped(p.key);
 			p.failed = p.timedOut;
 		}
 	} catch (...) {
@@ -4990,7 +5201,10 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 						? " Its size could not be predicted (see the log): in Natron, this frame stays cropped or padded until the next edit."
 						: " Its size could not be predicted (see the log): the other frames with the same settings get it, but in Natron this "
 						  "frame stays cropped or padded until the next edit.";
-					if (predicted.timedOut) {
+					if (predicted.capped) {
+						// (more time doesn't help: the earlier run must end first)
+						geometryWarning += " An earlier measurement of this filter's result size was still running past its time limit.";
+					} else if (predicted.timedOut) {
 						// (not after a failed probe: more time doesn't help there)
 						geometryWarning += " It took too long: raise Size Prediction Limit (Advanced Options) to measure it.";
 					}

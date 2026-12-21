@@ -298,6 +298,11 @@ std::vector<int> pluginRandomize(const gmic_ofx::GlobalData& globalData, gmic_of
 // G'MIC-Qt's Reset empties it too (MainWindow::onReset())
 void pluginPurgeCaches(GmicInstanceData& instanceData);
 
+// kOfxActionUnload of the binary's last loaded plug-in: waits for the runs that measure a result's
+// size whose callers stopped waiting for them (past their time limit, G'MIC not stopped yet), which
+// run the binary's code
+void pluginJoinAbandonedRuns() noexcept;
+
 // the Output Layer parameter of an instance changed (any reason), to the option outputLayer
 void pluginOutputLayerChanged(GmicInstanceData& instanceData, int outputLayer);
 

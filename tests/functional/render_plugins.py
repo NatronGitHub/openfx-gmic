@@ -61,6 +61,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import typing
 import zlib
@@ -421,6 +422,8 @@ class RenderResult(typing.NamedTuple):
         timed_out: whether the render timed out.
         report: the parsed report.json (hostDemo --report), None if there is none.
         warning: a problem that is only a warning (render_sequence()), None if there is none.
+        line_times: with render(timed_lines=True), (seconds since hostDemo started, line) for each
+            line of log; else None.
     """
     pid: str
     rc: typing.Optional[int]
@@ -433,6 +436,51 @@ class RenderResult(typing.NamedTuple):
     timed_out: bool
     report: typing.Optional[dict]
     warning: typing.Optional[str] = None
+    line_times: typing.Optional[typing.List[typing.Tuple[float, str]]] = None
+
+
+def _run_timed(cmd, cwd, env, timeout):
+    """Runs cmd as subprocess.run() with its output piped and a timeout, timing each output line.
+
+    Only lines that the program flushes at once get their own time (the plug-in's log, on stderr);
+    lines that it buffers (hostDemo's stdout on a pipe) get the time of the flush.
+
+    Args:
+        cmd: the command line.
+        cwd: its working directory.
+        env: its environment.
+        timeout: seconds after which it is terminated (SIGTERM), then waited for at most 30 s.
+
+    Returns:
+        (rc, log, timed_out, line_times): the exit status (None if it timed out), the output,
+        whether it timed out, and (seconds since the start, line) for each line.
+    """
+    start = time.monotonic()
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    line_times = []
+
+    def read():
+        for line in p.stdout:
+            line_times.append((time.monotonic() - start, line.decode('utf-8', 'replace').rstrip('\r\n')))
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    timed_out = False
+    try:
+        p.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+    finally:
+        if p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+        reader.join(timeout=30)
+        p.stdout.close()
+    log = ''.join(line + '\n' for _, line in line_times)
+    return (None if timed_out else p.returncode), log, timed_out, line_times
 
 
 def work_dir(work, pid, case=None):
@@ -475,7 +523,7 @@ def render_env(plugins, work):
 
 
 def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, frame='0', extra_env=None,
-           expected_log=(), case=None):
+           expected_log=(), case=None, timed_lines=False):
     """Renders a plug-in at frame 0 with hostDemo, in its own directory, and checks the render.
 
     Args:
@@ -494,6 +542,7 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
         expected_log: texts of log lines that the caller expects (e.g. a test of a status
             mismatch): those lines are no problem.
         case: the case of LAYER_CASES, for the directory's name (None: the plug-in's name alone).
+        timed_lines: if True, the result has the time of each log line (RenderResult.line_times).
 
     Returns:
         A RenderResult.
@@ -519,15 +568,19 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
         env.pop('OMP_NUM_THREADS', None)
     else:
         env['OMP_NUM_THREADS'] = os.environ.get('OMP_NUM_THREADS', '2')
-    start = time.time()
+    start = time.monotonic()
     timed_out = False
-    try:
-        p = subprocess.run(cmd, cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           timeout=timeout)
-        rc, log = p.returncode, p.stdout.decode('utf-8', 'replace')
-    except subprocess.TimeoutExpired as e:
-        rc, log, timed_out = None, (e.stdout or b'').decode('utf-8', 'replace'), True
-    seconds = time.time() - start
+    line_times = None
+    if timed_lines:
+        rc, log, timed_out, line_times = _run_timed(cmd, d, env, timeout)
+    else:
+        try:
+            p = subprocess.run(cmd, cwd=d, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               timeout=timeout)
+            rc, log = p.returncode, p.stdout.decode('utf-8', 'replace')
+        except subprocess.TimeoutExpired as e:
+            rc, log, timed_out = None, (e.stdout or b'').decode('utf-8', 'replace'), True
+    seconds = time.monotonic() - start
     # the host's output (with the plug-in's log), kept for the failures' triage
     with open(os.path.join(d, 'hostDemo.log'), 'w', encoding='utf-8') as f:
         f.write(log)
@@ -570,7 +623,8 @@ def render(host, host_args, plugins, work, timeout, plugin, host_threads=False, 
         problem = "the preview's status doesn't have one value per parameter"
     errors = [line for line in checked.splitlines()
               if ERROR_LINE.search(line) or PREVIEW_FIRST_FAILED in line or STATUS_MISMATCH in line][:3]
-    return RenderResult(pid, rc, problem, nan, seconds, errors, log, updates, timed_out, report)
+    return RenderResult(pid, rc, problem, nan, seconds, errors, log, updates, timed_out, report,
+                        line_times=line_times)
 
 
 def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host_threads=False, case=None):
