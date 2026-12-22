@@ -222,6 +222,9 @@ openfx-gmic-build-rocky9-testing.zip, openfx-gmic-build-macos-testing.zip and
 openfx-gmic-build-windows_msvc-testing.zip are the latest ones, and
 openfx-gmic-master-<OS>-<arch>-<YYYYMMDD>-<commit>.zip the dated ones, kept 30 days (the two
 newest of each platform are always kept). When a platform fails, its previous ones stay.
+Each zip also has SOURCES.txt, which says where the complete corresponding source code of the
+bundle is (Natron's source mirror on SourceForge), and sources/, the list of those sources; the
+release has the same SOURCES.txt next to each zip, as <zip name without .zip>.SOURCES.txt.
 
 Filters
 -------

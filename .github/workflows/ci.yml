@@ -22,6 +22,17 @@ name: Continuous Integration
 # openfx-io's and openfx-misc's natron_testing bundles. -tests.txt has the tests run on that
 # bundle (functional and regression tests, describe and render tests), and the run's URL, where
 # the other jobs' results are (the Ubuntu and MSYS2 tests).
+# Corresponding source (NatronGitHub/Natron#2664, Natron's sdk-source-mirror.rst, "The plug-in
+# repositories' bundles"): each package's zip also has SOURCES.txt, where its source is (Natron's
+# SourceForge mirror, folder openfx-gmic-<commit>), and sources/, the manifest of every source,
+# which the maintainer's "source-archive.sh stage" reads; the release has the same SOURCES.txt as
+# <package>.SOURCES.txt. Natron's tools/license/source-archive.sh collect -i writes them, and
+# check-static-lgpl.sh checks that no LGPL library is linked statically (on the bundle as published:
+# no job strips it), both from Natron's tools/license at NATRON_CI (never a copy): Linux and Windows are built without Natron's SDK (-N),
+# with the tarballs that the build downloads (build/source_files.txt, CMakeLists.txt) and that
+# build_static_deps.sh builds on Linux, and vcpkg at the baseline of vcpkg.json on Windows (whose
+# vcomp140.dll, Microsoft's redistributable, needs no source); macOS lists the ports of Natron's SDK
+# that own the bundled libraries.
 # Natron's weekly_release.yml (pinned) uploads them and deletes the dated assets older than 30 days,
 # except the 2 newest of each platform; it never deletes a stable name. Pull requests, tags and
 # dispatches on other branches publish nothing (dispatches still upload the pkg-* artifacts).
@@ -693,6 +704,33 @@ jobs:
           python3 tests/functional/render_plugins.py --host build \
             --plugins install/OFX/Plugins --list plugins.txt --stdlib build/gmic/gmic_stdlib_community.h \
             --subset pr 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+      # the corresponding source of the weekly package (see "Weekly packages" above): Natron's
+      # tools/license at NATRON_CI
+      - uses: actions/checkout@v5
+        if: env.WEEKLY_PACKAGES == 'true'
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_CI }}
+          path: natron-ci
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/license/check-static-lgpl.sh
+          sparse-checkout-cone-mode: false
+      # SOURCES.txt and sources/ next to the bundle; built without Natron's SDK (-N): EL9's
+      # packages, and the static zlib and libpng of build_static_deps.sh, whose tarballs are listed
+      # with the G'MIC tarball and the pocketfft header (-f). SOURCE_ARCHIVE_STRICT: a bundled
+      # library without a source fails the job.
+      - name: Corresponding source (SOURCES.txt, sources/)
+        if: env.WEEKLY_PACKAGES == 'true'
+        run: |
+          git config --global --add safe.directory "$PWD/natron-ci"
+          d=install/OFX/Plugins
+          natron-ci/tools/license/check-static-lgpl.sh $d/$GMIC_OFX.ofx.bundle
+          cat build/source_files.txt static-deps/source_files.txt > "$RUNNER_TEMP/source_files.txt"
+          SOURCE_ARCHIVE_STRICT=1 natron-ci/tools/license/source-archive.sh collect -N -p linux -a x86_64 -n natron-ci \
+            -i openfx-gmic-$GITHUB_SHA -f "$RUNNER_TEMP/source_files.txt" -o $d/sources -s $d/SOURCES.txt $d/$GMIC_OFX.ofx.bundle
+          cat $d/SOURCES.txt $d/sources/SOURCES-MANIFEST.txt
       # the weekly Linux package: this bundle (EL9's glibc and libstdc++, Natron 2.6's Linux
       # baseline); the job's last steps, so it is uploaded only if every step of the job passed
       - name: Weekly package
@@ -753,7 +791,8 @@ jobs:
           # macos_sdk.sh, the macos_sdk_definition.sh that it sources, its sdk_release.sh and the
           # pins it reads (tools/sdk-pins.txt); restore installs MacPorts (for its macports user)
           # with tools/tart/provision.sh, which sources tools/jenkins/macos-release.sh, as does
-          # tools/tart/check-minos.sh (the minos check below)
+          # tools/tart/check-minos.sh (the minos check below); tools/license, for the corresponding
+          # source of the weekly package
           sparse-checkout: |
             .github/workflows/macos_sdk.sh
             .github/workflows/macos_sdk_definition.sh
@@ -762,6 +801,8 @@ jobs:
             tools/tart/provision.sh
             tools/tart/check-minos.sh
             tools/jenkins/macos-release.sh
+            tools/license/source-archive.sh
+            tools/license/check-static-lgpl.sh
           sparse-checkout-cone-mode: false
       # no dependency cache on macOS: the SDK and the G'MIC sources are downloaded on each run
       - name: Download and unpack Natron's macOS SDK (macos_sdk.sh)
@@ -877,6 +918,18 @@ jobs:
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
+      # The corresponding source of the weekly package (see "Weekly packages" above): SOURCES.txt
+      # and sources/ next to the bundle, with the ports of Natron's SDK (as restored above, never
+      # synced) that own its libraries, their Portfiles and patches, and the G'MIC tarball and the
+      # pocketfft header (-f). SOURCE_ARCHIVE_STRICT: a bundled library that no port owns fails
+      # the job.
+      - name: Corresponding source (SOURCES.txt, sources/)
+        if: env.WEEKLY_PACKAGES == 'true'
+        run: |
+          natron-ci/tools/license/check-static-lgpl.sh Bundle/$GMIC_OFX.ofx.bundle
+          SOURCE_ARCHIVE_STRICT=1 natron-ci/tools/license/source-archive.sh collect -p macos -a arm64 -n natron-ci \
+            -i openfx-gmic-$GITHUB_SHA -f build/source_files.txt -o Bundle/sources -s Bundle/SOURCES.txt Bundle/$GMIC_OFX.ofx.bundle
+          cat Bundle/SOURCES.txt Bundle/sources/SOURCES-MANIFEST.txt
       # the job's last steps: the package is uploaded only if every step of the job passed
       - name: Weekly package
         if: env.WEEKLY_PACKAGES == 'true'
@@ -936,6 +989,8 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
+          # the sources that the build downloaded, for windows-bundle's corresponding source
+          cp build/source_files.txt "$RUNNER_TEMP/source_files.txt"
       # The DLLs that GMICn.ofx imports (no C++ runtime, zlib, libpng, FFTW or libcurl DLL), the
       # redistributable vcomp140.dll next to it, listed in GMICn.ofx's embedded manifest, and
       # actually loaded from there (by a process that also finds System32's copy)
@@ -1056,12 +1111,15 @@ jobs:
           # this one is the Windows download
           retention-days: 14
           compression-level: 9
+      # (with the sources that the build downloaded, for the package's SOURCES.txt)
       - name: Upload the test logs (for the weekly Windows package)
         if: env.WEEKLY_PACKAGES == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: tests-windows-x64-msvc
-          path: ${{ runner.temp }}/tests.txt
+          path: |
+            ${{ runner.temp }}/tests.txt
+            ${{ runner.temp }}/source_files.txt
           overwrite: true
           retention-days: 14 # (see pkg-linux)
 
@@ -1366,11 +1424,13 @@ jobs:
       run:
         shell: bash -eo pipefail {0}
     steps:
-      # (for weekly_package.sh)
+      # (for weekly_package.sh; vcpkg.json, for the corresponding source)
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          sparse-checkout: .github/workflows/weekly_package.sh
+          sparse-checkout: |
+            .github/workflows/weekly_package.sh
+            vcpkg.json
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
@@ -1390,6 +1450,52 @@ jobs:
           [ "$(ls merged/$GMIC_OFX.ofx.bundle/Contents | tr '\n' ' ')" = "Info.plist Resources Win-arm64 Win-arm64ec Win64 " ] ||
             { echo "FAIL: unexpected Contents:"; ls merged/$GMIC_OFX.ofx.bundle/Contents; exit 1; }
           find merged -type f -printf '%s %P\n' | sort -k2
+      # (the test logs, and the sources that the x64 build downloaded: the Arm builds download the
+      # same ones)
+      - uses: actions/download-artifact@v8
+        with:
+          name: tests-windows-x64-msvc
+          path: tests-x64
+      # the corresponding source of the bundle (see "Weekly packages" above): Natron's
+      # tools/license at NATRON_CI
+      - uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_CI }}
+          path: natron-ci
+          persist-credentials: false
+          sparse-checkout: |
+            tools/license/source-archive.sh
+            tools/license/check-static-lgpl.sh
+          sparse-checkout-cone-mode: false
+      # SOURCES.txt and sources/ next to the merged bundle (also in openfx-gmic-windows-msvc), built
+      # without Natron's SDK (-N): MSVC, with the static zlib and libpng of vcpkg, listed as vcpkg's
+      # tree at the baseline of vcpkg.json (their ports; -g, a git directory with only that commit),
+      # and the G'MIC tarball and the pocketfft header (-f). vcomp140.dll, Microsoft's
+      # redistributable OpenMP runtime, needs no source (-x). check-static-lgpl.sh reads the PE
+      # files with objdump and nm, which Ubuntu's binutils can't do for ARM64 (and would skip
+      # silently): binutils-multiarch's can, and each binary is checked to be readable first.
+      # SOURCE_ARCHIVE_STRICT: a bundled library without a source fails the job.
+      - name: Corresponding source (SOURCES.txt, sources/)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends binutils-multiarch
+          b=merged/$GMIC_OFX.ofx.bundle
+          find $b -type f \( -name '*.ofx' -o -name '*.dll' \) | sort | while read -r f; do
+            format=$(objdump -f "$f" | sed -n 's/.*file format //p')
+            echo "$f: $format"
+            case $format in pei-*) ;; *) echo "FAIL: objdump can't read $f"; exit 1 ;; esac
+          done
+          natron-ci/tools/license/check-static-lgpl.sh $b
+          baseline=$(python3 -c "import json; print(json.load(open('vcpkg.json'))['builtin-baseline'])")
+          git -c init.defaultBranch=main init -q vcpkg
+          git -C vcpkg remote add origin https://github.com/microsoft/vcpkg
+          git -C vcpkg fetch -q --depth 1 --filter=tree:0 origin "$baseline"
+          git -C vcpkg update-ref --no-deref HEAD "$baseline"
+          SOURCE_ARCHIVE_STRICT=1 natron-ci/tools/license/source-archive.sh collect -N -p windows -a x86_64_arm64 -n natron-ci \
+            -i openfx-gmic-$GITHUB_SHA -f tests-x64/source_files.txt -g vcpkg -x '^vcomp140\.dll$' \
+            -o merged/sources -s merged/SOURCES.txt $b
+          cat merged/SOURCES.txt merged/sources/SOURCES-MANIFEST.txt
       - name: Upload the Windows bundle
         uses: actions/upload-artifact@v7
         with:
@@ -1398,10 +1504,6 @@ jobs:
           retention-days: 14
           compression-level: 9
       # the weekly Windows package: this bundle, with the test logs of the two Windows jobs
-      - uses: actions/download-artifact@v8
-        with:
-          name: tests-windows-x64-msvc
-          path: tests-x64
       - uses: actions/download-artifact@v8
         with:
           name: tests-windows-arm-msvc

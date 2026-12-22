@@ -801,6 +801,20 @@ else()
   configure_file("${_pocketfft_licence}" "${GMIC_GENERATED_DIR}/Licence_pocketfft.txt" @ONLY NEWLINE_STYLE UNIX)
   set(_fft_module "")
 endif()
+# source_files.txt in the build directory: the sources that the build downloads (the G'MIC
+# tarball; the pocketfft header, before SupportExt's patches), as "<name><TAB><sha256><TAB><urls>"
+# lines for Natron's tools/license/source-archive.sh collect -f, which lists them in the
+# corresponding source of the bundles that CI publishes (see ci.yml). The name is the file's path
+# on Natron's source mirror, which carries its version.
+string(REPLACE ";" " " _urls "${GMICSRC_URLS}")
+set(_source_files "${GMICSRC}\t${GMICSRC_SHA256}\t${_urls}\n")
+if(GMIC_FFT STREQUAL "pocketfft")
+  # (the URL of SupportExt's fetch, in its cmake/pocketfft.cmake)
+  string(APPEND _source_files "pocketfft/${SUPPORTEXT_POCKETFFT_COMMIT}/pocketfft_hdronly.h\t"
+    "${SUPPORTEXT_POCKETFFT_SHA256}\t"
+    "https://raw.githubusercontent.com/mreineck/pocketfft/${SUPPORTEXT_POCKETFFT_COMMIT}/pocketfft_hdronly.h\n")
+endif()
+file(WRITE "${PROJECT_BINARY_DIR}/source_files.txt" "${_source_files}")
 if(OFX_LICENSE STREQUAL "COMMERCIAL")
   target_compile_definitions(GMIC PRIVATE OFX_GMIC_COMMERCIAL)
 endif()

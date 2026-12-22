@@ -3,7 +3,9 @@
 # (GMIC_STATIC_DEPS): distributions' archives are often built without -fPIC (e.g. Ubuntu's
 # libpng16.a), and cannot go into a shared object. The tarballs are sha256-checked.
 # Usage: build_static_deps.sh <prefix>
-# then build with PKG_CONFIG_PATH=<prefix>/lib/pkgconfig (printed at the end).
+# then build with PKG_CONFIG_PATH=<prefix>/lib/pkgconfig (printed at the end). It also writes
+# <prefix>/source_files.txt, the two tarballs as "<name><TAB><sha256><TAB><url>" lines, for Natron's
+# tools/license/source-archive.sh collect -f (the corresponding source of the bundles, see ci.yml).
 set -euo pipefail
 
 if [ $# != 1 ]; then
@@ -39,4 +41,7 @@ tar -C "$WORK" -xJf "$WORK/$LIBPNG.tar.xz"
  make -j"$JOBS" && make install)
 
 ls "$PREFIX/lib/libz.a" "$PREFIX/lib/libpng16.a"
+printf '%s\t%s\t%s\n' "$ZLIB.tar.gz" "$ZLIB_SHA256" "$ZLIB_URL" "$LIBPNG.tar.xz" "$LIBPNG_SHA256" "$LIBPNG_URL" \
+    > "$PREFIX/source_files.txt"
+cat "$PREFIX/source_files.txt"
 echo "PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig"
