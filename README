@@ -639,8 +639,9 @@ G'MIC-Qt's preview image; at full size for a filter whose preview is of the full
 its preview factor, as in G'MIC-Qt, which can take longer; the filter gets G'MIC-Qt's
 _preview_timeout, 16 seconds), and sets those values (one undo step). The host waits for the run:
 its progress shows at once, and its Cancel (e.g. in Natron's Progress panel) stops it, without
-changing anything. Values that depend on the image size may differ slightly from those of a
-full-size run. Renders get 0 for a button, as G'MIC-Qt's Apply, so a button whose filter sets no
+changing anything: if G'MIC is slow to stop, the host waits at most 2 seconds more, and the run
+finishes in the background. Values that depend on the image size may differ slightly from those of
+a full-size run. Renders get 0 for a button, as G'MIC-Qt's Apply, so a button whose filter sets no
 values does nothing. One difference: in G'MIC-Qt, with its Preview off and a filter that sets no
 status, a click makes no run, and the next Apply gets 1 for the button. Buttons were checkboxes
 before: Natron doesn't load such a saved checkbox (another parameter type), and the other saved
@@ -653,15 +654,21 @@ disables parameters. Here, for the filters whose preview command sets a status, 
 that command after each edit of the filter's parameters (once per change that the host reports),
 and when Source is connected, the same way as a press (512 pixels or full size, 16 seconds,
 Cancel), and sets the values that the status gives (not an undo step of its own: undoing the edit
-runs the status again). On Natron only, it also shows, hides and disables the parameters as the
-status says, and they start as in G'MIC-Qt; Natron saves this state in projects. In a project saved
-with an older version of the plug-in, which showed every parameter of these filters, the parameters
-left at their default value start in G'MIC-Qt's initial state (some hidden or disabled), the others
-shown: edit any parameter of the node to update them. The visibilities follow the values at the
-time of the edit: moving to another frame of an animation doesn't update them. Other hosts show and
-enable every parameter of these filters. Points and their checkboxes always stay visible, since a
-host draws no handle for a hidden or disabled parameter. The run makes the host wait after each
-edit, more so with a large input or a slow filter.
+runs the status again). This run blocks the host's interface, so it stops after 18 seconds (2
+seconds past the 16 that the filter is told, so that a filter that stops itself on time keeps its
+status; G'MIC-Qt, whose preview doesn't block its interface, never stops it), or at the Cancel: if
+G'MIC is slow to stop, the host waits at most 2 seconds more, the parameters keep their values (a
+note on stderr), and the run finishes in the background. While a stopped run of a filter goes on,
+the edits of the nodes of that filter run no status and their size predictions keep Source's size.
+On Natron only, it also shows, hides and disables the parameters as the status says, and they start
+as in G'MIC-Qt; Natron saves this state in projects. In a project saved with an older version of
+the plug-in, which showed every parameter of these filters, the parameters left at their default
+value start in G'MIC-Qt's initial state (some hidden or disabled), the others shown: edit any
+parameter of the node to update them. The visibilities follow the values at the time of the edit:
+moving to another frame of an animation doesn't update them. Other hosts show and enable every
+parameter of these filters. Points and their checkboxes always stay visible, since a host draws no
+handle for a hidden or disabled parameter. The run makes the host wait after each edit, more so
+with a large input or a slow filter.
 
 Environment
 -----------

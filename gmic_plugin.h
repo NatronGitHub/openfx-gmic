@@ -242,6 +242,10 @@ struct GmicStatusRun
 	std::vector<std::pair<int, gmic_ofx::DisplayStatus>> visibility;
 	std::string error; // G'MIC's message, if the run failed
 	bool cancelled = false; // the user cancelled the run (the host's Cancel)
+	// after an edit: the run took more than G'MIC-Qt's preview timeout (plus a margin) and was
+	// stopped, or didn't start because an earlier run of the filter was still going in the
+	// background (both logged)
+	bool timedOut = false;
 	// why the run changed nothing, for the user: no preview command, or a status with another
 	// number of values than the parameters
 	std::string warning;
@@ -261,13 +265,16 @@ struct GmicStatusRun
 // discarded. Called from the instance changed action, for the press of a push button (issue
 // #174, with the button at 1) and after a user edit of a statusOnEdit filter's parameters (issue
 // #173): the host's progress starts at once, and the user's Cancel stops the run. Uses its own G'MIC options, so that a render of the
-// same instance may run at the same time. Nothing changes if the filter has no preview ("_none_"),
-// if there is no Source image, if the run is cancelled, if the status is empty or has another
-// number of values than the parameters (logged), or if G'MIC fails.
+// same instance may run at the same time. press: the run of a push button, which has no time limit,
+// else after an edit, which stops a little after the preview timeout (GmicStatusRun::timedOut). Both
+// return at most a few seconds after that stop or the user's Cancel, even if G'MIC is slow to stop
+// (the run then finishes in the background). Nothing changes if the filter has no preview
+// ("_none_"), if there is no Source image, if the run is cancelled or timed out, if the status is
+// empty or has another number of values than the parameters (logged), or if G'MIC fails.
 // The run starts with persistent's value, and replaces it with the one it leaves if it succeeds,
 // as a preview run in G'MIC-Qt (null: neither).
 GmicStatusRun pluginRunStatus(gmic_ofx::SequenceData& sequenceData, const gmic_ofx::GlobalData& globalData, GmicPersistent* persistent,
-	OFX::ImageEffect& effect);
+	OFX::ImageEffect& effect, bool press);
 
 // The faves of the plug-in's filter in G'MIC-Qt's faves file now (gmic_qt_faves.json in G'MIC's
 // folder, read again; see GlobalData::faves), for a host that can change the options of a choice

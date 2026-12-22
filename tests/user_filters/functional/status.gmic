@@ -196,3 +196,32 @@ fx_userfile_press_size :
 fx_userfile_press_size_preview :
   if $4 u "{"{w}"}{"{h}"}{0.3}{0}" fi
   fill_color 255,0,255
+
+# - User File Status Stuck: the run for the status after an edit, the only one that gets
+#   $_preview_timeout, is stuck for 40 s in one wait, at whose end only G'MIC sees that it was
+#   stopped (as a long step that doesn't check the abort flag, on a loaded host); its status
+#   would set Level to 0.9. The plug-in must give up about 4 s after G'MIC-Qt's 16 s preview
+#   timeout (2 s of margin, then 2 s of grace), and Level keep its 0.2 (the render's red)
+# - User File Press Stuck: the run of a press is stuck for 15 s the same way, then sets Level to
+#   0.9; the test cancels it after about 1 s (OFX_GMIC_TEST_CANCEL_POLLS): the plug-in must give up
+#   about 2 s after the Cancel, and Level keep its 0.2
+#@gui User File Status Stuck : fx_userfile_status_stuck, fx_userfile_status_stuck_preview
+#@gui : Mode = choice("Off","On")
+#@gui : Level = float(0.2,0,1)
+fx_userfile_status_stuck :
+  fill_color {$2*255},0,0
+
+fx_userfile_status_stuck_preview :
+  if 0$_preview_timeout>0 wait 40000 fi
+  u "{"$1"}{0.9}"
+  fill_color 255,0,255
+
+#@gui User File Press Stuck : fx_userfile_press_stuck, fx_userfile_press_stuck_preview
+#@gui : Level = float(0.2,0,1)
+#@gui : Press = button()
+fx_userfile_press_stuck :
+  fill_color {$1*255},0,0
+
+fx_userfile_press_stuck_preview :
+  if $2 wait 15000 u "{0.9}{0}" fi
+  fill_color 255,0,255
