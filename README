@@ -31,7 +31,9 @@ COMMERCIAL builds (-DOFX_LICENSE=COMMERCIAL), made for Natron's COMMERCIAL build
 code: only code compatible with the CeCILL-C option (pocketfft is BSD-3-Clause, some filters
 CeCILL-B). The default (GPL) build also includes community filters under other licences
 (CeCILL-only, GPL, non-commercial: see gmic_stdlib_commercial.txt), and GPL builds may link FFTW
-(GPL) instead of pocketfft (FFT=fftw3). The licence texts are installed in the bundle's
+(GPL) instead of pocketfft (FFT=fftw3). Since some of those filters are GPL-3.0 code, the default
+build's bundle is distributed under the GNU GPL v3 (which CeCILL v2.0's article 5.3.4 allows for
+the rest), and has its text (Licence_GPL-3.0.txt). The licence texts are installed in the bundle's
 Contents/Resources. COMMERCIAL builds are not CI-tested, and are low priority.
 
 Getting the sources

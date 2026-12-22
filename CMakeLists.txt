@@ -670,10 +670,14 @@ if(NOT OFX_LICENSE STREQUAL "COMMERCIAL")
 endif()
 # The resources, before ofx_deploy_bundle (below): the icon, the licences of the plug-in and G'MIC
 # (COPYING: dual CeCILL-C / CeCILL v2; COMMERCIAL builds use CeCILL-C); COMMERCIAL: the CeCILL-B
-# licence of the community files without a licence in their header; pocketfft's licence.
+# licence of the community files without a licence in their header; GPL: the GNU GPL v3 (the FSF's
+# text), under which the bundle is conveyed, since it has GPL-3.0 community filters (CeCILL v2
+# article 5.3.4 allows the rest under the GPL; see README, "Licence"); pocketfft's licence.
 set(GMIC_RESOURCES GMIC_OFX/GMIC.png COPYING Licence_CeCILL-C_V1-en.txt Licence_CeCILL_V2-en.txt)
 if(OFX_LICENSE STREQUAL "COMMERCIAL")
   list(APPEND GMIC_RESOURCES Licence_CeCILL-B_V1-en.txt)
+else()
+  list(APPEND GMIC_RESOURCES Licence_GPL-3.0.txt)
 endif()
 if(GMIC_FFT STREQUAL "pocketfft")
   list(APPEND GMIC_RESOURCES "${GMIC_GENERATED_DIR}/Licence_pocketfft.txt")
