@@ -183,8 +183,8 @@ plug-ins). Debug builds link the same vcomp140.dll (vcomp140d.dll is not redistr
 Contents/Resources/vcomp140-NOTICE.txt says that vcomp140.dll is Microsoft's redistributable, not
 under the plug-in's licence. /openmp:llvm is not supported.
 
-Windows on Arm (CI builds them weekly, natively on windows-11-arm, from an "ARM64 Native Tools"
-environment, vcvarsall.bat arm64):
+Windows on Arm (CI builds them weekly, natively on windows-11-arm, in the "ARM64 Native Tools"
+environment that SupportExt's msvc-dev action sets up, vcvarsall.bat arm64):
 - ARM64: as above, with -DVCPKG_TARGET_TRIPLET=arm64-windows-static (OFX_X86_64_V2 does nothing
   there). The plug-in is installed into Contents/Win-arm64, a reserved folder of the OFX packaging
   spec, for native ARM64 hosts.

@@ -918,7 +918,7 @@ jobs:
         with:
           submodules: recursive
       - name: Set up MSVC (x64)
-        uses: ./.github/actions/msvc-dev
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: x64
       - uses: ./.github/actions/gmic-sources
@@ -1205,7 +1205,7 @@ jobs:
         with:
           submodules: recursive
       - name: Set up MSVC (ARM64)
-        uses: ./.github/actions/msvc-dev
+        uses: ./SupportExt/.github/actions/msvc-dev
         with:
           arch: arm64
       - uses: ./.github/actions/gmic-sources
