@@ -5,7 +5,8 @@
 # Usage: build_static_deps.sh <prefix>
 # then build with PKG_CONFIG_PATH=<prefix>/lib/pkgconfig (printed at the end). It also writes
 # <prefix>/source_files.txt, the two tarballs as "<name><TAB><sha256><TAB><url>" lines, for Natron's
-# tools/license/source-archive.sh collect -f (the corresponding source of the bundles, see ci.yml).
+# tools/license/source-archive.sh collect -f (the corresponding source of the bundles, see ci.yml),
+# and their licences as <prefix>/share/licenses/<zlib|libpng>/LICENSE (for the bundles too).
 set -euo pipefail
 
 if [ $# != 1 ]; then
@@ -41,6 +42,9 @@ tar -C "$WORK" -xJf "$WORK/$LIBPNG.tar.xz"
  make -j"$JOBS" && make install)
 
 ls "$PREFIX/lib/libz.a" "$PREFIX/lib/libpng16.a"
+mkdir -p "$PREFIX/share/licenses/zlib" "$PREFIX/share/licenses/libpng"
+cp "$WORK/$ZLIB/LICENSE" "$PREFIX/share/licenses/zlib/"
+cp "$WORK/$LIBPNG/LICENSE" "$PREFIX/share/licenses/libpng/"
 printf '%s\t%s\t%s\n' "$ZLIB.tar.gz" "$ZLIB_SHA256" "$ZLIB_URL" "$LIBPNG.tar.xz" "$LIBPNG_SHA256" "$LIBPNG_URL" \
     > "$PREFIX/source_files.txt"
 cat "$PREFIX/source_files.txt"

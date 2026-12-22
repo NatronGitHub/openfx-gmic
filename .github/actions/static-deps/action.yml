@@ -4,7 +4,9 @@ description: >-
   (build_static_deps.sh), which distributions' archives may not be (e.g. Ubuntu's libpng16.a), for
   linking into GMICn.ofx on Linux (GMIC_STATIC_DEPS), and set PKG_CONFIG_PATH to them. The prefix
   is static-deps in the workspace, the same path inside and outside containers; its
-  source_files.txt lists their tarballs (for source-archive.sh collect -f, see ci.yml).
+  source_files.txt lists their tarballs (for source-archive.sh collect -f, see ci.yml), and
+  share/licenses has their licences. The key is the script's hash, with no restore-keys: a restored
+  prefix was made by this version of the script.
 runs:
   using: composite
   steps:
@@ -16,6 +18,5 @@ runs:
     - name: Build static zlib and libpng
       shell: bash
       run: |
-        [ -f static-deps/lib/libpng16.a ] && [ -f static-deps/source_files.txt ] ||
-          .github/workflows/build_static_deps.sh static-deps
+        [ -f static-deps/lib/libpng16.a ] || .github/workflows/build_static_deps.sh static-deps
         echo "PKG_CONFIG_PATH=$PWD/static-deps/lib/pkgconfig" >> "$GITHUB_ENV"

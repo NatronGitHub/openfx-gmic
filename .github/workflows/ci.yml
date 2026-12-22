@@ -7,7 +7,11 @@ name: Continuous Integration
 # Linux 9 (GCC 11), an MSYS2 UCRT64 Windows build, and Windows on Arm (MSVC ARM64 and Arm64X on
 # windows-11-arm). The per-PR builds use C++17 (Natron RB-2.6 policy: Qt5 builds C++17, Qt6
 # builds C++20). Build artifacts are uploaded only on demand or for pre-release tags, and the
-# Windows bundle (x64 + Arm, merged) and the weekly packages (below) also weekly. On demand,
+# Windows bundle (x64 + Arm, merged) and the weekly packages (below) also weekly. The run's
+# artifacts are build outputs, for the jobs that read them and for testing, kept 14 days: they are
+# not a distribution. The bundles that are distributed are the weekly packages on natron_testing
+# (below), which have their licences and SOURCES.txt; the macOS and merged Windows artifacts have
+# them too. On demand,
 # "only: windows-arm" runs just the Windows on Arm job (gh workflow run ci.yml -f only=windows-arm).
 #
 # Weekly packages (#296, NatronGitHub/Natron#2156): the weekly run, and a dispatch on master with
@@ -27,12 +31,17 @@ name: Continuous Integration
 # SourceForge mirror, folder openfx-gmic-<commit>), and sources/, the manifest of every source,
 # which the maintainer's "source-archive.sh stage" reads; the release has the same SOURCES.txt as
 # <package>.SOURCES.txt. Natron's tools/license/source-archive.sh collect -i writes them, and
-# check-static-lgpl.sh checks that no LGPL library is linked statically (on the bundle as published:
-# no job strips it), both from Natron's tools/license at NATRON_CI (never a copy): Linux and Windows are built without Natron's SDK (-N),
-# with the tarballs that the build downloads (build/source_files.txt, CMakeLists.txt) and that
-# build_static_deps.sh builds on Linux, and vcpkg at the baseline of vcpkg.json on Windows (whose
-# vcomp140.dll, Microsoft's redistributable, needs no source); macOS lists the ports of Natron's SDK
-# that own the bundled libraries.
+# check-static-lgpl.sh checks that no LGPL library is linked statically (on the bundle as
+# published: no job strips it), both from Natron's tools/license at NATRON_CI (never a copy).
+# - Linux and Windows are built without Natron's SDK (-N). They list the tarballs that the build
+#   downloads (build/source_files.txt, CMakeLists.txt) and those of the static zlib and libpng:
+#   build_static_deps.sh's on Linux, and on Windows the archives that vcpkg's ports fetch at the
+#   baseline of vcpkg.json (vcpkg_sources.sh), with vcpkg's tree at that commit. vcomp140.dll,
+#   Microsoft's redistributable, needs no source.
+# - macOS lists the ports of Natron's SDK that own the bundled libraries.
+# The bundles also have the licences of what they bundle, in Contents/Resources/Licenses: on
+# macOS, those of the bundled ports (Natron's collect_bundled_licenses.sh); on Linux and Windows,
+# the LICENSE files of the zlib and libpng sources. The GPL-3.0 text is installed by CMake.
 # Natron's weekly_release.yml (pinned) uploads them and deletes the dated assets older than 30 days,
 # except the 2 newest of each platform; it never deletes a stable name. Pull requests, tags and
 # dispatches on other branches publish nothing (dispatches still upload the pkg-* artifacts).
@@ -536,7 +545,8 @@ jobs:
       # The installed Linux bundle is uploaded as is, the one that linuxCheckBundle.sh and
       # check_linux_deps.sh checked: it needs only system libraries, but the glibc and libstdc++ of
       # Ubuntu 24.04. Natron's Linux releases build the plug-in on Rocky Linux 9, Natron 2.6's Linux
-      # baseline (see the linux-rocky9 job).
+      # baseline (see the linux-rocky9 job). A build output for testing, not a distribution (see the
+      # header).
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true'
         uses: actions/upload-artifact@v7
@@ -717,19 +727,25 @@ jobs:
             tools/license/source-archive.sh
             tools/license/check-static-lgpl.sh
           sparse-checkout-cone-mode: false
-      # SOURCES.txt and sources/ next to the bundle; built without Natron's SDK (-N): EL9's
-      # packages, and the static zlib and libpng of build_static_deps.sh, whose tarballs are listed
+      # The licences of the static zlib and libpng (from their tarballs, build_static_deps.sh) in
+      # Contents/Resources/Licenses; SOURCES.txt and sources/ next to the bundle. Built without
+      # Natron's SDK (-N): EL9's packages, and the static zlib and libpng, whose tarballs are listed
       # with the G'MIC tarball and the pocketfft header (-f). SOURCE_ARCHIVE_STRICT: a bundled
       # library without a source fails the job.
-      - name: Corresponding source (SOURCES.txt, sources/)
+      - name: Licences and corresponding source (SOURCES.txt, sources/)
         if: env.WEEKLY_PACKAGES == 'true'
         run: |
           git config --global --add safe.directory "$PWD/natron-ci"
           d=install/OFX/Plugins
+          mkdir -p $d/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses
+          cp -R static-deps/share/licenses/. $d/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses/
           natron-ci/tools/license/check-static-lgpl.sh $d/$GMIC_OFX.ofx.bundle
           cat build/source_files.txt static-deps/source_files.txt > "$RUNNER_TEMP/source_files.txt"
-          SOURCE_ARCHIVE_STRICT=1 natron-ci/tools/license/source-archive.sh collect -N -p linux -a x86_64 -n natron-ci \
-            -i openfx-gmic-$GITHUB_SHA -f "$RUNNER_TEMP/source_files.txt" -o $d/sources -s $d/SOURCES.txt $d/$GMIC_OFX.ofx.bundle
+          gmicver=$(.github/workflows/gmic_version.sh)
+          export SOURCE_ARCHIVE_STRICT=1 SOURCE_ARCHIVE_VERSION="(development build, G'MIC $gmicver)"
+          natron-ci/tools/license/source-archive.sh collect -N -p linux -a x86_64 -n natron-ci \
+            -i openfx-gmic-$GITHUB_SHA -f "$RUNNER_TEMP/source_files.txt" \
+            -o $d/sources -s $d/SOURCES.txt $d/$GMIC_OFX.ofx.bundle
           cat $d/SOURCES.txt $d/sources/SOURCES-MANIFEST.txt
       # the weekly Linux package: this bundle (EL9's glibc and libstdc++, Natron 2.6's Linux
       # baseline); the job's last steps, so it is uploaded only if every step of the job passed
@@ -791,8 +807,9 @@ jobs:
           # macos_sdk.sh, the macos_sdk_definition.sh that it sources, its sdk_release.sh and the
           # pins it reads (tools/sdk-pins.txt); restore installs MacPorts (for its macports user)
           # with tools/tart/provision.sh, which sources tools/jenkins/macos-release.sh, as does
-          # tools/tart/check-minos.sh (the minos check below); tools/license, for the corresponding
-          # source of the weekly package
+          # tools/tart/check-minos.sh (the minos check below); collect_bundled_licenses.sh and
+          # tools/license (the lists and texts that it reads, source-archive.sh and
+          # check-static-lgpl.sh), for the licences and corresponding source of the bundle
           sparse-checkout: |
             .github/workflows/macos_sdk.sh
             .github/workflows/macos_sdk_definition.sh
@@ -801,6 +818,9 @@ jobs:
             tools/tart/provision.sh
             tools/tart/check-minos.sh
             tools/jenkins/macos-release.sh
+            .github/workflows/collect_bundled_licenses.sh
+            tools/license/bundled-libraries.txt
+            tools/license/components
             tools/license/source-archive.sh
             tools/license/check-static-lgpl.sh
           sparse-checkout-cone-mode: false
@@ -887,6 +907,11 @@ jobs:
       # nor bundled. GMICn.ofx and every bundled dylib must load on macOS 14.0 (check-minos.sh). It
       # must be unquarantined after download (xattr -dr com.apple.quarantine GMICn.ofx.bundle); see
       # the header of bundle_libs.sh.
+      # The licences of the bundled libraries (libomp, libpng, zlib: their ports' licence files
+      # below the SDK's /opt/local, and Natron's texts) go into Contents/Resources/Licenses
+      # (Natron's collect_bundled_licenses.sh, as openfx-io; -s: a missing licence fails); then the
+      # bundle is signed again (ad hoc, as bundle_libs.sh does), since its signature seals
+      # Contents/Resources.
       # (also weekly: the weekly macOS package is this bundle)
       - name: Bundle libraries
         if: env.UPLOAD_ARTIFACTS == 'true' || env.WEEKLY_PACKAGES == 'true'
@@ -894,17 +919,36 @@ jobs:
           rm -rf Bundle && mkdir Bundle
           cp -R install/OFX/Plugins/$GMIC_OFX.ofx.bundle Bundle/
           .github/workflows/bundle_libs.sh Bundle/$GMIC_OFX.ofx.bundle
+          bash natron-ci/.github/workflows/collect_bundled_licenses.sh -s macos Bundle/$GMIC_OFX.ofx.bundle /opt/local
+          cat Bundle/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses/LIBRARIES.txt
+          codesign -f -s - Bundle/$GMIC_OFX.ofx.bundle
+          codesign --verify --strict --verbose=1 Bundle/$GMIC_OFX.ofx.bundle
           .github/workflows/check_no_libcurl.sh Bundle/$GMIC_OFX.ofx.bundle
           natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" Bundle/$GMIC_OFX.ofx.bundle
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh Bundle $GMIC_PLUGIN_COUNT 2>&1 | tee -a "$RUNNER_TEMP/tests.txt"
+      # The corresponding source (see "Weekly packages" above): SOURCES.txt and sources/ next to
+      # the bundle, with the ports of Natron's SDK (as restored above, never synced) that own its
+      # libraries, their Portfiles and patches, and the G'MIC tarball and the pocketfft header
+      # (-f); before the artifact, which has them too. SOURCE_ARCHIVE_STRICT: a bundled library
+      # that no port owns fails the job.
+      - name: Corresponding source (SOURCES.txt, sources/)
+        if: env.UPLOAD_ARTIFACTS == 'true' || env.WEEKLY_PACKAGES == 'true'
+        run: |
+          natron-ci/tools/license/check-static-lgpl.sh Bundle/$GMIC_OFX.ofx.bundle
+          gmicver=$(.github/workflows/gmic_version.sh)
+          export SOURCE_ARCHIVE_STRICT=1 SOURCE_ARCHIVE_VERSION="(development build, G'MIC $gmicver)"
+          natron-ci/tools/license/source-archive.sh collect -p macos -a arm64 -n natron-ci -i openfx-gmic-$GITHUB_SHA \
+            -f build/source_files.txt -o Bundle/sources -s Bundle/SOURCES.txt Bundle/$GMIC_OFX.ofx.bundle
+          cat Bundle/SOURCES.txt Bundle/sources/SOURCES-MANIFEST.txt
+      # (the bundle, SOURCES.txt and sources/)
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: openfx-gmic-macos-release
-          path: Bundle/${{ env.GMIC_OFX }}.ofx.bundle
+          path: Bundle
           # (macos also runs, and is re-run, as a dependent of a re-run linux or windows job)
           overwrite: true
       - name: Build and describe (release, C++20)
@@ -918,18 +962,6 @@ jobs:
           CXX="/usr/bin/clang++ -I/opt/local/include" \
             HOST_LDFLAGS=-L/opt/local/lib \
             .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
-      # The corresponding source of the weekly package (see "Weekly packages" above): SOURCES.txt
-      # and sources/ next to the bundle, with the ports of Natron's SDK (as restored above, never
-      # synced) that own its libraries, their Portfiles and patches, and the G'MIC tarball and the
-      # pocketfft header (-f). SOURCE_ARCHIVE_STRICT: a bundled library that no port owns fails
-      # the job.
-      - name: Corresponding source (SOURCES.txt, sources/)
-        if: env.WEEKLY_PACKAGES == 'true'
-        run: |
-          natron-ci/tools/license/check-static-lgpl.sh Bundle/$GMIC_OFX.ofx.bundle
-          SOURCE_ARCHIVE_STRICT=1 natron-ci/tools/license/source-archive.sh collect -p macos -a arm64 -n natron-ci \
-            -i openfx-gmic-$GITHUB_SHA -f build/source_files.txt -o Bundle/sources -s Bundle/SOURCES.txt Bundle/$GMIC_OFX.ofx.bundle
-          cat Bundle/SOURCES.txt Bundle/sources/SOURCES-MANIFEST.txt
       # the job's last steps: the package is uploaded only if every step of the job passed
       - name: Weekly package
         if: env.WEEKLY_PACKAGES == 'true'
@@ -1098,8 +1130,8 @@ jobs:
           export DESCRIBE_MSVC_EXPAT_LIB=$(ls build/vcpkg_installed/$VCPKG_TRIPLET/lib/libexpat*MT.lib | head -1)
           export DESCRIBE_MSVC_CFLAGS="-I$(cygpath -m "$PWD/build/vcpkg_installed/$VCPKG_TRIPLET/include")"
           .github/workflows/describe_plugins.sh build-cxx20/Plugins $GMIC_PLUGIN_COUNT
-      # the bundle that users download: weekly, on demand and for pre-release tags (on schedule and
-      # on demand, through the merged openfx-gmic-windows-msvc bundle, kept for two weeks)
+      # weekly, on demand and for pre-release tags: windows-bundle's input, and a build output for
+      # testing (not a distribution, see the header)
       - name: Upload bundle
         if: env.UPLOAD_ARTIFACTS == 'true' || github.event_name == 'schedule'
         uses: actions/upload-artifact@v7
@@ -1107,8 +1139,7 @@ jobs:
           name: openfx-gmic-windows-x64-msvc
           path: install/OFX/Plugins
           # for windows-bundle, which merges it with the Arm bundle (also when windows-arm is re-run
-          # days later, after it got no runner); for pre-release tags, which build no Arm bundle,
-          # this one is the Windows download
+          # days later, after it got no runner)
           retention-days: 14
           compression-level: 9
       # (with the sources that the build downloaded, for the package's SOURCES.txt)
@@ -1424,12 +1455,16 @@ jobs:
       run:
         shell: bash -eo pipefail {0}
     steps:
-      # (for weekly_package.sh; vcpkg.json, for the corresponding source)
+      # (for weekly_package.sh; vcpkg.json, vcpkg_sources.sh and the G'MIC version, for the
+      # licences and corresponding source)
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
           sparse-checkout: |
             .github/workflows/weekly_package.sh
+            .github/workflows/vcpkg_sources.sh
+            .github/workflows/gmic_version.sh
+            gmic_sources.txt
             vcpkg.json
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
@@ -1469,20 +1504,23 @@ jobs:
             tools/license/check-static-lgpl.sh
           sparse-checkout-cone-mode: false
       # SOURCES.txt and sources/ next to the merged bundle (also in openfx-gmic-windows-msvc), built
-      # without Natron's SDK (-N): MSVC, with the static zlib and libpng of vcpkg, listed as vcpkg's
-      # tree at the baseline of vcpkg.json (their ports; -g, a git directory with only that commit),
-      # and the G'MIC tarball and the pocketfft header (-f). vcomp140.dll, Microsoft's
-      # redistributable OpenMP runtime, needs no source (-x). check-static-lgpl.sh reads the PE
-      # files with objdump and nm, which Ubuntu's binutils can't do for ARM64 (and would skip
-      # silently): binutils-multiarch's can, and each binary is checked to be readable first.
-      # SOURCE_ARCHIVE_STRICT: a bundled library without a source fails the job.
-      - name: Corresponding source (SOURCES.txt, sources/)
+      # without Natron's SDK (-N): MSVC, with the static zlib and libpng of vcpkg's ports at the
+      # baseline of vcpkg.json. vcpkg's tree at that commit (-g, a git directory with only the
+      # commit) has the ports' recipes and patches; vcpkg_sources.sh downloads the archives that
+      # they fetch, checks them against the ports' SHA-512 and lists them, with the G'MIC tarball
+      # and the pocketfft header (-f), and puts their LICENSE files in Contents/Resources/Licenses.
+      # vcomp140.dll, Microsoft's redistributable OpenMP runtime, needs no source (-x).
+      # check-static-lgpl.sh reads the PE files with objdump and nm, which Ubuntu's binutils can't
+      # do for ARM64 (and would skip silently): binutils-multiarch's can, and each binary is
+      # checked to be readable first. SOURCE_ARCHIVE_STRICT: a bundled library without a source
+      # fails the job.
+      - name: Licences and corresponding source (SOURCES.txt, sources/)
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends binutils-multiarch
           b=merged/$GMIC_OFX.ofx.bundle
           find $b -type f \( -name '*.ofx' -o -name '*.dll' \) | sort | while read -r f; do
-            format=$(objdump -f "$f" | sed -n 's/.*file format //p')
+            format=$(objdump -f "$f" 2>&1 | sed -n 's/.*file format //p') || true
             echo "$f: $format"
             case $format in pei-*) ;; *) echo "FAIL: objdump can't read $f"; exit 1 ;; esac
           done
@@ -1492,8 +1530,13 @@ jobs:
           git -C vcpkg remote add origin https://github.com/microsoft/vcpkg
           git -C vcpkg fetch -q --depth 1 --filter=tree:0 origin "$baseline"
           git -C vcpkg update-ref --no-deref HEAD "$baseline"
-          SOURCE_ARCHIVE_STRICT=1 natron-ci/tools/license/source-archive.sh collect -N -p windows -a x86_64_arm64 -n natron-ci \
-            -i openfx-gmic-$GITHUB_SHA -f tests-x64/source_files.txt -g vcpkg -x '^vcomp140\.dll$' \
+          .github/workflows/vcpkg_sources.sh vcpkg $b/Contents/Resources/Licenses zlib libpng \
+            > "$RUNNER_TEMP/vcpkg_files.txt"
+          gmicver=$(.github/workflows/gmic_version.sh)
+          export SOURCE_ARCHIVE_STRICT=1 SOURCE_ARCHIVE_VERSION="(development build, G'MIC $gmicver)"
+          natron-ci/tools/license/source-archive.sh collect -N -p windows -a x86_64_arm64 -n natron-ci \
+            -i openfx-gmic-$GITHUB_SHA -f tests-x64/source_files.txt -f "$RUNNER_TEMP/vcpkg_files.txt" \
+            -g vcpkg -x '^vcomp140\.dll$' \
             -o merged/sources -s merged/SOURCES.txt $b
           cat merged/SOURCES.txt merged/sources/SOURCES-MANIFEST.txt
       - name: Upload the Windows bundle
