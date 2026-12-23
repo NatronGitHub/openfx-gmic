@@ -1022,7 +1022,9 @@ jobs:
           cmake --build build -j4
           cmake --install build --prefix install
           find install -type f | sort
-          # the sources that the build downloaded, for windows-bundle's corresponding source
+          # the sources that the build downloaded, for windows-bundle's corresponding source (whose
+          # collect step rejects CRLF line endings)
+          if grep -qU $'\r' build/source_files.txt; then echo "::error::build/source_files.txt has CRLF line endings"; exit 1; fi
           cp build/source_files.txt "$RUNNER_TEMP/source_files.txt"
       # The DLLs that GMICn.ofx imports (no C++ runtime, zlib, libpng, FFTW or libcurl DLL), the
       # redistributable vcomp140.dll next to it, listed in GMICn.ofx's embedded manifest, and
