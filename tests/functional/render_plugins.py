@@ -90,7 +90,6 @@ SKIP = {
     'eu.gmic.SampleImage': 'downloads its sample images (img/sample_*.png)',
     'eu.gmic.ColorPresets': 'downloads CLUTs (clut: gmic_cluts.gmz)',
     'eu.gmic.SimulateFilm': 'downloads CLUTs (clut: gmic_cluts.gmz)',
-    'eu.gmic.SaveNoisePrint': 'two passes on 2 input images, the first one saves a noise print file',
 }
 # The renders of the plug-ins with layer inputs (#287): (case, the number of layer inputs connected
 # after Source, None for all of them, the hostDemo arguments). Source alone keeps the defaults
@@ -137,13 +136,10 @@ EXPECTED_FAIL = {
     # filters for 1 or 2 layers, which fail with every layer input connected
     'eu.gmic.Softlight': ("softlight: Select 1-2 images",
                           "test: afre_softlight takes 1 or 2 images, and gets the 16 connected inputs", (ALL_INPUTS,)),
-    'eu.gmic.DOFManipulation': ("This option is available for single layer only",
-                                "test: its default mode needs a single layer, and gets the connected layer inputs",
-                                (TWO_INPUTS, ALL_INPUTS)),
 }
 # Plug-ins whose G'MIC result has NaN or infinite values with their default parameters, as seen
 # with G'MIC 4.1.0 in the weekly full Linux run (--subset all) and in one full macOS run (the same
-# four, the counts below), and before with G'MIC 4.0.8 in every full Linux run: what is known, with
+# ones, the counts below), and before with G'MIC 4.0.8 in every full Linux run: what is known, with
 # the counts of NaN or infinite values in the plug-in's log (NONFINITE_LOG: the plug-in replaces
 # them, see resultToPixel), summed over the renders of a run. With 4.0.8, the counts of NaN output
 # values were the same in every run (6 Linux runs checked), so they are not from a race; except for
@@ -152,7 +148,6 @@ EXPECTED_FAIL = {
 # --subset all, so that the list never goes stale, and only gets a warning in the pr subsets, which
 # run on other platforms and FFT libraries.
 KNOWN_NAN = {
-    'eu.gmic.MSPatchNR': '288 on Linux, 292 on macOS (288 NaN output values with 4.0.8)',
     'eu.gmic.PosterizeRelief': '6 (2 NaN output values with 4.0.8)',
     'eu.gmic.ShadedSegmentation': '115200 (3 channels of every pixel): segment_watershed finds no seed on the '
                                   'test input\'s plateaus and gives one region, whose distance to an edge is '

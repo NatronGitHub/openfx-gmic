@@ -6,7 +6,11 @@
 # regenerates gmic_renamed_ids.txt with .github/workflows/renamed_ids.py, from the new tarball and
 # those of the G'MIC releases of official Natron releases (its NATRON_RELEASES). A new
 # G'MIC major also renames the bundle (GMICn.ofx.bundle, CMakeLists.txt): update GMIC_OFX in
-# ci.yml and README's GMIC4.
+# ci.yml and README's GMIC4. A bump also re-checks the licences of the community files and updates
+# the filters and commands that the GPL and COMMERCIAL builds leave out: gmic_stdlib_gpl.txt (its
+# iain_fergusson commands regenerated from that file, its "file" and "stdlib" lines, checked by
+# .github/workflows/stdlib_gpl_files.sh) and gmic_stdlib_commercial.txt (its gmic-community commit
+# and files).
 #
 # Read by CMakeLists.txt, .github/workflows/gmic_version.sh (GMICVER), gmic_develop_sources.sh
 # (which rewrites GMICVER, the checksum and the patch lists in a test checkout), the cache key of
