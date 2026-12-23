@@ -738,15 +738,15 @@ jobs:
         run: |
           git config --global --add safe.directory "$PWD/natron-ci"
           d=install/OFX/Plugins
-          mkdir -p $d/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses
-          cp -R static-deps/share/licenses/. $d/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses/
-          natron-ci/tools/license/check-static-lgpl.sh $d/$GMIC_OFX.ofx.bundle
+          mkdir -p "$d/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses"
+          cp -R static-deps/share/licenses/. "$d/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses/"
+          natron-ci/tools/license/check-static-lgpl.sh "$d/$GMIC_OFX.ofx.bundle"
           cat build/source_files.txt static-deps/source_files.txt > "$RUNNER_TEMP/source_files.txt"
           gmicver=$(.github/workflows/gmic_version.sh)
           export SOURCE_ARCHIVE_STRICT=1 SOURCE_ARCHIVE_VERSION="(development build, G'MIC $gmicver)"
           natron-ci/tools/license/source-archive.sh collect -N -p linux -a x86_64 -n natron-ci \
-            -i openfx-gmic-$GITHUB_SHA -f "$RUNNER_TEMP/source_files.txt" \
-            -o $d/sources -s $d/SOURCES.txt $d/$GMIC_OFX.ofx.bundle
+            -i "openfx-gmic-$GITHUB_SHA" -f "$RUNNER_TEMP/source_files.txt" \
+            -o "$d/sources" -s "$d/SOURCES.txt" "$d/$GMIC_OFX.ofx.bundle"
           cat $d/SOURCES.txt $d/sources/SOURCES-MANIFEST.txt
       # the weekly Linux package: this bundle (EL9's glibc and libstdc++, Natron 2.6's Linux
       # baseline); the job's last steps, so it is uploaded only if every step of the job passed
@@ -920,10 +920,10 @@ jobs:
           rm -rf Bundle && mkdir Bundle
           cp -R install/OFX/Plugins/$GMIC_OFX.ofx.bundle Bundle/
           .github/workflows/bundle_libs.sh Bundle/$GMIC_OFX.ofx.bundle
-          bash natron-ci/.github/workflows/collect_bundled_licenses.sh -s macos Bundle/$GMIC_OFX.ofx.bundle /opt/local
-          cat Bundle/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses/LIBRARIES.txt
-          codesign -f -s - Bundle/$GMIC_OFX.ofx.bundle
-          codesign --verify --strict --verbose=1 Bundle/$GMIC_OFX.ofx.bundle
+          bash natron-ci/.github/workflows/collect_bundled_licenses.sh -s macos "Bundle/$GMIC_OFX.ofx.bundle" /opt/local
+          cat "Bundle/$GMIC_OFX.ofx.bundle/Contents/Resources/Licenses/LIBRARIES.txt"
+          codesign -f -s - "Bundle/$GMIC_OFX.ofx.bundle"
+          codesign --verify --strict --verbose=1 "Bundle/$GMIC_OFX.ofx.bundle"
           .github/workflows/check_no_libcurl.sh Bundle/$GMIC_OFX.ofx.bundle
           natron-ci/tools/tart/check-minos.sh -v -t "$MACOSX_DEPLOYMENT_TARGET" Bundle/$GMIC_OFX.ofx.bundle
           CXX="/usr/bin/clang++ -I/opt/local/include" \
@@ -937,11 +937,11 @@ jobs:
       - name: Corresponding source (SOURCES.txt, sources/)
         if: env.UPLOAD_ARTIFACTS == 'true' || env.WEEKLY_PACKAGES == 'true'
         run: |
-          natron-ci/tools/license/check-static-lgpl.sh Bundle/$GMIC_OFX.ofx.bundle
+          natron-ci/tools/license/check-static-lgpl.sh "Bundle/$GMIC_OFX.ofx.bundle"
           gmicver=$(.github/workflows/gmic_version.sh)
           export SOURCE_ARCHIVE_STRICT=1 SOURCE_ARCHIVE_VERSION="(development build, G'MIC $gmicver)"
-          natron-ci/tools/license/source-archive.sh collect -p macos -a arm64 -n natron-ci -i openfx-gmic-$GITHUB_SHA \
-            -f build/source_files.txt -o Bundle/sources -s Bundle/SOURCES.txt Bundle/$GMIC_OFX.ofx.bundle
+          natron-ci/tools/license/source-archive.sh collect -p macos -a arm64 -n natron-ci -i "openfx-gmic-$GITHUB_SHA" \
+            -f build/source_files.txt -o Bundle/sources -s Bundle/SOURCES.txt "Bundle/$GMIC_OFX.ofx.bundle"
           cat Bundle/SOURCES.txt Bundle/sources/SOURCES-MANIFEST.txt
       # (the bundle, SOURCES.txt and sources/)
       - name: Upload bundle
@@ -1520,25 +1520,25 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends binutils-multiarch
           b=merged/$GMIC_OFX.ofx.bundle
-          find $b -type f \( -name '*.ofx' -o -name '*.dll' \) | sort | while read -r f; do
+          find "$b" -type f \( -name '*.ofx' -o -name '*.dll' \) | sort | while read -r f; do
             format=$(objdump -f "$f" 2>&1 | sed -n 's/.*file format //p') || true
             echo "$f: $format"
             case $format in pei-*) ;; *) echo "FAIL: objdump can't read $f"; exit 1 ;; esac
           done
-          natron-ci/tools/license/check-static-lgpl.sh $b
+          natron-ci/tools/license/check-static-lgpl.sh "$b"
           baseline=$(python3 -c "import json; print(json.load(open('vcpkg.json'))['builtin-baseline'])")
           git -c init.defaultBranch=main init -q vcpkg
           git -C vcpkg remote add origin https://github.com/microsoft/vcpkg
           git -C vcpkg fetch -q --depth 1 --filter=tree:0 origin "$baseline"
           git -C vcpkg update-ref --no-deref HEAD "$baseline"
-          .github/workflows/vcpkg_sources.sh vcpkg $b/Contents/Resources/Licenses zlib libpng \
+          .github/workflows/vcpkg_sources.sh vcpkg "$b/Contents/Resources/Licenses" zlib libpng \
             > "$RUNNER_TEMP/vcpkg_files.txt"
           gmicver=$(.github/workflows/gmic_version.sh)
           export SOURCE_ARCHIVE_STRICT=1 SOURCE_ARCHIVE_VERSION="(development build, G'MIC $gmicver)"
           natron-ci/tools/license/source-archive.sh collect -N -p windows -a x86_64_arm64 -n natron-ci \
-            -i openfx-gmic-$GITHUB_SHA -f tests-x64/source_files.txt -f "$RUNNER_TEMP/vcpkg_files.txt" \
+            -i "openfx-gmic-$GITHUB_SHA" -f tests-x64/source_files.txt -f "$RUNNER_TEMP/vcpkg_files.txt" \
             -g vcpkg -x '^vcomp140\.dll$' \
-            -o merged/sources -s merged/SOURCES.txt $b
+            -o merged/sources -s merged/SOURCES.txt "$b"
           cat merged/SOURCES.txt merged/sources/SOURCES-MANIFEST.txt
       - name: Upload the Windows bundle
         uses: actions/upload-artifact@v7
