@@ -38,9 +38,10 @@ A sequence generator (#255) is rendered at its default Input Frame, the first fr
 sequence, which must not be transparent black, also in the general context: there the time domain
 must start at that frame and have at least one frame (#294), its last frame must not be
 transparent black, and the frame after it must be, with no region of interest (#293; a third
-hostDemo run renders these two). The frame after it only gets a warning, counted in the summary,
-when a measurement of the second or the third run timed out (the plug-in's log says so, #397):
-the length is then unknown.
+hostDemo run renders these two). When a measurement timed out (the plug-in's log says so, #397),
+the length is unknown: a time domain that starts elsewhere (it is Source's) only gets a warning if
+the second run's measurement timed out, and the frame after it if the second or the third run's
+did; both are counted in the summary.
 --only renders just the given plug-ins, also those in SKIP (e.g. the ones that download data),
 and fails unless they all render. --host-arg passes an extra argument to hostDemo (repeatable),
 e.g. --host-arg=--ofx14 (an OFX 1.4-only host).
@@ -676,7 +677,11 @@ def render_sequence(host, host_args, plugins, work, timeout, plugin, first, host
                           % (p[1], first))
     domain = (runs[-1].report.get('timeDomain') or {}).get('range')
     if not domain or domain[0] != float(first) or domain[1] < domain[0]:
-        return result('time domain %s, expected from frame %s, with at least one frame' % (domain, first))
+        problem = 'time domain %s, expected from frame %s, with at least one frame' % (domain, first)
+        if domain and domain[1] >= domain[0] and PREDICTION_TIMED_OUT in runs[-1].log:
+            # the length is unknown, so the time domain is Source's (#397)
+            return result(None, problem + ', but its measurement timed out (#397)')
+        return result(problem)
     last = domain[1]
     runs.append(render(host, host_args, plugins, work, timeout, general, host_threads=host_threads,
                        frame='%g,%g' % (last, last + 1), case=case))
@@ -871,7 +876,7 @@ def main():
         if why != TIMED_OUT:
             print('WARNING: %s: its result\'s size was not predicted (%s)' % (name, why))
     if warned:
-        print('WARNING: %d frame-after-sequence checks only warned (a measurement timed out, #397): %s'
+        print('WARNING: %d sequence checks only warned (a measurement timed out, #397): %s'
               % (len(warned), ' '.join(sorted(warned))))
     if mismatches:
         print('WARNING: %d renders whose result does not match their region of definition (#175, '
