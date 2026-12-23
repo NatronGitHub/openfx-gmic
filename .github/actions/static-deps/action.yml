@@ -3,7 +3,10 @@ description: >-
   Build (or restore from the cache) static zlib and libpng archives built with -fPIC
   (build_static_deps.sh), which distributions' archives may not be (e.g. Ubuntu's libpng16.a), for
   linking into GMICn.ofx on Linux (GMIC_STATIC_DEPS), and set PKG_CONFIG_PATH to them. The prefix
-  is static-deps in the workspace, the same path inside and outside containers.
+  is static-deps in the workspace, the same path inside and outside containers; its
+  source_files.txt lists their tarballs (for source-archive.sh collect -f, see ci.yml), and
+  share/licenses has their licences. The key is the script's hash, with no restore-keys: a restored
+  prefix was made by this version of the script.
 runs:
   using: composite
   steps:

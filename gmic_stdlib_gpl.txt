@@ -1,0 +1,277 @@
+# Filters and commands that GPL builds (the default, -DOFX_LICENSE=GPL) leave out of G'MIC's
+# standard library, read by CMakeLists.txt with gmic_stdlib_remove.awk (the same format and
+# removal as gmic_stdlib_commercial.txt, see there).
+#
+# GPL builds distribute the plug-in under the GNU GPL v3 (see the README), which section 10 forbids
+# to combine with code under further restrictions. Two parts of G'MIC's gmic_stdlib_community.h
+# are under such licences, and are removed:
+# - the community file include/iain_fergusson.gmic of GreycLab/gmic-community (Iain Fergusson's
+#   filters), under Creative Commons BY-NC-SA 3.0 New Zealand: its non-commercial clause is a
+#   further restriction; with the filters of other authors that call its commands;
+# - samj's commands that write an SVG drop shadow filter under CC BY-SA 3.0 (a comment in their
+#   code, see gmic_stdlib_commercial.txt): only BY-SA 4.0 is compatible with the GPL v3, per the
+#   FSF's list (https://www.gnu.org/licenses/license-list.html#ccbysa). Their two filters (SVG
+#   Symetries A, SVG TSP) write files, and the plug-in hides them anyway.
+# G'MIC's standard library and the other community files are kept, the CeCILL-B ones too (no
+# licence in their header, see gmic_stdlib_commercial.txt): the project takes CeCILL-B's credit
+# terms (its article 5.3.4) as attribution notices of the kind that GPL-3.0 section 7(b) allows
+# (maintainer's decision; the FSF's list calls CeCILL-B GPL-incompatible, because of that article's
+# credit requirements and its "best efforts" clause); every build ships the CeCILL-B text.
+#
+# file <name> <sha256 at gmic_stdlib_commercial.txt's commit> <licence>: the file that the
+# commands below come from (the build does not download it; on a G'MIC bump,
+# .github/workflows/stdlib_gpl_files.sh does, and checks the list against it).
+file iain_fergusson f2e6926f880a8d6cc94418e4c557278579142125170bc794394b50f84670f010 CC BY-NC-SA 3.0 NZ
+#
+# stdlib <G'MIC version> <sha256>: the SHA-256 of the reduced library's text, checked by CMake on
+# every platform (it does not depend on zlib, the compressed header may). On a G'MIC bump (see
+# gmic_sources.txt): check the licences of the community files again (gmic_stdlib_commercial.txt
+# records them), regenerate the iain_fergusson commands below from that file at the new
+# gmic-community commit and update its "file" line, run .github/workflows/stdlib_gpl_files.sh,
+# check that samj's SVG commands still exist, then put the new SHA-256, which CMake prints, on
+# this line.
+stdlib 4.1.1 0b8c1481a10ff0071763cabcd70970c2f5eb693d40fe01d919959d339fb45b59
+
+# command <name> <reason>: every command that iain_fergusson.gmic defines (none of them is defined
+# in G'MIC's standard library or in another community file with G'MIC 4.1.1), from
+#   awk 'match($0, /^[ \t]*\+?[A-Za-z_][A-Za-z0-9_]*[ \t]*:/) && substr($0, RLENGTH + 1, 1) != "=" {
+#     sub(/^[ \t]+/, ""); sub(/[ \t]*:.*$/, ""); sub(/^\+/, ""); print }' iain_fergusson.gmic | LC_ALL=C sort -u
+# (a definition may be indented there; G'MIC's update file has it unindented). Removing a command
+# also removes the filters that run it (Iain Fergusson's filters).
+# .github/workflows/stdlib_gpl_files.sh checks the list against the file.
+command MS_Patch_NR iain_fergusson
+command MS_Patch_NR3 iain_fergusson
+command MS_Patch_NR3_p iain_fergusson
+command Saturation_EQ iain_fergusson
+command Saturation_EQ_p iain_fergusson
+command _banding_denoise_v2 iain_fergusson
+command automixer iain_fergusson
+command autonr2 iain_fergusson
+command banding_denoise iain_fergusson
+command banding_denoise_preview iain_fergusson
+command banding_denoise_v2 iain_fergusson
+command banding_denoise_v2_preview iain_fergusson
+command c_noise iain_fergusson
+command conttest4 iain_fergusson
+command create_luma_mix iain_fergusson
+command createbc iain_fergusson
+command createbd iain_fergusson
+command createbe iain_fergusson
+command createbf iain_fergusson
+command createbg iain_fergusson
+command createbh iain_fergusson
+command createbi iain_fergusson
+command createbj iain_fergusson
+command createbk iain_fergusson
+command createbl iain_fergusson
+command createbm iain_fergusson
+command createbn iain_fergusson
+command createbo iain_fergusson
+command createbp iain_fergusson
+command createbq iain_fergusson
+command createbr iain_fergusson
+command createbs iain_fergusson
+command createbt iain_fergusson
+command createbu iain_fergusson
+command createbv iain_fergusson
+command createbw iain_fergusson
+command createbx iain_fergusson
+command createby iain_fergusson
+command createbz iain_fergusson
+command createca iain_fergusson
+command createcb iain_fergusson
+command cross iain_fergusson
+command cross16 iain_fergusson
+command dumb_pyramid iain_fergusson
+command ex iain_fergusson
+command ex16 iain_fergusson
+command exfuse iain_fergusson
+command exfusion iain_fergusson
+command exfusion3 iain_fergusson
+command exfusion5 iain_fergusson
+command fastblur iain_fergusson
+command fft_tile iain_fergusson
+command fft_tile2 iain_fergusson
+command fft_tile2_clean iain_fergusson
+command fft_tile2_fft iain_fergusson
+command fft_tile3 iain_fergusson
+command fft_tile3_clean iain_fergusson
+command fft_tile3_fft iain_fergusson
+command fft_tile_clean iain_fergusson
+command fft_tile_fft iain_fergusson
+command fft_tile_preview iain_fergusson
+command fill_holes iain_fergusson
+command fill_holes_preview iain_fergusson
+command freq_pyramid iain_fergusson
+command hybrid16 iain_fergusson
+command hybrid_median iain_fergusson
+command iain_2d_scopes iain_fergusson
+command iain_2x iain_fergusson
+command iain_CA_correction iain_fergusson
+command iain_CA_correction_pr iain_fergusson
+command iain_auto_wb iain_fergusson
+command iain_auto_wb_preview iain_fergusson
+command iain_brown_spot_clean iain_fergusson
+command iain_chroma_guide iain_fergusson
+command iain_cmyk_tone iain_fergusson
+command iain_cmyk_tone_p iain_fergusson
+command iain_constrained_sharpen iain_fergusson
+command iain_demosaic_clamp iain_fergusson
+command iain_demosiac iain_fergusson
+command iain_denoise_2019_beta3 iain_fergusson
+command iain_denoise_2019_beta3_preview iain_fergusson
+command iain_descreen2 iain_fergusson
+command iain_draw_angle iain_fergusson
+command iain_draw_conical_lines iain_fergusson
+command iain_draw_radial_lines iain_fergusson
+command iain_easy_skin_retouch iain_fergusson
+command iain_easy_skin_retouch_preview iain_fergusson
+command iain_fast_denoise iain_fergusson
+command iain_fast_denoise_main iain_fergusson
+command iain_fast_denoise_p iain_fergusson
+command iain_fast_denoise_p_preview iain_fergusson
+command iain_fast_despeckle iain_fergusson
+command iain_fast_formula iain_fergusson
+command iain_fast_median_stack iain_fergusson
+command iain_fft_denoise iain_fergusson
+command iain_fft_denoise_stack iain_fergusson
+command iain_fx_skin_mask iain_fergusson
+command iain_fx_skin_mask_pr iain_fergusson
+command iain_guided_diagonal_interpolation iain_fergusson
+command iain_guided_fillgrid iain_fergusson
+command iain_guided_straight_interpolation iain_fergusson
+command iain_hearttone iain_fergusson
+command iain_highlight_synthesis iain_fergusson
+command iain_horizontal_interpolate iain_fergusson
+command iain_hue_light_dark iain_fergusson
+command iain_hue_light_dark_p iain_fergusson
+command iain_hybrid_median iain_fergusson
+command iain_iains_nr iain_fergusson
+command iain_iains_nr_preview iain_fergusson
+command iain_iid_demosaic iain_fergusson
+command iain_iid_demosaic_horizontal iain_fergusson
+command iain_iid_demosaic_vertical iain_fergusson
+command iain_luma_guide iain_fergusson
+command iain_luma_guided_demosaic iain_fergusson
+command iain_median_3_stack iain_fergusson
+command iain_median_4_stack iain_fergusson
+command iain_median_5_stack iain_fergusson
+command iain_min_fft3_1 iain_fergusson
+command iain_minimum_chroma_demosaic iain_fergusson
+command iain_moire_removal iain_fergusson
+command iain_moire_removal_NP iain_fergusson
+command iain_nr_2019 iain_fergusson
+command iain_nr_2019_preview iain_fergusson
+command iain_pixel_denoise iain_fergusson
+command iain_pixel_denoise_p iain_fergusson
+command iain_pixel_denoise_p_preview iain_fergusson
+command iain_png_processing iain_fergusson
+command iain_pyramid_processing iain_fergusson
+command iain_recursive_median_p iain_fergusson
+command iain_recursive_median_p_preview iain_fergusson
+command iain_remove_pattern iain_fergusson
+command iain_remove_pattern_fft iain_fergusson
+command iain_remove_pattern_preview iain_fergusson
+command iain_remove_pattern_tiles iain_fergusson
+command iain_remove_pattern_tiles_stack iain_fergusson
+command iain_resize_x3 iain_fergusson
+command iain_rgb2ycbcr iain_fergusson
+command iain_rgb_mix_wb iain_fergusson
+command iain_rgb_tone iain_fergusson
+command iain_savenoiseprint iain_fergusson
+command iain_savenoiseprint_p iain_fergusson
+command iain_skin_mask iain_fergusson
+command iain_smartdemos iain_fergusson
+command iain_smooth_tutorial iain_fergusson
+command iain_split_orientation iain_fergusson
+command iain_split_orientation_preview iain_fergusson
+command iain_star_burst iain_fergusson
+command iain_sub_cast iain_fergusson
+command iain_texture_enhance iain_fergusson
+command iain_texture_enhance_p iain_fergusson
+command iain_texture_enhance_p_preview iain_fergusson
+command iain_texture_enhance_preview iain_fergusson
+command iain_tiletest4 iain_fergusson
+command iain_tiletest4_stack iain_fergusson
+command iain_tone_presets iain_fergusson
+command iain_tone_presets_p iain_fergusson
+command iain_tuned_horizontal iain_fergusson
+command iain_tuned_vertical iain_fergusson
+command iain_turbulent_halftone iain_fergusson
+command iain_turbulent_halftone_preview iain_fergusson
+command iain_unindex iain_fergusson
+command iain_unindex_preview iain_fergusson
+command iain_vertical_interpolate iain_fergusson
+command iain_weightmap iain_fergusson
+command iain_ycbcr2rgb iain_fergusson
+command iains_nr_fft_tile3 iain_fergusson
+command iains_nr_fft_tile3_clean iain_fergusson
+command iains_nr_fft_tile3_fft iain_fergusson
+command iains_nr_med3stack16 iain_fergusson
+command iains_nr_med5stack16 iain_fergusson
+command iains_nr_patchb iain_fergusson
+command iains_nr_patchb_2 iain_fergusson
+command iains_nr_patchb_3 iain_fergusson
+command iains_nr_patchb_4 iain_fergusson
+command iains_nr_patchb_5 iain_fergusson
+command iains_nr_patchb_smoothing iain_fergusson
+command ifreq_pyramid iain_fergusson
+command linear_x3 iain_fergusson
+command local_similarity_mask iain_fergusson
+command luminance_nr iain_fergusson
+command luminance_nr_two iain_fergusson
+command make_up iain_fergusson
+command make_up_preview iain_fergusson
+command makeup_full iain_fergusson
+command med3stack16 iain_fergusson
+command med5stack16 iain_fergusson
+command median_median iain_fergusson
+command megaclean iain_fergusson
+command ms_nlmeans_c_noise2 iain_fergusson
+command ms_nlmeans_c_noise2_p iain_fergusson
+command ms_nlmeans_c_noise2_p_preview iain_fergusson
+command ms_patch iain_fergusson
+command ms_patch_2 iain_fergusson
+command ms_patch_3 iain_fergusson
+command ms_patch_4 iain_fergusson
+command ms_patch_5 iain_fergusson
+command ms_patch_c iain_fergusson
+command ms_patch_c_preview iain_fergusson
+command ms_patch_smooth iain_fergusson
+command ms_patch_smooth_preview iain_fergusson
+command ms_patch_smoothing iain_fergusson
+command ms_patch_smoothsmoothing iain_fergusson
+command ms_smooth iain_fergusson
+command ms_smooth_preview iain_fergusson
+command ms_smoothsmoothing iain_fergusson
+command msmed2 iain_fergusson
+command nozip iain_fergusson
+command nr3 iain_fergusson
+command nr5 iain_fergusson
+command nr5_preview iain_fergusson
+command recursive_median iain_fergusson
+command rmsthresh iain_fergusson
+command simplelocalcontrast iain_fergusson
+command simplelocalcontrast_p iain_fergusson
+command smoothbase4 iain_fergusson
+command star_tone iain_fergusson
+command variance_noise iain_fergusson
+
+# samj's commands that write an SVG drop shadow filter under CC BY-SA 3.0 (as in
+# gmic_stdlib_commercial.txt), and the command of the SVG TSP filter, which calls two of them
+command samj_SVG_Symetries_A writes an SVG drop shadow filter under CC BY-SA 3.0 (comment in the code)
+command samj_GUI_Test_Liste_Points_TSP calls samj_Test_Liste_Points_TSP{,_Bezier} (SVG TSP)
+command samj_Test_Liste_Points_TSP writes an SVG drop shadow filter under CC BY-SA 3.0 (comment in the code)
+command samj_Test_Liste_Points_TSP_Bezier writes an SVG drop shadow filter under CC BY-SA 3.0 (comment in the code)
+
+# filter <command> <reason>: filters of other authors that call commands of iain_fergusson.gmic
+# (CMake fails, with the chain of calls, if a kept filter can still reach one: gmic_stdlib_reach.awk).
+filter fx_tk_dof calls local_similarity_mask
+filter samj_CeKoaSa_009 calls simplelocalcontrast_p
+filter samj_Relief_A calls simplelocalcontrast_p
+filter giniart_buzinga calls samj_Relief_A, which calls simplelocalcontrast_p
+filter giniart_painting2 calls samj_Relief_A, which calls simplelocalcontrast_p
+filter giniart_sz calls samj_Relief_A, which calls simplelocalcontrast_p
+filter fx_dreamy_abstraction calls iain_constrained_sharpen
+filter fx_dreamy_watercolour calls fx_dreamy_abstraction, which calls iain_constrained_sharpen
+filter fx_illustration_look calls simplelocalcontrast_p

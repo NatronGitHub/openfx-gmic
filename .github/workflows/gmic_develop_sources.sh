@@ -13,8 +13,8 @@
 # gmic_stdlib_header.py serializes the result.
 #
 # The checkout then gets a tarball as the release ones (gmic_<version>.tar.gz, <version> from
-# gmic.h's gmic_version, e.g. 4.1.0 for 410, with the files that the build extracts and
-# gmic_cli.cpp, for the build's gmic_cli), and its gmic_sources.txt, which CMakeLists.txt and the
+# gmic.h's gmic_version, e.g. 4.1.0 for 410, with the files that the build extracts, G'MIC's
+# COPYING and gmic_cli.cpp, for the build's gmic_cli), and its gmic_sources.txt, which CMakeLists.txt and the
 # tests read, names that version, with the tarball's checksum: as a G'MIC bump would, in this checkout
 # only. Each local patch (CIMG_PATCHES, GMIC_PATCHES) is tried on the develop sources, in order:
 # one that fails is reported and left out of gmic_sources.txt's lists, not an error. The report (Markdown)
@@ -85,6 +85,8 @@ python3 "$HERE/gmic_stdlib_header.py" "$update" "$src/gmic_stdlib_community.h" \
     --note "openfx-gmic: G'MIC develop $ver, update$number.gmic made by upload_filters from" \
     --note "GreycLab/gmic $(commit "$GMIC") and GreycLab/gmic-community $(commit "$COMMUNITY")"
 cp "$update" "$TREE/update$number.gmic"
+# G'MIC's licence texts, at the tarball's top as in a release (CMake installs them, Licence_GMIC.txt)
+cp "$GMIC/COPYING" "$WORK/gmic-$ver/"
 tar -C "$WORK" -czf "$TREE/gmic_$ver.tar.gz" "gmic-$ver"
 if command -v sha256sum > /dev/null; then sum=$(sha256sum "$TREE/gmic_$ver.tar.gz" | cut -d' ' -f1)
 else sum=$(shasum -a 256 "$TREE/gmic_$ver.tar.gz" | cut -d' ' -f1); fi

@@ -322,19 +322,16 @@ else()
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_gmic_tarball}")
 
-# The G'MIC sources of the build (GMICSOURCES, and for GPL builds the standard library with the
-# community filters, gmic_stdlib_community.h; COMMERCIAL builds generate it, below), extracted
-# into GMIC_EXTRACT_DIR, patched there, then copied into GMIC_SRC_DIR, which is what the build
-# uses. The copy only writes files that changed, so that a new extraction doesn't recompile
-# anything. Patching takes tens of seconds (awk on CImg.h), so it is only redone when its inputs
-# change: a stamp in GMIC_SRC_DIR keys the result on the tarball's sha256, the extracted files and
-# each patch script (name, file and sha256).
+# The G'MIC sources of the build (GMICSOURCES; the standard library with the community filters,
+# gmic_stdlib_community.h, is made below for each licence), extracted into GMIC_EXTRACT_DIR,
+# patched there, then copied into GMIC_SRC_DIR, which is what the build uses. The copy only writes
+# files that changed, so that a new extraction doesn't recompile anything. Patching takes tens of
+# seconds (awk on CImg.h), so it is only redone when its inputs change: a stamp in GMIC_SRC_DIR
+# keys the result on the tarball's sha256, the extracted files and each patch script (name, file
+# and sha256).
 set(GMIC_EXTRACT_DIR "${CMAKE_BINARY_DIR}/gmic-extract")
 set(GMIC_SRC_DIR "${CMAKE_BINARY_DIR}/gmic")
 set(_gmic_extract ${GMICSOURCES})
-if(OFX_LICENSE STREQUAL "GPL")
-  list(APPEND _gmic_extract gmic_stdlib_community.h)
-endif()
 
 # Local patches to the extracted G'MIC sources, read from gmic_sources.txt (see patches/), applied
 # in its order: CIMG_PATCHES on CImg.h, GMIC_PATCHES on gmic.cpp, or on gmic.h for an item
@@ -490,6 +487,133 @@ if(OFX_LICENSE STREQUAL "COMMERCIAL")
   endif()
   configure_file("${_out}" "${GMIC_SRC_DIR}/gmic_stdlib_community.h" COPYONLY)
   set(GMIC_STDLIB_COMMANDS "${_out}.commands")
+endif()
+
+# GPL: gmic_stdlib_community.h is the tarball's, without the filters and commands listed in
+# gmic_stdlib_gpl.txt (see there: a community file whose licence GPL-3.0 does not allow). At
+# configure time, gmic_stdlib_zlib (Helpers/gmic_stdlib_zlib.cpp, built with this compiler and
+# zlib; a build tool, not shipped) decompresses the tarball's header; gmic_stdlib_remove.awk
+# removes them and gmic_stdlib_reach.awk checks that no kept filter calls them (with the awk of
+# the patches' sh, GMIC_PATCH_SH); the SHA-256 of the text must be gmic_stdlib_gpl.txt's for this
+# G'MIC version (the same on every platform); gmic_stdlib_zlib compresses it again. It runs again
+# when one of these files changes. No download, and no G'MIC interpreter. GMIC_STDLIB_GPL_CHECK=OFF
+# (G'MIC's develop branch, whose filters differ) leaves out the SHA-256 check, and only warns when
+# a listed command is not defined or a kept filter calls a removed one; the filters and commands
+# that are found are removed all the same.
+option(GMIC_STDLIB_GPL_CHECK "GPL builds: fail when the standard library's text is not the one of gmic_stdlib_gpl.txt" ON)
+if(OFX_LICENSE STREQUAL "GPL")
+  if(NOT GMIC_PATCH_SH)
+    message(FATAL_ERROR "sh not found: it is needed to make the GPL standard library (gmic_stdlib_gpl.txt); "
+      "configure with -DGMIC_PATCH_SH=<path to sh>")
+  endif()
+  # the tool is built for the target: a cross-compiling build runs it under its emulator
+  if(CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
+    message(FATAL_ERROR "The GPL standard library is made at configure time by a program built for the "
+      "target (Helpers/gmic_stdlib_zlib.cpp): a cross-compiling build needs CMAKE_CROSSCOMPILING_EMULATOR")
+  endif()
+  set(_run "")
+  if(CMAKE_CROSSCOMPILING)
+    set(_run ${CMAKE_CROSSCOMPILING_EMULATOR})
+  endif()
+  set(GMIC_STDLIB_TOOL_RUN ${_run})  # for the stdlib_gpl test
+  set(_work "${CMAKE_BINARY_DIR}/gmic_stdlib_gpl")
+  set(_conf "${PROJECT_SOURCE_DIR}/gmic_stdlib_gpl.txt")
+  set(_inputs "${_conf}" "${PROJECT_SOURCE_DIR}/gmic_stdlib_remove.awk"
+    "${PROJECT_SOURCE_DIR}/gmic_stdlib_reach.awk" "${PROJECT_SOURCE_DIR}/Helpers/gmic_stdlib_zlib.cpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_inputs})
+  set(_key "${GMICVER} ${GMICSRC_SHA256} ${CMAKE_CXX_COMPILER} ${GMIC_PATCH_SH} ${GMIC_STDLIB_GPL_CHECK} ${_run}")
+  foreach(_f IN LISTS _inputs)
+    file(SHA256 "${_f}" _sum)
+    string(APPEND _key " ${_sum}")
+  endforeach()
+  set(_out "${_work}/gmic_stdlib_community.h")
+  set(GMIC_STDLIB_TOOL "${_work}/gmic_stdlib_zlib${CMAKE_EXECUTABLE_SUFFIX}")
+  set(_stamp "${_work}/stamp")
+  set(_old_key "")
+  if(EXISTS "${_stamp}" AND EXISTS "${_out}" AND EXISTS "${GMIC_STDLIB_TOOL}")
+    file(READ "${_stamp}" _old_key)
+  endif()
+  if(NOT _old_key STREQUAL _key)
+    message(STATUS "Making the GPL standard library (gmic_stdlib_gpl.txt)")
+    file(REMOVE_RECURSE "${_work}")
+    file(MAKE_DIRECTORY "${_work}")
+    if(MSVC)
+      find_package(ZLIB REQUIRED)
+      set(_zlib ZLIB::ZLIB)
+    else()
+      find_package(PkgConfig REQUIRED)
+      pkg_check_modules(GMIC_STDLIB_ZLIB REQUIRED IMPORTED_TARGET zlib)
+      set(_zlib PkgConfig::GMIC_STDLIB_ZLIB)
+    endif()
+    try_compile(_ok "${_work}/build" "${PROJECT_SOURCE_DIR}/Helpers/gmic_stdlib_zlib.cpp"
+      LINK_LIBRARIES ${_zlib} CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+      OUTPUT_VARIABLE _log COPY_FILE "${GMIC_STDLIB_TOOL}")
+    if(NOT _ok)
+      message(FATAL_ERROR "Could not build Helpers/gmic_stdlib_zlib.cpp:\n${_log}")
+    endif()
+    # without arguments, it prints its usage: a build machine that can't run it (MSVC ARM64 or
+    # Arm64EC on x64, arm64 on an Intel Mac) fails here, with a clear message
+    execute_process(COMMAND ${_run} "${GMIC_STDLIB_TOOL}" RESULT_VARIABLE _r ERROR_VARIABLE _usage OUTPUT_QUIET)
+    if(NOT _usage MATCHES "usage: gmic_stdlib_zlib")
+      message(FATAL_ERROR "The build machine can't run ${GMIC_STDLIB_TOOL} (${_r}), a program built for "
+        "the target that makes the GPL standard library at configure time: build on a machine that can "
+        "run the target's programs, or cross-compile with a CMAKE_CROSSCOMPILING_EMULATOR")
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xzf "${_gmic_tarball}"
+        "${GMICSRCDIR}/src/gmic_stdlib_community.h" WORKING_DIRECTORY "${_work}" RESULT_VARIABLE _r)
+    if(NOT _r EQUAL 0)
+      message(FATAL_ERROR "Could not extract gmic_stdlib_community.h from ${_gmic_tarball}")
+    endif()
+    set(_full "${_work}/update.gmic")
+    set(_reduced "${_work}/update_gpl.gmic")
+    execute_process(COMMAND ${_run} "${GMIC_STDLIB_TOOL}" inflate
+        "${_work}/${GMICSRCDIR}/src/gmic_stdlib_community.h" "${_full}" RESULT_VARIABLE _r)
+    if(NOT _r EQUAL 0)
+      message(FATAL_ERROR "Could not decompress the tarball's gmic_stdlib_community.h (see above)")
+    endif()
+    # the awk of the sh that runs the patches; LC_ALL=C: awk reads bytes, whatever the locale
+    set(_awk "${GMIC_PATCH_SH}" -c "LC_ALL=C exec awk \"\$@\"" sh)
+    execute_process(COMMAND ${_awk} -v "conf=${_conf}" -f "${PROJECT_SOURCE_DIR}/gmic_stdlib_remove.awk" "${_full}"
+      OUTPUT_FILE "${_reduced}" RESULT_VARIABLE _r)
+    set(_severity FATAL_ERROR)
+    if(NOT GMIC_STDLIB_GPL_CHECK)
+      set(_severity WARNING)
+    endif()
+    if(NOT _r EQUAL 0)
+      message(${_severity} "gmic_stdlib_remove.awk failed (see above): update gmic_stdlib_gpl.txt")
+    endif()
+    execute_process(COMMAND ${_awk} -f "${PROJECT_SOURCE_DIR}/gmic_stdlib_reach.awk" "${_full}" "${_reduced}"
+      RESULT_VARIABLE _r)
+    if(NOT _r EQUAL 0)
+      message(${_severity} "Kept filters call removed commands (see above): add these filters to gmic_stdlib_gpl.txt")
+    endif()
+    file(SHA256 "${_reduced}" _sum)
+    file(STRINGS "${_conf}" _pin REGEX "^stdlib ${GMICVER} ")
+    string(REGEX REPLACE "^stdlib [^ ]+ ([0-9a-f]+).*" "\\1" _pin "${_pin}")
+    if(GMIC_STDLIB_GPL_CHECK AND NOT _pin STREQUAL _sum)
+      message(FATAL_ERROR "The GPL standard library's text has SHA-256 ${_sum}, gmic_stdlib_gpl.txt has "
+        "'${_pin}' for G'MIC ${GMICVER}. On a G'MIC bump, first update the list (see gmic_stdlib_gpl.txt): "
+        "check the community files' licences again, regenerate the iain_fergusson commands from that "
+        "file at the new gmic-community commit and its \"file\" line, and run "
+        ".github/workflows/stdlib_gpl_files.sh; "
+        "only then put \"stdlib ${GMICVER} ${_sum}\" there")
+    endif()
+    execute_process(COMMAND ${_run} "${GMIC_STDLIB_TOOL}" deflate "${_reduced}" "${_out}"
+        "Description : G'MIC ${GMICVER}'s standard library and community filters, for openfx-gmic's GPL"
+        "              builds: the tarball's, without those of gmic_stdlib_gpl.txt, compressed."
+        "              Generated by openfx-gmic's CMakeLists.txt: do not edit."
+        "Licences    : G'MIC's standard library: dual CeCILL-C / CeCILL v2.1; community filters: each"
+        "              file's own (see GreycLab/gmic-community)"
+        "openfx-gmic : GPL standard library, sha256 ${_sum}"
+      RESULT_VARIABLE _r)
+    if(NOT _r EQUAL 0)
+      message(FATAL_ERROR "Could not compress the GPL standard library (see above)")
+    endif()
+    file(REMOVE_RECURSE "${_work}/${GMICSRCDIR}" "${_work}/build")
+    file(REMOVE "${_full}" "${_reduced}")
+    file(WRITE "${_stamp}" "${_key}")
+  endif()
+  configure_file("${_out}" "${GMIC_SRC_DIR}/gmic_stdlib_community.h" COPYONLY)
 endif()
 
 # The sources in the source directory include their headers with #include "...", which looks first
@@ -668,12 +792,36 @@ if(NOT OFX_LICENSE STREQUAL "COMMERCIAL")
   endif()
   supportext_add_sources(GMIC COMPONENTS POSITION_INTERACT)
 endif()
-# The resources, before ofx_deploy_bundle (below): the icon, the licences of the plug-in and G'MIC
-# (COPYING: dual CeCILL-C / CeCILL v2; COMMERCIAL builds use CeCILL-C); COMMERCIAL: the CeCILL-B
-# licence of the community files without a licence in their header; pocketfft's licence.
-set(GMIC_RESOURCES GMIC_OFX/GMIC.png COPYING Licence_CeCILL-C_V1-en.txt Licence_CeCILL_V2-en.txt)
-if(OFX_LICENSE STREQUAL "COMMERCIAL")
-  list(APPEND GMIC_RESOURCES Licence_CeCILL-B_V1-en.txt)
+# The resources, before ofx_deploy_bundle (below): the icon; the licences of the plug-in (COPYING:
+# dual CeCILL-C / CeCILL v2.0; COMMERCIAL builds use CeCILL-C); G'MIC's own COPYING, from its
+# tarball, as Licence_GMIC.txt: the texts of G'MIC's dual licence, CeCILL v2.1 (which GPL builds
+# take) and CeCILL-C; the CeCILL-B licence of the community files without a licence in their
+# header (gmic-community's include/COPYING), which both licences keep; GPL: the GNU GPL v3 (the
+# FSF's text), under which the bundle is conveyed, since it has GPL-3.0 community filters (see
+# README, "Licence"); pocketfft's licence.
+set(_gmic_copying "${GMIC_GENERATED_DIR}/Licence_GMIC.txt")
+if(NOT EXISTS "${_gmic_copying}.stamp" OR NOT EXISTS "${_gmic_copying}")
+  set(_old "")
+else()
+  file(READ "${_gmic_copying}.stamp" _old)
+endif()
+if(NOT _old STREQUAL GMICSRC_SHA256)
+  set(_dir "${CMAKE_BINARY_DIR}/gmic_copying")
+  file(REMOVE_RECURSE "${_dir}")
+  file(MAKE_DIRECTORY "${_dir}")
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xzf "${_gmic_tarball}" "${GMICSRCDIR}/COPYING"
+    WORKING_DIRECTORY "${_dir}" RESULT_VARIABLE _r)
+  if(NOT _r EQUAL 0 OR NOT EXISTS "${_dir}/${GMICSRCDIR}/COPYING")
+    message(FATAL_ERROR "Could not extract ${GMICSRCDIR}/COPYING from ${_gmic_tarball}")
+  endif()
+  configure_file("${_dir}/${GMICSRCDIR}/COPYING" "${_gmic_copying}" COPYONLY)
+  file(REMOVE_RECURSE "${_dir}")
+  file(WRITE "${_gmic_copying}.stamp" "${GMICSRC_SHA256}")
+endif()
+set(GMIC_RESOURCES GMIC_OFX/GMIC.png COPYING Licence_CeCILL-C_V1-en.txt Licence_CeCILL_V2-en.txt
+  "${_gmic_copying}" Licence_CeCILL-B_V1-en.txt)
+if(NOT OFX_LICENSE STREQUAL "COMMERCIAL")
+  list(APPEND GMIC_RESOURCES Licence_GPL-3.0.txt)
 endif()
 if(GMIC_FFT STREQUAL "pocketfft")
   list(APPEND GMIC_RESOURCES "${GMIC_GENERATED_DIR}/Licence_pocketfft.txt")
@@ -801,6 +949,23 @@ else()
   configure_file("${_pocketfft_licence}" "${GMIC_GENERATED_DIR}/Licence_pocketfft.txt" @ONLY NEWLINE_STYLE UNIX)
   set(_fft_module "")
 endif()
+# source_files.txt in the build directory: the sources that the build downloads (the G'MIC
+# tarball; the pocketfft header, before SupportExt's patches), as "<name><TAB><sha256><TAB><urls>"
+# lines for Natron's tools/license/source-archive.sh collect -f, which lists them in the
+# corresponding source of the bundles that CI publishes (see ci.yml). The name is the file's path
+# on Natron's source mirror, which carries its version.
+string(REPLACE ";" " " _urls "${GMICSRC_URLS}")
+set(_source_files "${GMICSRC}\t${GMICSRC_SHA256}\t${_urls}\n")
+if(GMIC_FFT STREQUAL "pocketfft")
+  # SupportExt's line for the header it fetches (SupportExt/cmake/pocketfft.cmake)
+  get_property(_pocketfft_source GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_SOURCE)
+  if(NOT _pocketfft_source)
+    message(FATAL_ERROR "SupportExt sets no SUPPORTEXT_POCKETFFT_SOURCE: update the SupportExt submodule "
+                        "(git submodule update)")
+  endif()
+  string(APPEND _source_files "${_pocketfft_source}\n")
+endif()
+file(WRITE "${PROJECT_BINARY_DIR}/source_files.txt" "${_source_files}")
 if(OFX_LICENSE STREQUAL "COMMERCIAL")
   target_compile_definitions(GMIC PRIVATE OFX_GMIC_COMMERCIAL)
 endif()

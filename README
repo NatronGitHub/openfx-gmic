@@ -4,7 +4,7 @@ openfx-gmic: G'MIC filters as OpenFX plug-ins
 openfx-gmic makes the filters of G'MIC (https://gmic.eu), an open-source image processing
 framework, available as OpenFX plug-ins, mainly for Natron (https://natrongithub.github.io).
 A single bundle, GMIC4.ofx.bundle with G'MIC 4.x, registers one plug-in per filter of the G'MIC
-standard library and its community filters: 1213 plug-ins with G'MIC 4.1.1 (840 in COMMERCIAL
+standard library and its community filters: 1143 plug-ins with G'MIC 4.1.1 (840 in COMMERCIAL
 builds). Changes since Natron 2.5 are in CHANGELOG.md.
 
 The bundle's name carries G'MIC's major version n (GMICn.ofx.bundle), so that bundles of
@@ -30,9 +30,39 @@ Dual-licensed, choose one of (see COPYING):
 COMMERCIAL builds (-DOFX_LICENSE=COMMERCIAL), made for Natron's COMMERCIAL builds, contain no GPL
 code: only code compatible with the CeCILL-C option (pocketfft is BSD-3-Clause, some filters
 CeCILL-B). The default (GPL) build also includes community filters under other licences
-(CeCILL-only, GPL, non-commercial: see gmic_stdlib_commercial.txt), and GPL builds may link FFTW
-(GPL) instead of pocketfft (FFT=fftw3). The licence texts are installed in the bundle's
-Contents/Resources. COMMERCIAL builds are not CI-tested, and are low priority.
+(CeCILL-only and GPL: see gmic_stdlib_commercial.txt), and GPL builds may link FFTW (GPL) instead
+of pocketfft (FFT=fftw3). Since some of those filters are GPL-3.0 code, the default build's
+bundle is distributed under the GNU GPL v3, and has its text (Licence_GPL-3.0.txt). It takes the
+plug-in under CeCILL v2.0, and G'MIC and most community files under CeCILL v2.0 or v2.1, whose
+article 5.3.4 allows the GPL; G'MIC's own COPYING, with the CeCILL v2.1 and CeCILL-C texts, is
+Licence_GMIC.txt. The licence texts are installed in the bundle's Contents/Resources. COMMERCIAL
+builds are not CI-tested, and are low priority.
+
+GPL builds leave out the G'MIC filters and commands whose licences add a further restriction to
+the GNU GPL v3, which its section 10 forbids:
+- all the filters and commands of Iain Fergusson's community file (iain_fergusson.gmic), under
+  Creative Commons BY-NC-SA 3.0 New Zealand (non-commercial use only); Blend [Median], which he
+  co-wrote for G'MIC's own library, stays;
+- the filters of other authors that use his commands: DOF Manipulation (Tom Keil), CeKoaSa 009
+  and Relief A (samj), Giniart Buzinga, Giniart Painting 2 and Giniart SZ (GiniArt), Dreamy
+  Abstraction and Dreamy Watercolour (Joan Rake), and Illustration Look (Sébastien Guyader and
+  David Tschumperlé);
+- samj's four commands that write an SVG drop-shadow filter under CC BY-SA 3.0, which is not
+  compatible with the GNU GPL v3 (only CC BY-SA 4.0 is, per the Free Software Foundation's list
+  of licences): samj_SVG_Symetries_A, samj_GUI_Test_Liste_Points_TSP,
+  samj_Test_Liste_Points_TSP and samj_Test_Liste_Points_TSP_Bezier. The plug-in already hid their
+  two filters, SVG Symetries A and SVG TSP, which write files.
+
+Seven community files have no licence in their header, so gmic-community's COPYING puts them
+under CeCILL-B: those of Andreas Påhlsson, Gentlemanbeggar, GiniArt, Jérome Ferrari, Marcos
+Capelini, PhotoComiX and Tom Keil. GPL builds keep them, taking CeCILL-B's credit requirement
+(its article 5.3.4) as author-attribution terms of the kind that section 7(b) of the GNU GPL v3
+allows. The Free Software Foundation's list of licences calls CeCILL-B incompatible with the GPL,
+because of that article's credit requirements and its "best efforts" clause. Every build has the
+CeCILL-B text (Licence_CeCILL-B_V1-en.txt).
+
+gmic_stdlib_gpl.txt is the exact list. COMMERCIAL builds have their own, larger list,
+gmic_stdlib_commercial.txt, since they also leave out the GPL and CeCILL-only filters.
 
 Getting the sources
 -------------------
@@ -120,14 +150,23 @@ Options:
   -DOFX_X86_64_V2=OFF.
 - OFX_USE_OPENMP: ON (default); OFX_LIBOMP_ROOT: libomp for Apple clang (default:
   MacPorts'; Homebrew: -DOFX_LIBOMP_ROOT=$(brew --prefix libomp)).
-- OFX_LICENSE: GPL (default) or COMMERCIAL (see "Licence"; gmic_stdlib_commercial.txt lists the
-  filters left out, and why); FFT: pocketfft (default, downloaded; BSD-3-Clause, as in openfx-misc)
-  or fftw3 (FFTW, opt-in, GPL builds only).
+- OFX_LICENSE: GPL (default) or COMMERCIAL (see "Licence"; gmic_stdlib_gpl.txt and
+  gmic_stdlib_commercial.txt list the filters each leaves out, and why); FFT: pocketfft
+  (default, downloaded; BSD-3-Clause, as in openfx-misc) or fftw3 (FFTW, opt-in, GPL builds only).
+- GMIC_STDLIB_GPL_CHECK: ON (default): a GPL build fails unless its standard library's text has
+  the SHA-256 of gmic_stdlib_gpl.txt; OFF for other filters than the release's (G'MIC's develop
+  branch). GPL builds make their standard library at configure time with a program built for the
+  target (Helpers/gmic_stdlib_zlib.cpp), so the build machine must be able to run the target's
+  programs; a cross-compiling GPL build runs it under CMAKE_CROSSCOMPILING_EMULATOR. So a GPL
+  build for MSVC ARM64 or Arm64EC can't be made on an x64 machine, nor one for arm64 on an Intel
+  Mac (CMake doesn't see these as cross-compiling). COMMERCIAL builds run a G'MIC interpreter
+  that they build with the build's compiler and its default architecture.
 - GMIC_TARBALL: a downloaded gmic_<version>.tar.gz, for offline builds; GMIC_DOWNLOAD_DIR: where
   to download it (default: the build directory).
-- SUPPORTEXT_POCKETFFT: a downloaded pocketfft_hdronly.h, for offline builds: the file at the
-  commit of SUPPORTEXT_POCKETFFT_COMMIT in SupportExt/cmake/pocketfft.cmake, checked against its
-  SUPPORTEXT_POCKETFFT_SHA256, unpatched (SupportExt patches a copy).
+- SUPPORTEXT_POCKETFFT: a downloaded pocketfft_hdronly.h, for offline builds: the file of the
+  source line of SupportExt/cmake/pocketfft.cmake (its SUPPORTEXT_POCKETFFT_SOURCE property: the
+  file's URL at the pinned commit and its SHA-256, which the build checks), unpatched (SupportExt
+  patches a copy).
 - GMIC_STATIC_DEPS: Linux only, ON (default): link zlib, libpng and FFTW statically; OFF: shared.
 - OFX_DEPLOY_BUNDLES=ON: on macOS, the install step copies the libraries into the bundle.
   GMICn.ofx targets macOS 14.0 by default (CMAKE_OSX_DEPLOYMENT_TARGET, MACOSX_DEPLOYMENT_TARGET),
@@ -146,9 +185,7 @@ Options:
   without these two tests.
 - GMIC_PLUGIN_LIST: ON (default unless cross-compiling without CMAKE_CROSSCOMPILING_EMULATOR) or
   OFF: ship the list of the plug-ins, which the build makes by loading the plug-in. Set it OFF
-  when the build machine can't load the plug-in but CMake doesn't see it as cross-compiling:
-  MSVC ARM64 or Arm64EC built on an x64 machine, or arm64 built on an Intel Mac. Without the
-  list, every plug-in is registered.
+  when the build machine can't load the plug-in. Without the list, every plug-in is registered.
 - GMIC_VCOMP_DLL: MSVC with OpenMP: the vcomp140.dll copied into the bundle (default: the
   redistributable one of the compiler, see below).
 
@@ -222,6 +259,9 @@ openfx-gmic-build-rocky9-testing.zip, openfx-gmic-build-macos-testing.zip and
 openfx-gmic-build-windows_msvc-testing.zip are the latest ones, and
 openfx-gmic-master-<OS>-<arch>-<YYYYMMDD>-<commit>.zip the dated ones, kept 30 days (the two
 newest of each platform are always kept). When a platform fails, its previous ones stay.
+Each zip also has SOURCES.txt, which says where the complete corresponding source code of the
+bundle is (Natron's source mirror on SourceForge), and sources/, the list of those sources; the
+release has the same SOURCES.txt next to each zip, as <zip name without .zip>.SOURCES.txt.
 
 Filters
 -------
@@ -781,7 +821,9 @@ they can be run by hand as that directory's README explains.
 - ctest --test-dir <build dir>/tests/regression runs tests/regression/CMakeLists.txt's tests:
   GMICn.ofx's unloading (plugin_unload; not on Windows), and, with FFT=pocketfft, GMIC_BUILD_CLI,
   Python 3 and timeout (or gtimeout), the repros of the local fixes of upstream bugs (patches/,
-  gmic_hotfixes.gmic: gmic_fix_tests.sh; not in COMMERCIAL builds), with gmic_cli.
+  gmic_hotfixes.gmic: gmic_fix_tests.sh; not in COMMERCIAL builds), with gmic_cli, and, in GPL
+  builds, that the built-in standard library has none of the filters and commands of
+  gmic_stdlib_gpl.txt and the text's SHA-256 that it gives (stdlib_gpl).
 - Natron-Tests' plugins/openfx-gmic/run_tests.sh runs the tests that need Natron (see its
   README.md).
 
@@ -800,6 +842,10 @@ CI also checks the build with these tools of .github/workflows:
   step fails when the file was made for another G'MIC release
   (-DGMIC_RENAMED_IDS_CHECK=OFF for other filters, e.g. G'MIC's develop branch), and the describe
   test when one of its new identifiers is no filter, or an old one is (RENAMED_IDS_CHECK=0 there).
+- stdlib_gpl_files.sh downloads the community files that gmic_stdlib_gpl.txt leaves out, at the
+  gmic-community commit of gmic_stdlib_commercial.txt, checks their SHA-256, and checks that the
+  commands they define are exactly the listed ones: run it on each G'MIC bump (see
+  gmic_sources.txt); it needs the network, and is not a CI step.
 - hotfix_compare.sh <describe log> <gmic_stdlib_community.h> checks that the plug-in and
   hotfix_blocks.py (gmic_fix_tests.sh's selection) apply the same hot fixes; the log is that of
   describe_plugins.sh with OFX_GMIC_TEST_LOG_HOTFIXES=1 and DESCRIBE_LOG=<file>.

@@ -34,10 +34,11 @@ run_test() {
 
 # shared zlib and libpng (GMIC_STATIC_DEPS=OFF): the bundle is tested, not shipped; the list of
 # the renamed filters (gmic_renamed_ids.txt) is the pinned release's, not checked against develop's
-# filters (GMIC_RENAMED_IDS_CHECK=OFF here, RENAMED_IDS_CHECK=0 for the describe test)
+# filters (GMIC_RENAMED_IDS_CHECK=OFF here, RENAMED_IDS_CHECK=0 for the describe test), and the GPL
+# standard library's text is not the release's (GMIC_STDLIB_GPL_CHECK=OFF)
 # shellcheck disable=SC2016
 run_test build sh -c 'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DOFX_CXX_STANDARD=17 \
-    -DGMIC_DOWNLOAD_DIR="$PWD" -DGMIC_STATIC_DEPS=OFF -DGMIC_BUILD_TESTS=ON -DGMIC_RENAMED_IDS_CHECK=OFF &&
+    -DGMIC_DOWNLOAD_DIR="$PWD" -DGMIC_STATIC_DEPS=OFF -DGMIC_BUILD_TESTS=ON -DGMIC_RENAMED_IDS_CHECK=OFF -DGMIC_STDLIB_GPL_CHECK=OFF &&
     cmake --build build -j4 && cmake --install build --prefix install' || exit 1
 cp "$TREE/build/gmic/gmic_stdlib_community.h" "$RESULTS/"
 stdlib=build/gmic/gmic_stdlib_community.h

@@ -44,3 +44,21 @@ if(TARGET gmic_cli AND NOT OFX_LICENSE STREQUAL "COMMERCIAL")
     message(WARNING "gmic_fix_tests not registered: it needs Python 3 and timeout (or gtimeout)")
   endif()
 endif()
+
+# stdlib_gpl (GPL builds): the standard library that the build compiles in has none of the commands
+# and filters of gmic_stdlib_gpl.txt (parts of G'MIC's library whose licence GPL-3.0 does not
+# allow), and its text has the SHA-256 that gmic_stdlib_gpl.txt gives, the same on every platform.
+# It runs with the patches' sh (GMIC_PATCH_SH) and the configure-time tool that decompresses the
+# library (GMIC_STDLIB_TOOL, under the cross-compiling emulator if any: GMIC_STDLIB_TOOL_RUN).
+# GMIC_STDLIB_GPL_CHECK=OFF (G'MIC's develop branch): no SHA-256 check. The community files that the
+# list comes from are checked on a G'MIC bump, by .github/workflows/stdlib_gpl_files.sh (network).
+if(OFX_LICENSE STREQUAL "GPL")
+  set(_ver "")
+  if(GMIC_STDLIB_GPL_CHECK)
+    set(_ver "${GMICVER}")
+  endif()
+  add_test(NAME stdlib_gpl COMMAND "${GMIC_PATCH_SH}" "${CMAKE_CURRENT_SOURCE_DIR}/stdlib_gpl_test.sh"
+    "${GMIC_SRC_DIR}/gmic_stdlib_community.h" "${PROJECT_SOURCE_DIR}/gmic_stdlib_gpl.txt" "${_ver}"
+    ${GMIC_STDLIB_TOOL_RUN} "${GMIC_STDLIB_TOOL}")
+  set_tests_properties(stdlib_gpl PROPERTIES TIMEOUT 120)
+endif()
