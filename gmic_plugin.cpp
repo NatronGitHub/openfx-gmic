@@ -2183,7 +2183,10 @@ static int upscaledOffset(int offset, int size, int downsampled)
 }
 
 // G'MIC-Qt's default preview timeout, in seconds (Settings::previewTimeout()), given to the filters
-// in _preview_timeout for a press (kPress)
+// in _preview_timeout for a press (kPress). G'MIC-Qt only gives it to the filter, which may stop
+// itself then (e.g. the standard library's gui_split_preview, through apply_timeout), and applies
+// the status of a preview that comes later; the plug-in's run after an edit stops a little after
+// it (see pluginRunStatus)
 static const int kPreviewTimeout = 16;
 
 // The whole command line: the filter's command (main or preview), with the variables G'MIC-Qt
@@ -2508,6 +2511,18 @@ static DWORD WINAPI gmicCallThread(LPVOID arg)
 // the message id of the progress of a run for the status (HostProgress::Mode::kPress)
 static const char* const kStatusProgressId = "eu.gmic.status";
 
+// OFX_GMIC_TEST_CANCEL_POLLS=N (a test aid, N > 0): the run of a press or after an edit is
+// cancelled at its Nth progress update, as if the user pressed the host's Cancel (hostDemo's never
+// cancels); 0 (unset): never
+static int testCancelPolls()
+{
+	static const int polls = [] {
+		const char* const v = std::getenv("OFX_GMIC_TEST_CANCEL_POLLS");
+		return v ? std::max(0, std::atoi(v)) : 0;
+	}();
+	return polls;
+}
+
 class HostProgress
 {
 public:
@@ -2564,13 +2579,15 @@ public:
 			if (press || t != _last) {
 				const bool goOn = _effect.progressUpdate(t);
 				_last = t;
-				if (press && !goOn) _cancelled = true;
+				if (press && (!goOn || (testCancelPolls() > 0 && ++_updates == testCancelPolls()))) _cancelled = true;
 			}
 		} catch (...) {
 			_failed = true; // no more progress for this render (progressEnd() is still called if started)
 		}
 		return _cancelled;
 	}
+	// the user cancelled the run of a press (Mode::kPress only)
+	bool cancelled() const noexcept { return _cancelled; }
 
 private:
 	OFX::ImageEffect& _effect;
@@ -2579,6 +2596,7 @@ private:
 	bool _started = false;
 	bool _failed = false;
 	bool _cancelled = false; // (Mode::kPress)
+	int _updates = 0; // (Mode::kPress, for testCancelPolls)
 	double _last = -1.; // the last value given to the host
 	double _start = 0.;
 	double _size = 1.;
@@ -2678,7 +2696,7 @@ static int gmicCallAbortable(OFX::ImageEffect& effect, HostProgress& hostProgres
 		while (!d.cond.wait_for(lock, std::chrono::milliseconds(50), [&d] { return d.done; })) {
 			lock.unlock();
 			if (!*aborted && (effect.abort() || hostProgress.update(progress))) {
-				*aborted = true; // (hostProgress: the user cancelled a press)
+				*aborted = true;
 			}
 			if (*aborted) {
 				// set it on every poll: G'MIC resets the flag when its interpreter starts
@@ -3587,6 +3605,9 @@ struct TimedCall
 	// gmicCallAbortable, which gmic-qt shares; a stale value only delays the stop by one of G'MIC's
 	// checks)
 	bool isAbort = false;
+	// G'MIC's progress index, written by G'MIC and read by the caller (the same upstream design as
+	// isAbort, see gmicCallAbortable): only with a HostProgress (see gmicCallTimed)
+	float progress = -1.f;
 	std::shared_ptr<const void> owner;
 	const void* plugin = nullptr; // the plug-in that the run is for (only compared: abandonedRunGoing)
 };
@@ -3604,9 +3625,10 @@ static DWORD WINAPI gmicTimedCallThread(LPVOID arg)
 }
 
 // The runs of gmicCallTimed whose callers stopped waiting: each stops at G'MIC's next check of its
-// abort flag. While one of a plug-in's runs goes on, the plug-in's next probes don't start
+// abort flag: probes, and runs for the status after an edit (pluginRunStatus). While one of a
+// plug-in's runs goes on, the plug-in's next probes and runs after an edit don't start
 // (abandonedRunGoing): on a host that G'MIC's runs already overload, a drag would otherwise start
-// one more run at each step, each holding the host for the whole limit. Each probe joins those
+// one more run at each step, each holding the host for the whole limit. Each of them joins those
 // that are done, and sets the flag of the others again (G'MIC resets it when its interpreter
 // starts); the binary's last unload joins them all (pluginJoinAbandonedRuns), before the host
 // unloads the binary whose code they run. Never destroyed: at exit, the runs' data would be freed
@@ -3696,10 +3718,14 @@ static void abandonRun(GmicWorker worker, std::shared_ptr<TimedCall> t) noexcept
 // at most kStopGrace after the deadline: if G'MIC has not stopped by then, it returns -1 with
 // *timedOut, and the run finishes in the background, which must not touch the caller's frame:
 // owner must own all that call points to (the images, *call.options, the command line...), which
-// the caller then leaves alone; plugin is the plug-in that the run is for (abandonedRunGoing).
+// the caller then leaves alone; filter is the filter that the run is for (abandonedRunGoing, and
+// the log line of a run left in the background). With hostProgress (the runs for the status,
+// HostProgress::Mode::kPress), every poll updates the host's progress, and the user's Cancel stops
+// the run as the deadline does (then hostProgress->cancelled(), and *timedOut stays false): it also
+// returns at most kStopGrace after the Cancel. Deadline::max(): no deadline, only the Cancel.
 // Throws std::system_error if no thread can be started (the caller's thread would have no bound).
 static int gmicCallTimed(const GmicCall& call, Deadline deadline, bool* timedOut, std::shared_ptr<const void> owner,
-	const void* plugin)
+	const EffectData& filter, HostProgress* hostProgress = nullptr)
 {
 	*timedOut = false;
 	if (std::chrono::steady_clock::now() >= deadline) {
@@ -3712,25 +3738,37 @@ static int gmicCallTimed(const GmicCall& call, Deadline deadline, bool* timedOut
 	t->d.result = -1;
 	t->d.done = false;
 	t->owner = std::move(owner);
-	t->plugin = plugin;
+	t->plugin = &filter;
 	options->p_is_abort = &t->isAbort;
-	options->p_progress = NULL;
+	options->p_progress = hostProgress ? &t->progress : NULL;
 	GmicWorker worker;
 	auto workerShare = std::make_unique<std::shared_ptr<TimedCall>>(t);
 	if (!worker.start(gmicTimedCallThread, workerShare.get())) {
 		options->p_is_abort = NULL;
+		options->p_progress = NULL;
 		throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again), "no thread could be started");
 	}
 	workerShare.release(); // (the worker's now: gmicTimedCallThread)
 	bool done = false;
+	// when the run is asked to stop: its deadline, or the user's Cancel (also one before the run)
+	Deadline stop = (hostProgress && hostProgress->cancelled()) ? std::chrono::steady_clock::now() : deadline;
 	try {
 		std::unique_lock<std::mutex> lock(t->d.mutex);
 		while (!t->d.cond.wait_for(lock, std::chrono::milliseconds(50), [&t] { return t->d.done; })) {
+			if (hostProgress && !hostProgress->cancelled()) {
+				// (the host's code, which may process its events: not under the run's lock, C++ Core
+				// Guidelines CP.22)
+				lock.unlock();
+				const bool cancelled = hostProgress->update(t->progress);
+				lock.lock();
+				if (cancelled) stop = std::min(stop, std::chrono::steady_clock::now());
+				if (t->d.done) break;
+			}
 			const auto now = std::chrono::steady_clock::now();
-			if (now >= deadline) {
-				*timedOut = true;
+			if (now >= stop) {
+				if (now >= deadline) *timedOut = true;
 				t->isAbort = true; // (on every poll: G'MIC resets the flag when its interpreter starts)
-				if (now >= deadline + kStopGrace) break;
+				if (now >= stop + kStopGrace) break;
 			}
 		}
 		done = t->d.done;
@@ -3738,15 +3776,19 @@ static int gmicCallTimed(const GmicCall& call, Deadline deadline, bool* timedOut
 		t->isAbort = true;
 		worker.join();
 		options->p_is_abort = NULL;
+		options->p_progress = NULL;
 		throw;
 	}
 	if (!done) {
-		// (options->p_is_abort stays set: the worker may not have read it yet)
+		// (options->p_is_abort and p_progress stay set: the worker may not have read them yet)
 		abandonRun(worker, t);
+		gmicLog("G'MIC: %s: a stopped run has not ended %d s later: it goes on in the background\n", filter.name.c_str(),
+		        (int)kStopGrace.count());
 		return -1;
 	}
 	worker.join();
 	options->p_is_abort = NULL;
+	options->p_progress = NULL;
 	if (t->d.exception) std::rethrow_exception(t->d.exception);
 	return t->d.result;
 }
@@ -3989,8 +4031,8 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 	}
 	if (abandonedRunGoing(&effectData)) {
 		run.transient = run.timedOut = run.capped = true;
-		gmicLog("G'MIC: %s: an earlier run that measures the result's size is still going past its limit: the output "
-		        "keeps Source's size\n", effectData.name.c_str());
+		gmicLog("G'MIC: %s: an earlier run of the filter, which was stopped, is still running: the output keeps Source's size\n",
+		        effectData.name.c_str());
 		return result;
 	}
 	SequenceData* const sequenceDataP = &probe;
@@ -4061,7 +4103,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 			call.options = &instance.options();
 			call.stateOut = &data->state;
 			call.results = GmicResults::kDiscard;
-			previewDone = runDone(gmicCallTimed(call, run.deadline, &timedOut, data, &effectData));
+			previewDone = runDone(gmicCallTimed(call, run.deadline, &timedOut, data, effectData));
 			if (timedOut) return result; // (data is the run's, if it goes on)
 		}
 		data->cmd = threads + fullCommand(sequenceDataP, globalDataP, &instance, nofImages, preview ? GmicRun::kPreview : GmicRun::kMain,
@@ -4073,7 +4115,7 @@ static ProbeResult probeRun(SequenceData& probe, const GlobalData* globalDataP, 
 		call.maxImages = (unsigned int)out.images.size();
 		call.options = &instance.options();
 		if (previewDone) call.persistentIn = std::make_shared<const string>(std::move(data->state.persistent));
-		const int status = gmicCallTimed(call, run.deadline, &timedOut, data, &effectData);
+		const int status = gmicCallTimed(call, run.deadline, &timedOut, data, effectData);
 		// (timedOut: data is the run's, if it goes on; else, with status 0, the results, freed with
 		// data, also if discarded)
 		if (!runDone(status)) {
@@ -5003,7 +5045,10 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 	if (runGmic) {
 		// counted until the G'MIC runs (the preview command first, if any, and the main command)
 		// are done, on every path; the thread count is added after the cache key was made (see
-		// gmicThreadsPrefix), and is the same for both runs
+		// gmicThreadsPrefix), and is the same for both runs. The runs left in the background that
+		// have ended are joined first (which doesn't wait for the others), so that their count
+		// (StatusRunData) no longer lowers this render's share.
+		joinAbandonedRuns(false);
 		const RunningRender running;
 		const string threads = gmicThreadsPrefix();
 		// one progress for the render: the preview run takes the first half of it
@@ -5203,7 +5248,7 @@ bool pluginProcess(SequenceData& sequenceData, const GlobalData& globalData, Gmi
 						  "frame stays cropped or padded until the next edit.";
 					if (predicted.capped) {
 						// (more time doesn't help: the earlier run must end first)
-						geometryWarning += " An earlier measurement of this filter's result size was still running past its time limit.";
+						geometryWarning += " An earlier run of this filter, which was stopped, was still running.";
 					} else if (predicted.timedOut) {
 						// (not after a failed probe: more time doesn't help there)
 						geometryWarning += " It took too long: raise Size Prediction Limit (Advanced Options) to measure it.";
@@ -5380,7 +5425,26 @@ static vector<std::pair<int, DisplayStatus>> statusDisplay(const vector<std::opt
 	return display;
 }
 
-GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& globalData, GmicPersistent* persistent, OFX::ImageEffect& effect)
+// What the G'MIC run of pluginRunStatus uses (see gmicCallTimed: a run that doesn't stop in time,
+// after its deadline or a Cancel, keeps it until it is done): the images, its own copies of the
+// inputs, the options (its own: a render of the same instance may run at the same time; after
+// customCommands, which they point into), the command line, the state that it leaves, and its
+// count in gRunningRenders (for the thread count of the renders that start meanwhile), until it is
+// joined: when it ends, by the next render, probe or edit, or at the last unload
+struct StatusRunData
+{
+	RunningRender running; // (first: counted before gmicThreadsPrefix)
+	std::vector<gmic_interface_image> images;
+	unsigned int nofImages = 0;
+	std::vector<std::vector<float>> buffers;
+	string customCommands;
+	GmicInstanceData instance;
+	string cmd;
+	GmicRunState state;
+};
+
+GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& globalData, GmicPersistent* persistent, OFX::ImageEffect& effect,
+	bool press)
 {
 	// (the names used by the PARAM_* macros)
 	SequenceData* const sequenceDataP = &sequenceData;
@@ -5394,8 +5458,19 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 		run.warning = "the filter has no preview command (\"_none_\"), which a press runs: nothing done.";
 		return run;
 	}
-	std::vector<gmic_interface_image> images((size_t)std::max(1, globalDataP->nofInputs));
-	unsigned int nofImages = gmicInputImages(sequenceDataP, globalDataP, images.data());
+	// after an edit: no run while one of the filter's runs goes on in the background (see
+	// abandonedRunGoing). A press, which the user asks for, always runs.
+	if (!press && abandonedRunGoing(&effectData)) {
+		run.timedOut = true;
+		gmicLog("G'MIC: %s: an earlier run of the filter, which was stopped, is still running: no run for the status "
+		        "after this edit, the parameters keep their values\n", effectData.name.c_str());
+		return run;
+	}
+	const auto data = std::make_shared<StatusRunData>();
+	std::vector<gmic_interface_image>& images = data->images;
+	images.resize((size_t)std::max(1, globalDataP->nofInputs));
+	unsigned int& nofImages = data->nofImages;
+	nofImages = gmicInputImages(sequenceDataP, globalDataP, images.data());
 	if (nofImages == 0) return run; // no Source image
 	// G'MIC-Qt's preview image: the inputs, all scaled by the same factor so that the largest one
 	// fits in kPressPreviewSize pixels (fullCommand then gives its size in _preview_width...), each
@@ -5405,7 +5480,8 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	// whose preview is of the full image ("*", PreviewFactor::FullImage): G'MIC-Qt previews it on
 	// the inputs at full size (GmicProcessor::execute(), previewFromFullImage).
 	SequenceData proxy = sequenceData;
-	std::vector<std::vector<float>> proxyBuffers(nofImages);
+	std::vector<std::vector<float>>& proxyBuffers = data->buffers;
+	proxyBuffers.resize(nofImages);
 	{
 		int extent = 0;
 		for (unsigned int i = 0; i < nofImages; ++i) {
@@ -5437,8 +5513,19 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 				w.origin_x = source.origin_x + scaledOffset(dx, factor);
 				w.origin_y = sourceTop - scaledOffset(dy, factor) - ph;
 			}
-			nofImages = gmicInputImages(&proxy, globalDataP, images.data());
 		}
+		// the run's own copies of the inputs that are not scaled down (images of at most
+		// kPressPreviewSize pixels, or a full-image preview's): those are the host's images, valid
+		// only during the action, which a run left in the background outlives (see StatusRunData).
+		// G'MIC copies its inputs too, but on the worker thread, which may not have done so when
+		// the caller stops waiting.
+		for (unsigned int i = 0; i < nofImages; ++i) {
+			World& w = proxy.inWorld[i];
+			if (!proxyBuffers[i].empty() || w.width <= 0 || w.height <= 0) continue;
+			proxyBuffers[i].assign(w.data, w.data + (size_t)w.width * (size_t)w.height * 4);
+			w.data = proxyBuffers[i].data();
+		}
+		nofImages = gmicInputImages(&proxy, globalDataP, images.data());
 	}
 	// (issue #313) the layers' names with their pos(dx,dy), as for a render (pluginProcess)
 	nameInputImages(&proxy, globalDataP, nofImages, images.data());
@@ -5447,25 +5534,51 @@ GmicStatusRun pluginRunStatus(SequenceData& sequenceData, const GlobalData& glob
 	PersistentRun persistentRun(persistent, &proxy, globalDataP, nofImages);
 	// options of its own (and so an error message of its own): a render of the instance may run at
 	// the same time (the host calls the instance changed action from its main thread)
-	GmicInstanceData instanceData;
+	GmicInstanceData& instanceData = data->instance;
 	instanceData.options().no_inplace_processing = true;
-	// the custom commands, set in the options by fullCommand(): valid until the G'MIC call returns
-	// (instanceData, which points to them, is not used after that)
-	string customCommands;
-	GmicRunState state;
+	// (the custom commands, set in the options by fullCommand())
+	string& customCommands = data->customCommands;
+	GmicRunState& state = data->state;
 	{
-		const RunningRender running; // for gmicThreadsPrefix
-		// (after an edit or a press: the user's folders, as in G'MIC-Qt, see ScratchFolders)
-		const string cmd = gmicThreadsPrefix() +
+		// (after an edit or a press: the user's folders, as in G'MIC-Qt, see ScratchFolders; data's
+		// RunningRender is counted)
+		data->cmd = gmicThreadsPrefix() +
 			fullCommand(&proxy, globalDataP, &instanceData, nofImages, GmicRun::kPress, customCommands);
 		// (the user's Cancel stops the run: see HostProgress)
 		HostProgress hostProgress(effect, effectData.name, HostProgress::Mode::kPress);
-		const GmicCall call = previewStateCall(cmd, &nofImages, images.data(), (unsigned int)images.size(), &instanceData.options(), &state,
-		                                       persistentRun.value());
-		bool aborted = false;
-		const int result = gmicCallAbortable(effect, hostProgress, call, &aborted);
-		if (aborted) {
+		const GmicCall call = previewStateCall(data->cmd, &nofImages, images.data(), (unsigned int)images.size(), &instanceData.options(),
+		                                       &state, persistentRun.value());
+		// On the host's main thread, which is never held more than kStopGrace after the user's Cancel
+		// (then the run finishes in the background, see gmicCallTimed), as G'MIC-Qt, which never
+		// waits for an aborted run. A press, which the user asks for, has no deadline, as G'MIC-Qt's
+		// Apply. A run after an edit, at every edit (a drag's steps included), is stopped kStopGrace
+		// after the _preview_timeout that the filter gets, so that a filter that stops itself then
+		// keeps its status; a run that timed out may have been stopped half-way, and its status is
+		// discarded.
+		const Deadline deadline = press ? Deadline::max() :
+			std::chrono::steady_clock::now() + std::chrono::seconds(kPreviewTimeout) + kStopGrace;
+		// (a Cancel at the progress's start: no run)
+		if (hostProgress.cancelled()) {
 			run.cancelled = true;
+			return run;
+		}
+		bool timedOut = false;
+		int result = -1;
+		try {
+			result = gmicCallTimed(call, deadline, &timedOut, data, effectData, &hostProgress);
+		} catch (const std::system_error& e) {
+			run.error = e.what();
+			gmicLog("G'MIC: %s: the run for the status failed (%s)\n", effectData.name.c_str(), e.what());
+			return run;
+		}
+		if (hostProgress.cancelled()) {
+			run.cancelled = true;
+			return run;
+		}
+		if (timedOut) {
+			run.timedOut = true;
+			gmicLog("G'MIC: %s: the run for the status after an edit took more than %d s: stopped, the parameters keep "
+			        "their values\n", effectData.name.c_str(), kPreviewTimeout + (int)kStopGrace.count());
 			return run;
 		}
 		if (result != 0) {

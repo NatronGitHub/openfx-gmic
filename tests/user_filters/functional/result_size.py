@@ -195,7 +195,7 @@ STUCK_BOUND = 24.0
 # the least run time of hostDemo: its unload waits for the stuck probe's 30 s
 STUCK_JOINED = 28.0
 # a probe that didn't run because an earlier run of the filter was still going
-STILL_GOING_NOTE = 'is still going past its limit'
+STILL_GOING_NOTE = 'which was stopped, is still running'
 PERCENT_PLUGIN = 'eu.gmic.UserFilePercent'
 # not exact fractions of the input's size: refined with a margin, never a warning
 PERCENTS = (10.0, 70.0)

@@ -25,6 +25,15 @@ the user filter file only). With a copy of the standard library before the filte
 --stdlib), the press of Premade Palette's Export Palette, whose status also gives its Output
 Location back, must export into that folder. Outside Windows, these folders have a backslash in
 their names, as Windows paths have: the status must give them back as they are.
+User File Status Stuck's run for the status after an edit is stuck for 40 s, where G'MIC sees
+that it was stopped only at the end: the plug-in must give up about 4 s after G'MIC-Qt's 16 s
+preview timeout (its timeout line within STUCK_STATUS_BOUND of hostDemo's start, not after 40 s),
+with the host's progress updated meanwhile, Level keep its value, and hostDemo exit cleanly, its
+unload waiting for the run that goes on (STUCK_STATUS_JOINED: about 40 s). User File Press Stuck's
+press is stuck for 15 s the same way, and cancelled after about 1 s (OFX_GMIC_TEST_CANCEL_POLLS,
+since hostDemo never cancels): the plug-in must give up about 2 s after the Cancel (within
+STUCK_PRESS_BOUND), Level keep its value, and the unload wait for the run (STUCK_PRESS_JOINED).
+With the user filter file only (once: about 55 s).
 """
 import os
 import shutil
@@ -89,6 +98,28 @@ PREMADE_PALETTE_PLUGIN = 'eu.gmic.PremadePalette'
 # backslashes, MSYS2 UCRT64's has '/', so only the native-Windows jobs check it there.
 BACKSLASH_FOLDER = '' if os.name == 'nt' else 'win\\'
 STATUS_EDIT = 'eu.gmic.UserFileStatusEdit'
+# (check_stuck_status) its status run after an edit is stuck for 40 s; its render's red is Level
+STATUS_STUCK = 'eu.gmic.UserFileStatusStuck'
+# the plug-in's log line when it gives up on the run for the status after an edit
+STATUS_TIMEOUT_NOTE = 'the run for the status after an edit took more than'
+# seconds from hostDemo's start to that line: the 16 s timeout, the plug-in's 2 s grace, and the
+# start, far below the run's 40 s. Only the plug-in's log lines (gmicLog: stderr, flushed) are
+# timed when written.
+STUCK_STATUS_BOUND = 30.0
+# the least run time of hostDemo: its unload waits for the stuck run's 40 s
+STUCK_STATUS_JOINED = 38.0
+# (check_stuck_press) its press is stuck for 15 s; its render's red is Level
+PRESS_STUCK = 'eu.gmic.UserFilePressStuck'
+# the test aid that cancels the run of a press or after an edit at its Nth progress update (one
+# every 50 ms: about 1 s)
+CANCEL_POLLS_VAR = 'OFX_GMIC_TEST_CANCEL_POLLS'
+CANCEL_POLLS = '20'
+# the plug-in's log line when it leaves a stopped run in the background
+BACKGROUND_NOTE = 'it goes on in the background'
+# seconds from hostDemo's start to that line: the Cancel after about 1 s, the 2 s grace, and the
+# start, far below the run's 15 s; and the least run time of hostDemo (its unload waits for them)
+STUCK_PRESS_BOUND = 10.0
+STUCK_PRESS_JOINED = 13.0
 STATUS_DOWN = 'eu.gmic.UserFileStatusDown'
 # User File Status Color: its render (Tint) and its colors' values, after a status whose colors
 # G'MIC-Qt ignores (their defaults)
@@ -219,6 +250,83 @@ def check_status_folders(host, plugins, work, ofxh_dir):
     return problems
 
 
+def check_stuck_status(host, plugins, work):
+    """Checks that a stuck run for the status after an edit holds the host only until its limit.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMICn.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if, after the edit, the run timed out within STUCK_STATUS_BOUND
+        of hostDemo's start, Level kept its value (the render's red too), and hostDemo exited
+        cleanly after STUCK_STATUS_JOINED at least (the unload joined the run).
+    """
+    name = '%s, -s Mode=1' % STATUS_STUCK
+    result = render_plugins.render(host, ['-s', 'Mode=1'], plugins, work, harness.TIMEOUT,
+                                   (STATUS_STUCK, harness.CONTEXT, ['Source']), timed_lines=True)
+    if result.problem:
+        return ['%s: %s %s' % (name, result.problem, ' '.join(result.errors))]
+    problems = ['%s: %s' % (name, p) for p in harness.check_output(result.report, (0.2, 0.0, 0.0))]
+    times = [t for t, line in result.line_times if STATUS_TIMEOUT_NOTE in line]
+    if not times:
+        problems.append('%s: the run for the status did not time out' % name)
+    elif times[0] > STUCK_STATUS_BOUND:
+        problems.append('%s: the run for the status gave up %.1f s after the start, expected at most %g s'
+                        % (name, times[0], STUCK_STATUS_BOUND))
+    progresses = [p for p in result.report.get('progress') or [] if p.get('id') == harness.STATUS_PROGRESS_ID]
+    if len(progresses) != 1 or not progresses[0].get('updates'):
+        problems.append('%s: the runs for the status had progresses %r, expected one with updates'
+                        % (name, progresses))
+    level = ((result.report.get('params') or {}).get('Level') or {}).get('value')
+    if not harness.same_value(level, 0.2):
+        problems.append('%s: Level is %r, expected 0.2 (the timed-out status must change nothing)' % (name, level))
+    if result.seconds < STUCK_STATUS_JOINED:
+        problems.append('%s: hostDemo exited after %.1f s: its unload did not wait for the run (%g s at least)'
+                        % (name, result.seconds, STUCK_STATUS_JOINED))
+    if not problems:
+        print('%s: the stuck run for the status gave up after %.1f s' % (STATUS_STUCK, times[0]))
+    return problems
+
+
+def check_stuck_press(host, plugins, work):
+    """Checks that a stuck run of a press, cancelled, holds the host only until a little after the Cancel.
+
+    Args:
+        host: the path of hostDemo.
+        plugins: the directory with GMICn.ofx.bundle.
+        work: the work directory, with the user file installed.
+
+    Returns:
+        A list of problems, empty if, after the Cancel, the run went on in the background within
+        STUCK_PRESS_BOUND of hostDemo's start, Level kept its value (the render's red too), and
+        hostDemo exited cleanly after STUCK_PRESS_JOINED at least (the unload joined the run).
+    """
+    name = '%s, -s Press, %s=%s' % (PRESS_STUCK, CANCEL_POLLS_VAR, CANCEL_POLLS)
+    result = render_plugins.render(host, ['-s', 'Press'], plugins, work, harness.TIMEOUT,
+                                   (PRESS_STUCK, harness.CONTEXT, ['Source']),
+                                   extra_env={CANCEL_POLLS_VAR: CANCEL_POLLS}, timed_lines=True)
+    if result.problem:
+        return ['%s: %s %s' % (name, result.problem, ' '.join(result.errors))]
+    problems = ['%s: %s' % (name, p) for p in harness.check_output(result.report, (0.2, 0.0, 0.0))]
+    times = [t for t, line in result.line_times if BACKGROUND_NOTE in line]
+    if not times:
+        problems.append('%s: the cancelled run did not go on in the background' % name)
+    elif times[0] > STUCK_PRESS_BOUND:
+        problems.append('%s: the cancelled run was left %.1f s after the start, expected at most %g s'
+                        % (name, times[0], STUCK_PRESS_BOUND))
+    level = ((result.report.get('params') or {}).get('Level') or {}).get('value')
+    if not harness.same_value(level, 0.2):
+        problems.append('%s: Level is %r, expected 0.2 (the cancelled status must change nothing)' % (name, level))
+    if result.seconds < STUCK_PRESS_JOINED:
+        problems.append('%s: hostDemo exited after %.1f s: its unload did not wait for the run (%g s at least)'
+                        % (name, result.seconds, STUCK_PRESS_JOINED))
+    if not problems:
+        print('%s: the cancelled run was left after %.1f s' % (PRESS_STUCK, times[0]))
+    return problems
+
+
 def check_premade_palette(host, plugins, work):
     """Checks that PREMADE_PALETTE_PLUGIN exports into the user's Output Location.
 
@@ -273,6 +381,8 @@ def run(ctx):
     problems += status_problems
     if ctx.user_file:
         problems += check_status_folders(ctx.host, ctx.plugins, ctx.work, ctx.ofxh_dir)
+        problems += check_stuck_status(ctx.host, ctx.plugins, ctx.work)
+        problems += check_stuck_press(ctx.host, ctx.plugins, ctx.work)
     return problems
 
 
