@@ -957,10 +957,13 @@ endif()
 string(REPLACE ";" " " _urls "${GMICSRC_URLS}")
 set(_source_files "${GMICSRC}\t${GMICSRC_SHA256}\t${_urls}\n")
 if(GMIC_FFT STREQUAL "pocketfft")
-  # (the URL of SupportExt's fetch, in its cmake/pocketfft.cmake)
-  string(APPEND _source_files "pocketfft/${SUPPORTEXT_POCKETFFT_COMMIT}/pocketfft_hdronly.h\t"
-    "${SUPPORTEXT_POCKETFFT_SHA256}\t"
-    "https://raw.githubusercontent.com/mreineck/pocketfft/${SUPPORTEXT_POCKETFFT_COMMIT}/pocketfft_hdronly.h\n")
+  # SupportExt's line for the header it fetches (SupportExt/cmake/pocketfft.cmake)
+  get_property(_pocketfft_source GLOBAL PROPERTY SUPPORTEXT_POCKETFFT_SOURCE)
+  if(NOT _pocketfft_source)
+    message(FATAL_ERROR "SupportExt sets no SUPPORTEXT_POCKETFFT_SOURCE: update the SupportExt submodule "
+                        "(git submodule update)")
+  endif()
+  string(APPEND _source_files "${_pocketfft_source}\n")
 endif()
 file(WRITE "${PROJECT_BINARY_DIR}/source_files.txt" "${_source_files}")
 if(OFX_LICENSE STREQUAL "COMMERCIAL")

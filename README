@@ -163,9 +163,10 @@ Options:
   that they build with the build's compiler and its default architecture.
 - GMIC_TARBALL: a downloaded gmic_<version>.tar.gz, for offline builds; GMIC_DOWNLOAD_DIR: where
   to download it (default: the build directory).
-- SUPPORTEXT_POCKETFFT: a downloaded pocketfft_hdronly.h, for offline builds: the file at the
-  commit of SUPPORTEXT_POCKETFFT_COMMIT in SupportExt/cmake/pocketfft.cmake, checked against its
-  SUPPORTEXT_POCKETFFT_SHA256, unpatched (SupportExt patches a copy).
+- SUPPORTEXT_POCKETFFT: a downloaded pocketfft_hdronly.h, for offline builds: the file of the
+  source line of SupportExt/cmake/pocketfft.cmake (its SUPPORTEXT_POCKETFFT_SOURCE property: the
+  file's URL at the pinned commit and its SHA-256, which the build checks), unpatched (SupportExt
+  patches a copy).
 - GMIC_STATIC_DEPS: Linux only, ON (default): link zlib, libpng and FFTW statically; OFF: shared.
 - OFX_DEPLOY_BUNDLES=ON: on macOS, the install step copies the libraries into the bundle.
   GMICn.ofx targets macOS 14.0 by default (CMAKE_OSX_DEPLOYMENT_TARGET, MACOSX_DEPLOYMENT_TARGET),
