@@ -965,7 +965,11 @@ if(GMIC_FFT STREQUAL "pocketfft")
   endif()
   string(APPEND _source_files "${_pocketfft_source}\n")
 endif()
-file(WRITE "${PROJECT_BINARY_DIR}/source_files.txt" "${_source_files}")
+# (with LF line endings on every system: file(WRITE) writes CRLF on Windows, which the collect
+# step rejects; file(CONFIGURE) would also replace an @NAME@ or rewrite a "#cmakedefine" line,
+# which no name, URL or checksum here has)
+file(CONFIGURE OUTPUT "${PROJECT_BINARY_DIR}/source_files.txt" CONTENT "${_source_files}" @ONLY
+     NEWLINE_STYLE UNIX)
 if(OFX_LICENSE STREQUAL "COMMERCIAL")
   target_compile_definitions(GMIC PRIVATE OFX_GMIC_COMMERCIAL)
 endif()
