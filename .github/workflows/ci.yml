@@ -377,7 +377,10 @@ jobs:
       # ccache would never find gmic.cpp in its cache.
       # The weekly and on-demand runs, which also build the variants, have their own entries
       # ("-variants"), so that the per-push entries, which keep only what their run used (see "Save
-      # ccache"), don't drop the variants' objects.
+      # ccache"), don't drop the variants' objects; after a change to gmic_sources.txt, they take
+      # their own latest entry, then the new version's per-push one, before any entry whose name
+      # starts with ccache-linux- (also the other Linux jobs'). (In a per-push run, the first and
+      # third keys are the same, and so are the second and last.)
       - name: Restore ccache
         id: ccache
         uses: actions/cache/restore@v5
@@ -386,6 +389,7 @@ jobs:
           key: ccache-${{ github.job }}${{ env.BUILD_VARIANTS == 'true' && '-variants' || '' }}-${{ hashFiles('gmic_sources.txt') }}-${{ github.run_id }}
           restore-keys: |
             ccache-${{ github.job }}${{ env.BUILD_VARIANTS == 'true' && '-variants' || '' }}-${{ hashFiles('gmic_sources.txt') }}-
+            ccache-${{ github.job }}${{ env.BUILD_VARIANTS == 'true' && '-variants' || '' }}-
             ccache-${{ github.job }}-${{ hashFiles('gmic_sources.txt') }}-
             ccache-${{ github.job }}-
       - name: Zero the ccache statistics

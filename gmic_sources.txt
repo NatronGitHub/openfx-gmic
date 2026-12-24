@@ -13,8 +13,11 @@
 # and files).
 #
 # Read by CMakeLists.txt, .github/workflows/gmic_version.sh (GMICVER), gmic_develop_sources.sh
-# (which rewrites GMICVER, the checksum and the patch lists in a test checkout), the cache key of
-# .github/actions/gmic-sources, and openfx-misc's weekly CImg patch check
+# (which rewrites GMICVER, the checksum and the patch lists in a test checkout),
+# .github/workflows/renamed_ids.py (the checksums), tests/user_filters/user_filters_test.py
+# (GMICVER), the cache keys of .github/actions/gmic-sources and of ci.yml's ccache caches (linux,
+# linux-rocky9, windows-ucrt64), ci.yml's weekly-inputs job (the build key hashes the file), and
+# openfx-misc's weekly CImg patch check
 # (https://github.com/NatronGitHub/openfx-misc, .github/tools/check-cimg-patches.sh: CIMG_PATCHES,
 # GMICVER). Format, for all of them: "NAME = value", each assigned once, on one line (no
 # continuation), no variables; lists are separated by spaces; "#" starts a comment line.
