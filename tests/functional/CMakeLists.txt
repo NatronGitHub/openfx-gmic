@@ -55,6 +55,17 @@ endif()
 # major.minor)
 add_test(NAME check_versions COMMAND ${_sh} "${CMAKE_CURRENT_SOURCE_DIR}/check_versions_test.sh" "${PROJECT_SOURCE_DIR}")
 
+# publish_sources: the commands that ci.yml's sources and sources-prune jobs run with Natron's
+# source-archive.sh (.github/workflows/publish_sources.sh), on a fake. The script runs on an Ubuntu
+# runner only, so the test needs zip and unzip, and isn't registered on Windows.
+find_program(GMIC_ZIP zip)
+find_program(GMIC_UNZIP unzip)
+if(NOT WIN32 AND GMIC_ZIP AND GMIC_UNZIP)
+  add_test(NAME publish_sources COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/publish_sources_test.sh" "${PROJECT_SOURCE_DIR}")
+else()
+  message(STATUS "no zip and unzip, or Windows: publish_sources not registered")
+endif()
+
 # gmic_cli: G'MIC's command-line interpreter, built from the build's sources (the patched CImg.h
 # and gmic.cpp, and the build's standard library), for fft_smoke.sh and tests/regression's
 # gmic_fix_tests.sh. Only with FFT=pocketfft, the default (fft_smoke.sh checks it), and
