@@ -27,12 +27,18 @@ name: Continuous Integration
 # bundle (functional and regression tests, describe and render tests), and the run's URL, where
 # the other jobs' results are (the Ubuntu and MSYS2 tests).
 # Corresponding source (NatronGitHub/Natron#2664, Natron's sdk-source-mirror.rst, "The plug-in
-# repositories' bundles"): each package's zip also has SOURCES.txt, where its source is (Natron's
-# SourceForge mirror, folder openfx-gmic-<commit>), and sources/, the manifest of every source,
-# which the maintainer's "source-archive.sh stage" reads; the release has the same SOURCES.txt as
-# <package>.SOURCES.txt. Natron's tools/license/source-archive.sh collect -i writes them, and
-# check-static-lgpl.sh checks that no LGPL library is linked statically (on the bundle as
-# published: no job strips it), both from Natron's tools/license at NATRON_CI (never a copy).
+# repositories' bundles"): each package's zip also has SOURCES.txt, where its source is, and
+# sources/, the manifest of every source; the release has the same SOURCES.txt as
+# <package>.SOURCES.txt. Natron's tools/license/source-archive.sh collect -i writes them. The
+# source is on this repository's own releases (NatronGitHub/Natron#3092): the folder
+# openfx-gmic-<commit> on natron-sources, the upstream files on natron-sources-upstream-<N>, which
+# the sources job uploads (source-archive.sh publish, with this run's GITHUB_TOKEN) before
+# weekly-publish publishes the packages, and whose folders sources-prune deletes once no package
+# of their commit is published (prune -G, 30 days, as the packages); SourceForge is the second
+# copy (folder openfx-gmic-<commit>), which the maintainer uploads with "source-archive.sh stage".
+# Natron's check-static-lgpl.sh checks that no LGPL library is linked statically (on the bundle as
+# published: no job strips it). Both scripts come from Natron's tools/license at NATRON_CI (never
+# a copy).
 # - Linux and Windows are built without Natron's SDK (-N). They list the tarballs that the build
 #   downloads (build/source_files.txt, CMakeLists.txt) and those of the static zlib and libpng:
 #   build_static_deps.sh's on Linux, and on Windows the archives that vcpkg's ports fetch at the
@@ -147,16 +153,17 @@ on:
   # pushes to master (and tags) only: pull requests are built by the pull_request trigger,
   # so that each PR push is not built twice. Not the rolling natron_testing tag of the weekly
   # packages' pre-release, (re)created or moved by hand or by Natron's sdk_release.sh: its commit
-  # was already built. paths-ignore: the files that no job builds, runs or reads (the licences, the
-  # docs, the issue templates; not .gitattributes, which sets the line endings of the Windows
-  # checkouts); a push of only those starts no run. Pull requests and merge groups have no
-  # paths-ignore: a workflow that a path filter skips reports no check at all, and a required check
-  # that is never reported blocks the merge (and the merge queue) for good; their changes job finds
-  # the same files (IGNORED there, which must stay in sync with this list) and skips the build jobs,
-  # which then report success.
+  # was already built. Nor the tags of the releases of the sources (natron-sources,
+  # natron-sources-upstream-<N>), made by source-archive.sh or by hand. paths-ignore: the files
+  # that no job builds, runs or reads (the licences, the docs, the issue templates; not
+  # .gitattributes, which sets the line endings of the Windows checkouts); a push of only those
+  # starts no run. Pull requests and merge groups have no paths-ignore: a workflow that a path
+  # filter skips reports no check at all, and a required check that is never reported blocks the
+  # merge (and the merge queue) for good; their changes job finds the same files (IGNORED there,
+  # which must stay in sync with this list) and skips the build jobs, which then report success.
   push:
     branches: [ master ]
-    tags: [ '*', '!natron_testing' ]
+    tags: [ '*', '!natron_testing', '!natron-sources', '!natron-sources-upstream-*' ]
     paths-ignore:
       - COPYING
       - README
@@ -215,8 +222,9 @@ env:
   # against the pinned SHA-256; its id is an input of the weekly build key. The release keeps the
   # SDKs that a Natron branch pins, besides those of the last 30 days and the 2 newest of each
   # architecture: when Natron's RB-2.6 line changes, bump NATRON_CI within 30 days, or the download
-  # fails once the old SDK is pruned.
-  NATRON_CI: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
+  # fails once the old SDK is pruned. Its source-archive.sh has publish -R, published and prune -G,
+  # which the sources and sources-prune jobs run (NatronGitHub/Natron#3092).
+  NATRON_CI: e428927c4336bb501651a1afffe0f01de3a49e81
 
 jobs:
   # Which jobs run: every pull request once it is ready, not drafts (this job is skipped, and with
@@ -415,7 +423,8 @@ jobs:
           .github/workflows/check_linux_deps.sh install/OFX/Plugins/$GMIC_OFX.ofx.bundle
       # tests/functional (ctest): the filter parser and the point() arguments, without G'MIC; the FFT
       # filters on a non-power-of-two image (fft_smoke.sh), with gmic_cli, the build's G'MIC
-      # interpreter; the plug-in version check (check_versions_test.sh)
+      # interpreter; the plug-in version check (check_versions_test.sh); the commands of the sources
+      # and sources-prune jobs (publish_sources_test.sh)
       - name: Functional tests (ctest)
         run: ctest --test-dir build/tests/functional --output-on-failure --no-tests=error -V
       # tests/regression (ctest): the plug-in unloads (plugin_unload); the repros of the local fixes of
@@ -1745,41 +1754,132 @@ jobs:
   weekly-key:
     name: Weekly build key
     needs: weekly-inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e428927c4336bb501651a1afffe0f01de3a49e81
     with:
-      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
+      script_ref: e428927c4336bb501651a1afffe0f01de3a49e81
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
+
+  # The corresponding source of the packages (see "Corresponding source" above), before their
+  # publication, from the same pkg-* artifacts as weekly-publish: on master,
+  # publish_sources.sh publish runs Natron's source-archive.sh publish on the sources/ of every
+  # package, which uploads what this repository's natron-sources and natron-sources-upstream-<N>
+  # releases lack (pre-releases, created if missing), then checks every file. weekly-publish
+  # waits for it: no package is published before its source. On another branch (a dispatch), it
+  # only stages (source-archive.sh stage -G, read-only), as a check. (publish paces its uploads, 8 s
+  # each, and retries a request that GitHub refuses after 1, 5, 15 and 60 minutes.)
+  sources:
+    name: Corresponding source of the weekly packages
+    runs-on: ubuntu-24.04
+    needs: [weekly-inputs, weekly-key, linux-rocky9, macos, windows-bundle]
+    if: >-
+      !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      needs.weekly-inputs.result == 'success' && needs.weekly-key.result == 'success' &&
+      (needs.linux-rocky9.result == 'success' || needs.macos.result == 'success' ||
+       needs.windows-bundle.result == 'success')
+    timeout-minutes: 240
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows/publish_sources.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_CI }}
+          path: natron-ci
+          persist-credentials: false
+          sparse-checkout: tools/license/source-archive.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pkg-*
+          path: pkg
+      - name: Upload the packages' corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mode=stage
+          [ "$GITHUB_REF" = refs/heads/master ] && mode=publish
+          .github/workflows/publish_sources.sh $mode natron-ci/tools/license/source-archive.sh pkg
 
   # The publication, on master only, of the pkg-* artifacts of the run (the packages, uploaded
   # by the last steps of linux-rocky9, macos and windows-bundle, so only by an attempt of the job
   # that passed every step; a platform without one keeps its assets on natron_testing), with the
   # key (so only once weekly-key has passed); then the retention (the defaults: 30 days, the 2
   # newest of each platform kept). The other jobs (Ubuntu, MSYS2) don't hold back
-  # any package. The only job that writes. A job that got no runner is re-run with "gh run rerun
-  # --failed", which re-runs its dependents too (linux or windows re-runs macos) and this job: it
-  # publishes that platform, uploads the others' packages again, those of an earlier attempt
+  # any package. It waits for the sources job, which uploads their source first. A job that got no
+  # runner is re-run with "gh run rerun --failed", which re-runs its dependents too (linux or
+  # windows re-runs macos, then sources) and this job: it publishes that platform, uploads the
+  # others' packages again, those of an earlier attempt
   # included (the pkg-* artifacts are kept 14 days for that). Once a newer master run has
   # published, don't re-run an older one: it would put its packages back under the stable names;
   # dispatch a new run instead.
   weekly-publish:
     name: Publish the weekly packages
-    needs: [weekly-inputs, weekly-key, linux-rocky9, macos, windows-bundle]
+    needs: [weekly-inputs, weekly-key, sources, linux-rocky9, macos, windows-bundle]
     if: >-
       !cancelled() && github.ref == 'refs/heads/master' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
       needs.weekly-inputs.result == 'success' && needs.weekly-key.result == 'success' &&
+      needs.sources.result == 'success' &&
       (needs.linux-rocky9.result == 'success' || needs.macos.result == 'success' ||
        needs.windows-bundle.result == 'success')
     permissions:
       contents: write
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@6b5d127f2c4a2ba71fd087a40520823c80f462ba
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e428927c4336bb501651a1afffe0f01de3a49e81
     with:
-      script_ref: 6b5d127f2c4a2ba71fd087a40520823c80f462ba
+      script_ref: e428927c4336bb501651a1afffe0f01de3a49e81
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-key.outputs.inputs }}
       # the packages only (not weekly-*, which would match weekly_key.yml's weekly-key artifact)
       artifacts: pkg-*
       stable: ${{ needs.weekly-inputs.outputs.stable }}
+
+  # After the publication and its retention: publish_sources.sh prune runs Natron's
+  # source-archive.sh prune -G, which deletes the natron-sources folders uploaded more than 30
+  # days ago whose commit has no package left on the releases (source-archive.sh published: the
+  # SOURCES.txt and dated assets that weekly-publish's retention kept, the 2 newest of each
+  # platform included), never this run's, and never an upstream file. After weekly-publish, so
+  # that the list is the one after its retention, and a failure here (red, re-run with
+  # "gh run rerun --failed") never holds back a package. A failed or empty published list fails
+  # the job, and nothing is pruned. `published` warns about release assets that have no
+  # SOURCES.txt (bundles made before their source was collected); those warnings are expected.
+  # (Here, every week, those of the Natron-2.5.0-gmic-legacy release.)
+  sources-prune:
+    name: Prune the corresponding source
+    runs-on: ubuntu-24.04
+    needs: weekly-publish
+    if: ${{ !cancelled() && needs.weekly-publish.result == 'success' }}
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows/publish_sources.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v5
+        with:
+          repository: NatronGitHub/Natron
+          ref: ${{ env.NATRON_CI }}
+          path: natron-ci
+          persist-credentials: false
+          sparse-checkout: tools/license/source-archive.sh
+          sparse-checkout-cone-mode: false
+      - name: Prune the corresponding source of unpublished packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/workflows/publish_sources.sh prune natron-ci/tools/license/source-archive.sh
