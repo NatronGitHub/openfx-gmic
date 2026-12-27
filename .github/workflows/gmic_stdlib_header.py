@@ -8,6 +8,11 @@ do_gmic_stdlib_community.h) writes it with the gmic command line:
 array without a G'MIC interpreter, so that one can be built from G'MIC's develop branch, whose
 sources have no header (G'MIC's Makefile downloads it from gmic.eu).
 
+G'MIC defines the format (its serialize command, which gmic_stdlib_commercial.sh also runs
+through the gmic command line). This script re-implements it, as do Helpers/gmic_stdlib_zlib.cpp
+(the configure's C++ tool, which reads and writes) and tests/functional/render_plugins.py's
+stdlib_text_of() (reads); if G'MIC changes the format, the change is made in all three.
+
 usage: gmic_stdlib_header.py <command file> <output header> [--note <line>]...
 """
 import argparse
