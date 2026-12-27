@@ -256,6 +256,12 @@ def stdlib_text(stdlib_header):
 def stdlib_text_of(src):
     """The text of the G'MIC standard library that a gmic_stdlib_community.h embeds.
 
+    G'MIC defines the format (its serialize command, which gmic_stdlib_commercial.sh also runs
+    through the gmic command line). This function re-implements it, as do
+    Helpers/gmic_stdlib_zlib.cpp (the configure's C++ tool, which reads and writes, and reads only a
+    compressed 1xNx1x1 image of its size) and .github/workflows/gmic_stdlib_header.py (writes); if
+    G'MIC changes the format, the change is made in all three.
+
     Args:
         src: the text of the header, decoded as Latin-1. Its data_gmic array is a CImg-serialized
             image of the library, zlib-compressed if its second line gives the compressed size,

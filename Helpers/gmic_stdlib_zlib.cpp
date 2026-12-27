@@ -11,6 +11,13 @@
 //   gmic_stdlib_zlib deflate <.gmic> <output gmic_stdlib_community.h> [<comment line>...]
 //     writes the header, with the comment lines at its top (as .github/workflows/gmic_stdlib_header.py).
 // The output is written to <output>.tmp, then renamed. Exit status 0 on success, 1 on error.
+//
+// G'MIC defines the format (its serialize command, which gmic_stdlib_commercial.sh also runs
+// through the gmic command line). This tool re-implements it, as do one other reader and one other
+// writer, in Python: tests/functional/render_plugins.py's stdlib_text_of() and
+// .github/workflows/gmic_stdlib_header.py; if G'MIC changes the format, the change is made in all
+// three. This tool requires a 1xNx1x1 image whose compressed size matches the data;
+// stdlib_text_of() also reads an uncompressed one.
 
 #include <cstdio>
 #include <cstdlib>
