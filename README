@@ -260,8 +260,18 @@ openfx-gmic-build-windows_msvc-testing.zip are the latest ones, and
 openfx-gmic-master-<OS>-<arch>-<YYYYMMDD>-<commit>.zip the dated ones, kept 30 days (the two
 newest of each platform are always kept). When a platform fails, its previous ones stay.
 Each zip also has SOURCES.txt, which says where the complete corresponding source code of the
-bundle is (Natron's source mirror on SourceForge), and sources/, the list of those sources; the
-release has the same SOURCES.txt next to each zip, as <zip name without .zip>.SOURCES.txt.
+bundle is, and sources/, the list of those sources; the release has the same SOURCES.txt next to
+each zip, as <zip name without .zip>.SOURCES.txt. openfx-gmic's own source, at the bundles'
+commit, and the list of each bundle's sources are on this repository's natron-sources release
+(https://github.com/NatronGitHub/openfx-gmic/releases/tag/natron-sources), uploaded before the
+bundles; they stay there for as long as one of the commit's bundles is on natron_testing, and at
+least 30 days, and SOURCES.txt also names their second copy, on SourceForge. SOURCES.txt gives
+each upstream source with its sha256 and where it is: the G'MIC tarball, the pocketfft header and
+the libraries of the macOS bundle are on Natron's third-party source mirrors, SourceForge's
+Third_Party/Sources (https://sourceforge.net/projects/natron/files/Third_Party/Sources) and the
+natron-sources-upstream-1, -2, ... releases of Natron
+(https://github.com/NatronGitHub/Natron/releases); the zlib and libpng archives of the Linux and
+Windows bundles are at their projects' own URLs.
 
 Filters
 -------
