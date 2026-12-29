@@ -231,7 +231,7 @@ env:
   # architecture: when Natron's RB-2.6 line changes, bump NATRON_CI within 30 days, or the download
   # fails once the old SDK is pruned. Its source-archive.sh has publish -R, published and prune -G,
   # which the sources and sources-prune jobs run (NatronGitHub/Natron#3092).
-  NATRON_CI: e6818a550ba75be09025cac464f8e2e040be9d26
+  NATRON_CI: 34c7c6836456edb451bf15e04c420cd36c8ad4bc
 
 jobs:
   # Which jobs run: every pull request once it is ready, not drafts (this job is skipped, and with
@@ -825,15 +825,18 @@ jobs:
           ref: ${{ env.NATRON_CI }}
           path: natron-ci
           persist-credentials: false
-          # macos_sdk.sh, the macos_sdk_definition.sh that it sources, its sdk_release.sh and the
-          # pins it reads (tools/sdk-pins.txt); restore installs MacPorts (for its macports user)
-          # with tools/tart/provision.sh, which sources tools/jenkins/macos-release.sh, as does
-          # tools/tart/check-minos.sh (the minos check below); collect_bundled_licenses.sh and
-          # tools/license (the lists and texts that it reads, source-archive.sh and
-          # check-static-lgpl.sh), for the licences and corresponding source of the bundle
+          # - macos_sdk.sh, with macos_sdk_definition.sh (select-xcode, steps), sdk_release.sh and
+          #   the pins (tools/sdk-pins.txt, read with sdk_pins.sh);
+          # - restore installs MacPorts (for its macports user) with tools/tart/provision.sh, which
+          #   sources tools/jenkins/macos-release.sh, as does tools/tart/check-minos.sh (the minos
+          #   check below);
+          # - the bundle's licences and corresponding source: collect_bundled_licenses.sh and
+          #   tools/license (the lists and texts it reads, source-archive.sh, check-static-lgpl.sh);
+          #   source-archive.sh collect -p macos runs tools/utils/sdk_usage_macos.py.
           sparse-checkout: |
             .github/workflows/macos_sdk.sh
             .github/workflows/macos_sdk_definition.sh
+            .github/workflows/sdk_pins.sh
             .github/workflows/sdk_release.sh
             tools/sdk-pins.txt
             tools/tart/provision.sh
@@ -844,6 +847,7 @@ jobs:
             tools/license/components
             tools/license/source-archive.sh
             tools/license/check-static-lgpl.sh
+            tools/utils/sdk_usage_macos.py
           sparse-checkout-cone-mode: false
       # no dependency cache on macOS: the SDK and the G'MIC sources are downloaded on each run
       - name: Download and unpack Natron's macOS SDK (macos_sdk.sh)
@@ -1724,9 +1728,10 @@ jobs:
           ref: ${{ env.NATRON_CI }}
           path: natron-ci
           persist-credentials: false
+          # macos_sdk.sh pin reads only sdk_pins.sh and the pins
           sparse-checkout: |
             .github/workflows/macos_sdk.sh
-            .github/workflows/macos_sdk_definition.sh
+            .github/workflows/sdk_pins.sh
             tools/sdk-pins.txt
           sparse-checkout-cone-mode: false
       - id: inputs
@@ -1761,9 +1766,9 @@ jobs:
   weekly-key:
     name: Weekly build key
     needs: weekly-inputs
-    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@e6818a550ba75be09025cac464f8e2e040be9d26
+    uses: NatronGitHub/Natron/.github/workflows/weekly_key.yml@34c7c6836456edb451bf15e04c420cd36c8ad4bc
     with:
-      script_ref: e6818a550ba75be09025cac464f8e2e040be9d26
+      script_ref: 34c7c6836456edb451bf15e04c420cd36c8ad4bc
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-inputs.outputs.inputs }}
@@ -1792,6 +1797,12 @@ jobs:
     timeout-minutes: 240
     permissions:
       contents: write
+    # one at a time per repository with the publish job of Natron's weekly_release.yml, which asks
+    # the caller's jobs that run publish -R or prune -G to take its group (a scheduled run and a
+    # dispatch on master may overlap)
+    concurrency:
+      group: weekly-release-${{ github.repository }}
+      cancel-in-progress: false
     defaults:
       run:
         shell: bash -eo pipefail {0}
@@ -1845,9 +1856,9 @@ jobs:
        needs.windows-bundle.result == 'success')
     permissions:
       contents: write
-    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@e6818a550ba75be09025cac464f8e2e040be9d26
+    uses: NatronGitHub/Natron/.github/workflows/weekly_release.yml@34c7c6836456edb451bf15e04c420cd36c8ad4bc
     with:
-      script_ref: e6818a550ba75be09025cac464f8e2e040be9d26
+      script_ref: 34c7c6836456edb451bf15e04c420cd36c8ad4bc
       tag: natron_testing
       pattern: ${{ needs.weekly-inputs.outputs.pattern }}
       key_inputs: ${{ needs.weekly-key.outputs.inputs }}
@@ -1873,6 +1884,12 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: write
+    # one at a time per repository with the publish job of Natron's weekly_release.yml, which asks
+    # the caller's jobs that run publish -R or prune -G to take its group (a scheduled run and a
+    # dispatch on master may overlap)
+    concurrency:
+      group: weekly-release-${{ github.repository }}
+      cancel-in-progress: false
     defaults:
       run:
         shell: bash -eo pipefail {0}
