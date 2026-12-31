@@ -8,7 +8,8 @@
 # MH_HAS_TLV_DESCRIPTORS flag, with which dyld never unloads it; Linux: a PT_TLS segment, which
 # glibc unloads, but which reveals the same variables) and that dlclose() unloads it, twice (it
 # must load again). The dependency makes the build build it (a test doesn't); "unload not
-# checked:" (an image with Objective-C metadata, which dyld never unloads) is a failure here.
+# checked:" (an image that dyld never unloads: Swift metadata, or Objective-C metadata outside an
+# MH_BUNDLE; GMICn.ofx has neither) is a failure here.
 if(TARGET plugin-unload-test)
   add_dependencies(GMIC plugin-unload-test)
   add_test(NAME plugin_unload COMMAND plugin-unload-test "$<TARGET_FILE:GMIC>" "$<TARGET_FILE:GMIC>")
