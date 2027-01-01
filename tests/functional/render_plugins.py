@@ -72,8 +72,6 @@ SKIP = {
     'eu.gmic.ToutInteractif': 'needs a display (x_paint)',
     'eu.gmic.GamesDemos': 'needs a display (interactive demos, e.g. x_pacman)',
     'eu.gmic.SamjSelectionHermiteSpline': 'needs a display (x_spline)',
-    'eu.gmic.Comicbook': "needs a display ('This filter requires the X11 or GDI32 graphic library')",
-    'eu.gmic.Lineart': "needs a display ('This filter requires the X11 or GDI32 graphic library')",
     'eu.gmic.PinkTestOperatorBianca': "runs the external executable 'pink.asf'",
     'eu.gmic.PinkOperator': "runs Pink's external executables (pink)",
     'eu.gmic.PinkOperatorBinary': "runs Pink's external executables (pink)",

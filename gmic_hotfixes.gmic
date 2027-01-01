@@ -738,3 +738,30 @@ plasma : check "isnum(${1=1}) && isnum(${2=1}) && isint(${3=8},0)"
     r $w,$h,100%,100%,0,0,0.5,0.5
     => $nm
   }
+
+#@hotfix fx_curves_interactive 9d14e50596436212 20cf6a8950c5e8b4
+# Comicbook and Lineart failed without a display ("This filter requires the X11 or GDI32 graphic
+# library to work properly."), so always in this plug-in: they apply fixed color curves with
+# fx_curves_interactive, which looked for a display first, also in the mode that they use ($3=1),
+# which applies the curves given in $5 ('x_color_curves last') and opens no window. From
+# src/gmic_stdlib.gmic of G'MIC 4.1.1, with the check only in the other mode, which opens the
+# curve editor. The fix changes no call, so it pins no callee. Remove it once G'MIC's library has
+# the fix.
+fx_curves_interactive :
+  if !$3 gui_check_x11_gdi32 0 fi # (fix: only the mode that opens a window needs a display)
+  => "Color curves"
+  repeat 5 { __xcc_C$>=0,0,100,100 }
+  if $4==$1 l[] { ($5) s -,-1 repeat $! { __xcc_C$>={$>,^} } rm } fi
+  if $3
+    _xcc_colorbase=${arg0\ $4,rgb,cmy,cmyk,hsi,hsl,hsv,lab,lch,ycbcr} x_color_curves last
+  else
+    x_color_curves ${arg0\ $1,rgb,cmy,cmyk,hsi,hsl,hsv,lab,lch,ycbcr}
+    u "{}{}{}{$1}{"$__xcc_C0,-1,$__xcc_C1,-1,$__xcc_C2,-1,$__xcc_C3,-1,$__xcc_C4"}"
+  fi
+  if $2
+    (0,255) (0;255) (0/255) r[-3--1] 2,2,2 a[-3--1] c
+    if $2==2 r. 256,256,256,3,3 r. 4096,4096,1,3,-1
+    else r. 64,64,64,3,3 r. 512,512,1,3,-1
+    fi
+    x_color_curves. last
+  fi

@@ -341,4 +341,13 @@ check '#335' "Marquetry with a single piece (_fx_marquetry_render)" "64,64,3,1,1
   64,64,1,3,'[x,y,x+y]*2' \
   fx_marquetry 64,10,3,12,1,255,255,255,0,0,30,8,50,8,50,40,0,30,1.5,30,18,10,10,2,40,0,30,20,80,10,50,60 \
   e '{w},{h},{s},{!isnan(is)&&!isinf(is)},{im<iM}'
+# Comicbook and Lineart's color curves, in a host that has no display (any $_host but the
+# interpreter's own, 'cli'): negatives of R, G and B, given as curves, give 255 minus the image
+# (with the bug, "This filter requires the X11 or GDI32 graphic library to work properly.").
+# The curves are one argument for G'MIC, in double quotes.
+# The hot fix fx_curves_interactive
+check 'fx_curves_interactive' "given color curves need no display (fx_curves_interactive)" "2,1" \
+  _host=ofx 64,64,1,3,'[x,y,x+y]*2' +fx_curves_interactive. \
+  '0,0,1,0,"0,100,100,0,-1,0,100,100,0,-1,0,100,100,0,-1,0,0,100,100,-1,0,0,100,100"' \
+  e '{$!},{max(abs(255-crop(#0)-crop(#1)))<=1}'
 exit $status
