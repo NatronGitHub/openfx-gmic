@@ -1539,6 +1539,31 @@ static bool testsKeys(const vector<string>& items)
 	return false;
 }
 
+// Does test(item) hold for an item that the definition always runs: one outside its if ... fi
+// blocks, before any return? This is approximate: a loop (repeat, for...) counts as run.
+template<typename F>
+static bool alwaysRuns(const vector<string>& items, F test)
+{
+	int depth = 0;
+	for (const string& item : items) {
+		const string cmd = commandName(item);
+		if (cmd == "return") return false;
+		if (cmd == "if") ++depth;
+		else if (cmd == "fi") --depth;
+		else if (depth == 0 && test(item)) return true;
+	}
+	return false;
+}
+
+// Does the item define a command that runs one whose computed name starts with "x_", G'MIC's
+// prefix for the commands that open a display window: m "foo : x_"$com?
+static bool definesComputedWindowCommand(const string& item)
+{
+	string text = item;
+	text.erase(std::remove(text.begin(), text.end(), '"'), text.end());
+	return text.find(": x_$") != string::npos;
+}
+
 // Does the text substitute an argument of the command ("$1", "${2}", "${1=0}", "${2-4}", "$*",
 // "${*}", "$\"*\""), not "$>", "$!", "${-command}" or a variable?
 static bool readsArgument(const string& s)
@@ -1640,7 +1665,12 @@ static bool writesGmicChosenFile(const vector<string>& items)
 //   command calls and that the library doesn't document (no "#@cli" line; one level), writes a file
 //   into G'MIC's folders or at a path that a command computes (writesGmicChosenFile): e.g. Layers
 //   To PNG, and the pages that download or post through the files where they keep their data;
-// - the main command (only) waits for keys in a display window ({*,ESC}...): Diaporama.
+// - the main command (only) waits for keys in a display window ({*,ESC}...): Diaporama;
+// - the main command (only) always opens a display window, which the plug-in, built with
+//   cimg_display=0, can't: it always runs check_display, or a command that always does, as G'MIC's
+//   window commands (e.g. x_paint, x_spline), or one whose computed name starts with "x_":
+//   Tout Interactif, Samj Selection Hermite Spline, Games & Demos. A filter that opens a window
+//   with some settings only is shown (e.g. Random Pattern Courtepointe).
 // (The parser already leaves out the [interactive] filters.) Removed
 // after the plug-in identifiers are assigned, so that the others keep theirs.
 // There is no list of filters: as in G'MIC-Qt, which hides none, a filter that these rules miss is
@@ -1658,6 +1688,7 @@ static void hideBatchFilters(const CommandFile& file, vector<Filter>& filters)
 	map<string, vector<string> > bodies;
 	for (const CommandDefinition& def : file.definitions) {
 		vector<string>& body = bodies[def.name];
+		body.clear(); // as in G'MIC, a later definition of a command replaces it
 		for (const string& line : def.lines) {
 			vector<string> items;
 			gmicItems(line, items);
@@ -1672,11 +1703,18 @@ static void hideBatchFilters(const CommandFile& file, vector<Filter>& filters)
 		const map<string, vector<string> >::const_iterator d = bodies.find(cmd);
 		return writes[cmd] = (d != bodies.end() && writesGmicChosenFile(d->second));
 	};
+	set<string> windowCommands = { "check_display" }; // the commands that always need a display
+	for (const auto& body : bodies) {
+		if (alwaysRuns(body.second, [](const string& item) { return commandName(item) == "check_display"; })) windowCommands.insert(body.first);
+	}
+	const auto opensWindow = [&windowCommands](const string& item) {
+		return windowCommands.count(commandName(item)) || definesComputedWindowCommand(item);
+	};
 	set<string> hidden;
 	for (set<string>::const_iterator m = mains.begin(); m != mains.end(); ++m) {
 		const map<string, vector<string> >::const_iterator d = bodies.find(*m);
 		if (d == bodies.end()) continue;
-		bool hide = testsKeys(d->second) || writesFile(*m) || writesFile("_" + *m);
+		bool hide = testsKeys(d->second) || alwaysRuns(d->second, opensWindow) || writesFile(*m) || writesFile("_" + *m);
 		// the commands that it calls and that the library doesn't document (one level)
 		for (size_t k = 0; k < d->second.size() && !hide; ++k) {
 			const string cmd = commandName(d->second[k]);
