@@ -4,7 +4,7 @@ openfx-gmic: G'MIC filters as OpenFX plug-ins
 openfx-gmic makes the filters of G'MIC (https://gmic.eu), an open-source image processing
 framework, available as OpenFX plug-ins, mainly for Natron (https://natrongithub.github.io).
 A single bundle, GMIC4.ofx.bundle with G'MIC 4.x, registers one plug-in per filter of the G'MIC
-standard library and its community filters: 1143 plug-ins with G'MIC 4.1.1 (840 in COMMERCIAL
+standard library and its community filters: 1140 plug-ins with G'MIC 4.1.1 (837 in COMMERCIAL
 builds). Changes since Natron 2.5 are in CHANGELOG.md.
 
 The bundle's name carries G'MIC's major version n (GMICn.ofx.bundle), so that bundles of
@@ -334,8 +334,9 @@ Menu groups don't change plug-in identifiers, which come from the filter names.
 
 Filters that can't work in an OpenFX host are hidden only by generic rules on their definitions
 (batch converters of image sequences, filters that write files that the user doesn't choose, tools
-that wait for keys in a window), never by name: as in G'MIC-Qt, the others are shown. Some of them write
-files on every render: e.g. Intarsia writes an HTML page and PNG images into its Output Directory,
+that open a window or wait for keys in one), never by name: as in G'MIC-Qt, the others are shown.
+Some of them write files on every render: e.g. Intarsia writes an HTML page and PNG images into
+its Output Directory,
 which is empty by default, i.e. the home folder, as in G'MIC-Qt (an empty folder parameter is the
 home folder), so set it first. Renders, the press of a push button (as a click in G'MIC-Qt, e.g.
 Map from Reference's Export) and the runs of the preview command for its status (after an edit,

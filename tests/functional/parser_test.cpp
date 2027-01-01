@@ -45,6 +45,26 @@ const char* const kFilters =
 	"#@gui : H = float(1,0,2)\n"
 	"#@gui Test Dynamic Minus : fx_ti, fx_ti\n"
 	"#@gui : I = float(1,0,2)\n"
+	"#@gui Test Window : fx_tm, fx_tm\n"
+	"#@gui : M = float(1,0,2)\n"
+	"#@gui Test Window Option : fx_tn, fx_tn\n"
+	"#@gui : N = float(1,0,2)\n"
+	"#@gui Test Window Optional : fx_to, fx_to\n"
+	"#@gui : O = float(1,0,2)\n"
+	"#@gui Test Window Computed : fx_tp, fx_tp\n"
+	"#@gui : P = float(1,0,2)\n"
+	"#@gui Test Computed Name : fx_tq, fx_tq\n"
+	"#@gui : Q = float(1,0,2)\n"
+	"#@gui Test Window Dash If : fx_tr, fx_tr\n"
+	"#@gui : R = float(1,0,2)\n"
+	"#@gui Test Window Return : fx_ts, fx_ts\n"
+	"#@gui : S = float(1,0,2)\n"
+	"#@gui Test Window Replaced : fx_tt, fx_tt\n"
+	"#@gui : T = float(1,0,2)\n"
+	"#@gui Test Window Variable : fx_tu, fx_tu\n"
+	"#@gui : U = float(1,0,2)\n"
+	"#@gui Test Window Direct : x_ta, x_ta\n"
+	"#@gui : W = float(1,0,2)\n"
 	// a comment that ends with '\' doesn't continue the line (G'MIC drops the comment first)
 	"fx_ta :\n"
 	"  skip $* # see C:\\\n"
@@ -91,7 +111,44 @@ const char* const kFilters =
 	"fx_th :\n"
 	"  _th_helper$1\n"
 	"fx_ti :\n"
-	"  -_th_helper\n";
+	"  -_th_helper\n"
+	// a filter that always opens a display window (x_ta always runs check_display) is hidden; one
+	// that does with some settings only, in the filter or in the command it calls, is shown
+	"check_display :\n"
+	"  skip 0\n"
+	"x_ta : check \"isnum(${1=0})\" check_display $0\n"
+	"  blur 1\n"
+	"x_tb :\n"
+	"  if $1 check_display $0 fi\n"
+	"fx_tm :\n"
+	"  foreach {\n"
+	"    +x_ta. 1\n"
+	"  }\n"
+	"fx_tn :\n"
+	"  if $1\n"
+	"    x_ta[-1]\n"
+	"  fi\n"
+	"fx_to :\n"
+	"  x_tb $1\n"
+	// a window command of a computed name ("x_" and a variable) hides too; "fx_" and one doesn't
+	"fx_tp :\n"
+	"  l { m \"foo : x_\"$1 foo }\n"
+	"fx_tq :\n"
+	"  l { m \"foo : fx_\"$1 foo }\n"
+	// "-if" and "-fi" are if and fi
+	"fx_tr :\n"
+	"  -if $1 -x_ta -fi\n"
+	// what comes after a return, here with some settings only, isn't always run
+	"fx_ts :\n"
+	"  if $1 return fi x_ta\n"
+	// the last definition of a command replaces the others
+	"x_tc : check_display $0\n"
+	"x_tc : blur 1\n"
+	"fx_tt :\n"
+	"  x_tc\n"
+	// variables whose names start with "x_"
+	"fx_tu :\n"
+	"  repeat 2 { x_$>={w*$>} } e $x_$> u ${x_$>}\n";
 
 // value(0.5) is a number, not a placeholder that the preview's status fills: no previewFirst,
 // whatever the locale's decimal point
@@ -278,6 +335,16 @@ int main()
 		{ "eu.gmic.TestCliInContinued", true, false },
 		{ "eu.gmic.TestSplitDef", true, true },
 		{ "eu.gmic.TestSplitDefB", true, false },
+		{ "eu.gmic.TestWindow", false, false },
+		{ "eu.gmic.TestWindowOption", true, false },
+		{ "eu.gmic.TestWindowOptional", true, false },
+		{ "eu.gmic.TestWindowComputed", false, false },
+		{ "eu.gmic.TestComputedName", true, false },
+		{ "eu.gmic.TestWindowDashIf", true, false },
+		{ "eu.gmic.TestWindowReturn", true, false },
+		{ "eu.gmic.TestWindowReplaced", true, false },
+		{ "eu.gmic.TestWindowVariable", true, false },
+		{ "eu.gmic.TestWindowDirect", false, false },
 	};
 	int failed = 0;
 	// the calls of a command that sets a status with a visibility

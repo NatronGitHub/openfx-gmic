@@ -115,7 +115,6 @@ eu.gmic.Frameregular eu.gmic.FrameRegular  # same command, parameters changed
 eu.gmic.Frameround eu.gmic.FrameRound  # same command, parameters changed
 eu.gmic.Framesmooth eu.gmic.FrameSmooth  # same command
 eu.gmic.Freakydetails eu.gmic.FreakyDetails  # same command, parameters changed
-eu.gmic.Gamesdemos eu.gmic.GamesDemos  # same command
 eu.gmic.Gradientcorners eu.gmic.GradientCorners  # same command, parameters changed
 eu.gmic.Gradientcustomshape eu.gmic.GradientCustomShape  # same command, parameters changed
 eu.gmic.Gradientlinear eu.gmic.GradientLinear  # same command, parameters changed
